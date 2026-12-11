@@ -46,7 +46,7 @@ Configure once, in the composition root, from `templates/logging_setup.py`. The 
 4. Structured tracebacks with `show_locals=False`. structlog's plain `dict_tracebacks` includes **local variables**, which can hold secrets.
 5. Renderer: JSON lines when not on a terminal or in CI, `ConsoleRenderer` for local development.
 
-If the project uses stdlib logging libraries (httpx, SDKs), route them through `structlog.stdlib.ProcessorFormatter` so every line has the same shape.
+If the project uses stdlib logging libraries (httpx2, SDKs), route them through `structlog.stdlib.ProcessorFormatter` so every line has the same shape.
 
 ## 3. Binding context
 

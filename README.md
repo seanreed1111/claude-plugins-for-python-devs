@@ -13,7 +13,7 @@ This repository is both the plugin and a one-plugin [marketplace](https://code.c
 | `protocol-adapter` | add a `typing.Protocol` implementation end to end: Protocol, adapter, fake, tests, composition-root wiring |
 | `python-project-setup` | start or align a project: uv, hatchling, hatch versioning, src layout, ruff, ty (every rule an error), pydantic-settings for config and CLI |
 | `ci-checks` | add GitHub Actions for ruff, git-secrets and zizmor (workflow security audit) on every PR and push to main, with pinned actions, and set a new repo's Actions security settings |
-| `async-http` | build an API or make HTTP calls: async FastAPI with lifespan dependencies, one shared `httpx.AsyncClient` with timeouts, never `requests`, and async tests with `ASGITransport` and `MockTransport`, with the package versions it was checked against |
+| `async-http` | build an API or make HTTP calls: async FastAPI with lifespan dependencies, one shared `httpx2.AsyncClient` (Pydantic's continuation of httpx) with timeouts, never `requests`, and async tests with `ASGITransport` and `MockTransport`, with the package versions it was checked against |
 | `structlog-errors` | add error codes or logging: code, retryable flag, remediation, trace id, replay command, structlog setup |
 | `create-investigation` | ask for an investigation, deep-dive or "how to set up X with Y and Z" write-up: researched from current sources, with Mermaid diagrams, tables and cited sources, saved under `investigations/` |
 
@@ -116,5 +116,5 @@ skills/
 
 - [Plugins reference](https://code.claude.com/docs/en/plugins/manifest-reference.md), [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md), [skills](https://code.claude.com/docs/en/skills.md), [install and manage plugins](https://code.claude.com/docs/en/plugins/install.md)
 - [uv](https://docs.astral.sh/uv/), [Hatch versioning](https://hatch.pypa.io/latest/version/), [Ruff](https://docs.astral.sh/ruff/), [ty](https://docs.astral.sh/ty/), [ruff-action](https://github.com/astral-sh/ruff-action)
-- [FastAPI](https://fastapi.tiangolo.com/), [httpx](https://www.python-httpx.org/), [AnyIO](https://anyio.readthedocs.io/)
+- [FastAPI](https://fastapi.tiangolo.com/), [httpx2](https://pydantic.dev/docs/httpx2/), [AnyIO](https://anyio.readthedocs.io/)
 - [pytest](https://docs.pytest.org/), [pytest-bdd](https://pytest-bdd.readthedocs.io/en/stable/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), [structlog](https://www.structlog.org/), [git-secrets](https://github.com/awslabs/git-secrets), [zizmor](https://docs.zizmor.sh/)

@@ -1,4 +1,4 @@
-"""Async tests for templates/api.py: httpx.AsyncClient + ASGITransport, run by AnyIO's pytest plugin.
+"""Async tests for templates/api.py: httpx2.AsyncClient + ASGITransport, run by AnyIO's pytest plugin.
 
 Copy to tests/test_api.py. Checked with anyio 4.16.0, asgi-lifespan 2.1.0 and pytest 9.2.0.
 """
@@ -6,7 +6,7 @@ Copy to tests/test_api.py. Checked with anyio 4.16.0, asgi-lifespan 2.1.0 and py
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 
-import httpx
+import httpx2
 import pytest
 from asgi_lifespan import LifespanManager
 
@@ -14,16 +14,16 @@ from yourpkg.api import app, http_client
 
 pytestmark = pytest.mark.anyio
 
-Handler = Callable[[httpx.Request], httpx.Response]
+Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
 @asynccontextmanager
-async def serve(upstream: Handler) -> AsyncGenerator[httpx.AsyncClient]:
+async def serve(upstream: Handler) -> AsyncGenerator[httpx2.AsyncClient]:
     """Run the app with its upstream replaced by `upstream`, and yield a client for it."""
 
-    async def fake_http_client() -> AsyncGenerator[httpx.AsyncClient]:
-        async with httpx.AsyncClient(
-            base_url="https://upstream.test", transport=httpx.MockTransport(upstream)
+    async def fake_http_client() -> AsyncGenerator[httpx2.AsyncClient]:
+        async with httpx2.AsyncClient(
+            base_url="https://upstream.test", transport=httpx2.MockTransport(upstream)
         ) as client:
             yield client
 
@@ -32,8 +32,8 @@ async def serve(upstream: Handler) -> AsyncGenerator[httpx.AsyncClient]:
     try:
         async with (
             LifespanManager(app) as manager,
-            httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=manager.app),
+            httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=manager.app),
                 base_url="http://test",
             ) as client,
         ):
@@ -42,17 +42,17 @@ async def serve(upstream: Handler) -> AsyncGenerator[httpx.AsyncClient]:
         app.dependency_overrides.pop(http_client, None)
 
 
-def github_ok(request: httpx.Request) -> httpx.Response:
+def github_ok(request: httpx2.Request) -> httpx2.Response:
     assert request.url.path == "/repos/fastapi/fastapi/releases/latest"
-    return httpx.Response(200, json={"tag_name": "1.2.3"})
+    return httpx2.Response(200, json={"tag_name": "1.2.3"})
 
 
-def github_down(request: httpx.Request) -> httpx.Response:
-    return httpx.Response(500)
+def github_down(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(500)
 
 
-def github_unreachable(request: httpx.Request) -> httpx.Response:
-    raise httpx.ConnectTimeout("timed out", request=request)
+def github_unreachable(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectTimeout("timed out", request=request)
 
 
 async def test_read_version_returns_latest_tag() -> None:

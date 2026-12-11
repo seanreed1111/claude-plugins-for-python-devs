@@ -1,17 +1,17 @@
-"""Async FastAPI app that calls an upstream API through one shared httpx.AsyncClient.
+"""Async FastAPI app that calls an upstream API through one shared httpx2.AsyncClient.
 
-Copy to src/<pkg>/api.py and rename yourpkg. Checked with fastapi 0.167.0 and httpx 0.29.0.
+Copy to src/<pkg>/api.py and rename yourpkg. Checked with fastapi 0.167.0 and httpx2 2.18.1.
 """
 
 from collections.abc import AsyncGenerator
 from typing import Annotated
 
-import httpx
+import httpx2
 from fastapi import Depends, FastAPI, HTTPException, status
 from pydantic import BaseModel
 
-# Always set timeouts: 10 s overall, 5 s to connect. httpx's default is 5 s for each.
-UPSTREAM_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+# Always set timeouts: 10 s overall, 5 s to connect. httpx2's default is 5 s for each.
+UPSTREAM_TIMEOUT = httpx2.Timeout(10.0, connect=5.0)
 
 
 def upstream_base_url() -> str:
@@ -21,13 +21,15 @@ def upstream_base_url() -> str:
 
 async def http_client(
     base_url: Annotated[str, Depends(upstream_base_url, scope="lifespan")],
-) -> AsyncGenerator[httpx.AsyncClient]:
+) -> AsyncGenerator[httpx2.AsyncClient]:
     # Created once at startup, closed at shutdown; every request reuses its connection pool.
-    async with httpx.AsyncClient(base_url=base_url, timeout=UPSTREAM_TIMEOUT) as client:
+    async with httpx2.AsyncClient(
+        base_url=base_url, timeout=UPSTREAM_TIMEOUT
+    ) as client:
         yield client
 
 
-HttpClient = Annotated[httpx.AsyncClient, Depends(http_client, scope="lifespan")]
+HttpClient = Annotated[httpx2.AsyncClient, Depends(http_client, scope="lifespan")]
 
 
 class Release(BaseModel):
@@ -42,12 +44,12 @@ async def read_version(client: HttpClient) -> Release:
     try:
         response = await client.get("/repos/fastapi/fastapi/releases/latest")
         response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
+    except httpx2.HTTPStatusError as exc:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
             f"Upstream returned {exc.response.status_code}",
         ) from exc
-    except httpx.RequestError as exc:  # timeouts, DNS and connection errors
+    except httpx2.RequestError as exc:  # timeouts, DNS and connection errors
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Upstream unreachable"
         ) from exc
