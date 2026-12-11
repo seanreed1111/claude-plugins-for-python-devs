@@ -1,0 +1,115 @@
+# python-dev-toolkit
+
+A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, CI and error handling. Each project's own `CLAUDE.md` and skills still decide the details.
+
+This repository is both the plugin and a one-plugin [marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md), so it installs straight from GitHub.
+
+## Skills
+
+| Skill | Claude uses it when you... |
+|---|---|
+| `pytest` | write or fix pytest tests: fixtures, in-memory fakes over mocks, naming, markers, parametrize, error paths |
+| `gherkin-pytest-bdd` | write `.feature` files and pytest-bdd steps: features vs plain tests, Scenario Outlines, tags as markers, step reuse |
+| `protocol-adapter` | add a `typing.Protocol` implementation end to end: Protocol, adapter, fake, tests, composition-root wiring |
+| `python-project-setup` | start or align a project: uv, hatchling, hatch versioning, src layout, ruff, pyright strict, pydantic-settings for config and CLI |
+| `ci-checks` | add GitHub Actions for ruff and git-secrets on every PR and push to main, with pinned actions |
+| `structlog-errors` | add error codes or logging: code, retryable flag, remediation, trace id, replay command, structlog setup |
+
+Claude loads a skill by itself when your request matches its description, or you can call one directly as `/python-dev-toolkit:<skill>`, for example `/python-dev-toolkit:pytest`. Templates live next to the skills that use them (`skills/*/templates/`).
+
+## Install
+
+In a Claude Code session:
+
+```text
+/plugin marketplace add seanreed1111/claude-plugins-for-python-devs
+/plugin install python-dev-toolkit@seanreed1111
+```
+
+Or from a shell:
+
+```bash
+claude plugin marketplace add seanreed1111/claude-plugins-for-python-devs
+claude plugin install python-dev-toolkit@seanreed1111
+```
+
+That installs at user scope, so it's on in every project on that machine. `seanreed1111` is the marketplace name from `.claude-plugin/marketplace.json`. If the repository is private, the add uses your existing git credentials (`gh auth login` or an SSH key).
+
+### Turn it on for one repository
+
+To have a repository ask for the plugin wherever it's cloned, commit this to its `.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "seanreed1111": {
+      "source": { "source": "github", "repo": "seanreed1111/claude-plugins-for-python-devs" }
+    }
+  },
+  "enabledPlugins": {
+    "python-dev-toolkit@seanreed1111": true
+  }
+}
+```
+
+Each clone still installs it once, with `claude plugin install python-dev-toolkit@seanreed1111 --scope project` ([details](https://code.claude.com/docs/en/plugins/install.md#choose-an-install-scope)).
+
+### Cloud sessions
+
+Plugins installed on your computer don't reach cloud sessions on claude.ai/code. Add the marketplace to your claude.ai account at [claude.ai/customize/plugins](https://claude.ai/customize/plugins) instead ([details](https://code.claude.com/docs/en/plugins/install.md)).
+
+## How projects override the toolkit
+
+The skills are written generically: each one starts by reading the project's `pyproject.toml`, `CLAUDE.md` and existing code for names, paths and commands, and says that the project's own rules win. So:
+
+1. **Put project conventions in the project's `CLAUDE.md`**: package name, where Protocols and adapters live, test and check commands, marker names, error code prefixes. The skills read it first.
+2. **Put project-only procedures in the project's `.claude/skills/`**, and have them build on these rather than repeat them ("follow `/python-dev-toolkit:protocol-adapter`, plus: ..."). Plugin skills are namespaced, so a project skill with the same short name doesn't clash.
+3. **To turn the toolkit off in one repository**, set `"python-dev-toolkit@seanreed1111": false` under `enabledPlugins` in that repository's `.claude/settings.local.json` (just you) or `.claude/settings.json` (everyone).
+
+## Updating
+
+`plugin.json` has no `version`, so Claude Code versions the plugin by commit: every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). Auto-update is off by default for marketplaces outside Anthropic's, so pull changes with:
+
+```text
+/plugin marketplace update seanreed1111
+```
+
+or turn on auto-update for the marketplace in `/plugin` → **Marketplaces**. Then run `/reload-plugins`.
+
+If you'd rather release on purpose, add `"version": "1.0.0"` to `.claude-plugin/plugin.json`; users then stay on that version until you change the string.
+
+## Working on the skills
+
+```bash
+claude plugin validate .                         # manifests and skill layout
+claude --plugin-dir .                             # try your local copy for one session
+claude plugin marketplace add ./ && claude plugin install python-dev-toolkit@seanreed1111   # or install from the working tree
+```
+
+With the marketplace added from a local path, edits take effect at the next session or `/reload-plugins`, with no version bump.
+
+Writing guidelines for a skill here:
+
+- The `description` says *when* to use the skill; Claude decides from it alone, so lead with the trigger.
+- Start with "read the project first" and let the project's `CLAUDE.md` win. Never hard-code a project's package name or paths.
+- Keep `SKILL.md` short; put copyable files in `templates/` and reference them with `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/templates/...`.
+- Check tool behaviour against the tool's current docs before stating it.
+
+CI (`.github/workflows/checks.yml`) runs ruff over the templates and git-secrets over the repository on every pull request and push to `main`.
+
+## Layout
+
+```text
+.claude-plugin/
+  plugin.json          # the plugin manifest
+  marketplace.json     # this repo as a one-plugin marketplace (source "./")
+skills/
+  <skill>/SKILL.md
+  <skill>/templates/   # files a skill copies into a project
+```
+
+## References
+
+- [Plugins reference](https://code.claude.com/docs/en/plugins/manifest-reference.md), [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md), [skills](https://code.claude.com/docs/en/skills.md), [install and manage plugins](https://code.claude.com/docs/en/plugins/install.md)
+- [uv](https://docs.astral.sh/uv/), [Hatch versioning](https://hatch.pypa.io/latest/version/), [Ruff](https://docs.astral.sh/ruff/), [ruff-action](https://github.com/astral-sh/ruff-action), [Pyright](https://microsoft.github.io/pyright/)
+- [pytest](https://docs.pytest.org/), [pytest-bdd](https://pytest-bdd.readthedocs.io/en/stable/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), [structlog](https://www.structlog.org/), [git-secrets](https://github.com/awslabs/git-secrets)

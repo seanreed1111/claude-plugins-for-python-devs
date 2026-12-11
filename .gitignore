@@ -1,0 +1,19 @@
+# Python bytecode and caches (from linting the templates)
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pyright/
+.pytest_cache/
+.venv/
+
+# Secrets and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

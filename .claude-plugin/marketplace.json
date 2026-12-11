@@ -1,0 +1,17 @@
+{
+  "name": "seanreed1111",
+  "description": "Claude Code plugins by seanreed1111.",
+  "owner": {
+    "name": "seanreed1111",
+    "url": "https://github.com/seanreed1111"
+  },
+  "plugins": [
+    {
+      "name": "python-dev-toolkit",
+      "source": "./",
+      "description": "Reusable Python skills: pytest, Gherkin/pytest-bdd, Protocol adapters, project setup, CI checks, structlog errors.",
+      "category": "development",
+      "tags": ["python", "testing", "ci"]
+    }
+  ]
+}

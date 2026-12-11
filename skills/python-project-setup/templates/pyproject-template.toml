@@ -1,0 +1,54 @@
+# Merge into the pyproject.toml that `uv init --package --build-backend hatch` made.
+# Replace yourpkg with the import package name and adjust the Python version.
+
+[project]
+name = "yourpkg"
+dynamic = ["version"]             # from src/yourpkg/__about__.py via hatch
+description = "One line on what it does."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["pydantic-settings", "structlog"]
+
+[project.scripts]
+yourpkg = "yourpkg.cli:main"
+
+[dependency-groups]
+dev = ["pyright", "pytest", "ruff"]   # uv add --dev writes this; add pytest-bdd if you use Gherkin
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/yourpkg/__about__.py"     # holds: __version__ = "0.1.0"
+
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["*.md"]             # code blocks in docs are sketches, not source
+
+[tool.ruff.lint]
+extend-select = ["I", "B", "UP", "TID251"]
+
+# pydantic-settings is the only way to read configuration.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Read config through yourpkg.settings.Settings (pydantic-settings)."
+"os.getenv".msg = "Read config through yourpkg.settings.Settings (pydantic-settings)."
+
+[tool.ruff.lint.per-file-ignores]
+"src/yourpkg/settings.py" = ["TID251"]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.12"
+include = ["src", "tests"]
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-m", "not live"]
+markers = [
+    "slow: slow tests",
+    "live: needs the network or a real service; not in the default run",
+]
+# bdd_features_base_dir = "features/"   # uncomment with pytest-bdd

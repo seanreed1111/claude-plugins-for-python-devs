@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "python-dev-toolkit",
+  "displayName": "Python Dev Toolkit",
+  "description": "Reusable skills for Python projects: pytest, Gherkin with pytest-bdd, Protocol adapters, uv/hatch/ruff/pyright project setup with pydantic-settings, CI checks, and structured errors with structlog.",
+  "author": {
+    "name": "seanreed1111",
+    "url": "https://github.com/seanreed1111"
+  },
+  "homepage": "https://github.com/seanreed1111/claude-plugins-for-python-devs",
+  "repository": "https://github.com/seanreed1111/claude-plugins-for-python-devs",
+  "keywords": ["python", "pytest", "pytest-bdd", "gherkin", "uv", "ruff", "pyright", "pydantic-settings", "structlog", "github-actions"]
+}

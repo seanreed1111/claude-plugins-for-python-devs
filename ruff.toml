@@ -1,0 +1,9 @@
+# Lints and formats the Python templates under skills/*/templates/.
+target-version = "py312"
+extend-exclude = ["*.md"]
+
+[lint]
+extend-select = ["I", "B", "UP"]
+
+[lint.isort]
+known-first-party = ["yourpkg"]  # the placeholder package name in the templates

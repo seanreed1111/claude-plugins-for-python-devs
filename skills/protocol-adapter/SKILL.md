@@ -1,0 +1,116 @@
+---
+name: protocol-adapter
+description: Use when adding a new implementation of an existing typing.Protocol in a Python project built as ports and adapters, or when adding a brand-new Protocol (a new seam). Covers the Protocol, the adapter, the in-memory fake, the tests and the wiring in the composition root and settings, end to end.
+---
+
+# Add an adapter (or a new Protocol)
+
+An adapter is done only when all five pieces exist: **Protocol, adapter, fake, tests, wiring.** Don't stop after the adapter file.
+
+## 0. Read the project first
+
+The project's own layout and rules win over this skill. Find:
+
+- **Where the Protocols live:** `rg -n 'class \w+\(.*Protocol' src`. Often one module such as `ports.py` or `protocols.py`.
+- **Where adapters live,** and how they're grouped (by Protocol or by technology). Read one or two existing adapters for the same Protocol.
+- **The composition root:** the one module that builds adapters from settings (`app.py`, `container.py`, `main.py`, a `build_*` function). `rg -n 'case "' src` or `rg -ln 'adapters' src` usually finds it.
+- **The fakes module** (often `tests/fakes.py`) and the settings class (often `settings.py`, pydantic-settings).
+- The project's `CLAUDE.md`: import rules, error conventions, any table of adapters you must update.
+
+## 1. Which case?
+
+- **New implementation of an existing Protocol:** skip step 2. The fake usually exists already.
+- **New Protocol:** do every step. First check whether a standard interface already covers the seam (a framework's base class, the logging or tracing API, `collections.abc`). If it does, that interface *is* the seam; don't wrap it again.
+
+## 2. The Protocol (new seams only)
+
+```python
+class ItemSource(Protocol):
+    name: str
+
+    def fetch(self, since: datetime) -> Iterable[Item]: ...
+```
+
+- Methods take and return the project's domain models (Pydantic models or dataclasses from its domain module), never a third-party client's types.
+- Keep it minimal: only what callers need today.
+- Add `@runtime_checkable` only if a caller really uses `isinstance`.
+- To extend a Protocol, subclass it: `class LabeledItemSource(ItemSource, Protocol): ...`
+
+## 3. The adapter
+
+```python
+class JsonlItemSource:  # no Protocol base class: conformance is structural
+    name = "jsonl"
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    def fetch(self, since: datetime) -> Iterable[Item]:
+        try:
+            lines = self._path.read_text().splitlines()
+        except OSError as exc:
+            raise AppError(Code.SOURCE_FETCH_FAILED, f"cannot read {self._path}", url=str(self._path)) from exc
+        items = [Item.model_validate(json.loads(line)) for line in lines if line.strip()]
+        return [i for i in items if i.published_at >= since]
+```
+
+- **Don't inherit from the Protocol.** The type checker checks conformance where the adapter is assigned to the Protocol type (the wiring and the test).
+- **Inject everything that does I/O or varies** through the constructor: clients, clocks, paths, URLs, credentials (from settings). Never build a client, read config or call `datetime.now()` inside the adapter. That's what lets tests and replays swap them.
+- **Imports:** the Protocol and domain modules, the project's error and observability modules, and the third-party library being adapted. Never another adapter, and never the composition root.
+- **Errors:** translate the library's exceptions into the project's own error type with a stable code and the context that names the bad input (see the `structlog-errors` skill). Don't log and re-raise.
+- If the project traces external calls, open a span around them with its tracing helper.
+
+## 4. The fake (new Protocols)
+
+Add one in-memory fake per Protocol to the fakes module: a dataclass with lists or dicts, deterministic, no I/O. Write `field(default_factory=list[Item])` rather than `list` so pyright strict sees the element type.
+
+## 5. Tests
+
+In the test folder for adapters (follow the project's layout):
+
+1. **Conformance:** assign the adapter to the Protocol type so the type checker fails if it drifts:
+   ```python
+   def test_jsonl_source_conforms() -> None:
+       source: ItemSource = JsonlItemSource(Path("x.jsonl"))
+       assert source.name == "jsonl"
+   ```
+2. **Contract:** the Protocol's behaviour, parametrized over factories for the fake and the real adapter, so they can't disagree.
+3. **Error paths:** the right error code, retryable flag and context for each failure the adapter translates.
+4. **No network:** use saved responses under `tests/fixtures/`. Mark anything that truly needs the network with the project's `live` marker (or equivalent) so it's out of the default run.
+
+See the `pytest` skill for fixtures, naming and parametrize.
+
+## 6. Wiring
+
+1. **Composition root:** add the adapter to the factory for its Protocol, keyed by a short name that comes from settings:
+   ```python
+   def build_item_source(settings: Settings) -> ItemSource:
+       match settings.source:
+           case "jsonl":
+               return JsonlItemSource(settings.jsonl_path)
+           case "fake":
+               return FakeItemSource()
+           case other:
+               raise AppError(Code.CONFIG_BAD_ADAPTER, f"unknown source {other!r}", key="source", value=other)
+   ```
+   The composition root is the only module that imports adapters.
+2. **Settings:** add the adapter's keys to the settings class with safe defaults and a description, and to any example config file. If the choice is a fixed set, make the field a `Literal[...]` so bad values fail at startup.
+3. **CLI:** if users pick the adapter by a flag, the flag sets the settings field. The CLI never imports the adapter.
+
+## 7. Check
+
+Run the project's own commands from `CLAUDE.md`. In a uv project with ruff and pyright that's usually:
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run pyright
+uv run pytest
+```
+
+Then confirm the import boundary held (replace `pkg` with the package name from `pyproject.toml`):
+
+```bash
+rg -l 'pkg\.adapters' src/pkg | rg -v 'src/pkg/(adapters/|app\.py)'   # adapters imported only by the composition root: must print nothing
+```
+
+If the project documents its adapters in a table (README, spec or `CLAUDE.md`), add the new one there.
