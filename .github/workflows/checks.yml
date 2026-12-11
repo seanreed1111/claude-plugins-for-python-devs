@@ -1,4 +1,4 @@
-# Runs ruff over the templates and git-secrets over the repository on every pull request and push to main.
+# Runs ruff over the templates, git-secrets over the repository, and a check that the plugin version follows the commit, on every pull request and push to main.
 # Same workflow as skills/ci-checks/templates/checks.yml, with ruff pinned here because this repo has no uv.lock.
 name: checks
 
@@ -46,3 +46,16 @@ jobs:
         run: git secrets --scan
       - name: Scan history
         run: git secrets --scan-history
+
+  # The plugin's version is the commit SHA, so neither manifest may set "version".
+  # A pinned version would hold every installed copy at that version until someone changed it.
+  version-follows-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No version in plugin.json or marketplace.json
+        run: |
+          jq -e 'has("version") | not' .claude-plugin/plugin.json
+          jq -e '[.plugins[] | has("version")] | any | not' .claude-plugin/marketplace.json

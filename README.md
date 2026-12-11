@@ -68,15 +68,17 @@ The skills are written generically: each one starts by reading the project's `py
 
 ## Updating
 
-`plugin.json` has no `version`, so Claude Code versions the plugin by commit: every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). Auto-update is off by default for marketplaces outside Anthropic's, so pull changes with:
+The plugin's version is the commit SHA. Neither `plugin.json` nor `marketplace.json` sets `version`, so Claude Code versions the plugin by the commit it installed (for example `2208066eb203` in `claude plugin list`), and every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). CI fails if either file gains a `version`, because a pinned version would stop updates from reaching anyone.
 
-```text
-/plugin marketplace update seanreed1111
+To get each push automatically, turn on auto-update once per machine: run `/plugin`, open **Marketplaces**, select `seanreed1111` and turn on auto-update. Auto-update is off by default for marketplaces outside Anthropic's, and `marketplace.json` has no field to turn it on ([details](https://code.claude.com/docs/en/plugins/host-marketplace.md#turn-on-auto-update)). With it on, Claude Code checks for a new commit after each session starts. When it shows `Plugin updated`, run `/reload-plugins`, or just start the next session.
+
+To update by hand instead:
+
+```bash
+claude plugin update python-dev-toolkit@seanreed1111
 ```
 
-or turn on auto-update for the marketplace in `/plugin` → **Marketplaces**. Then run `/reload-plugins`.
-
-If you'd rather release on purpose, add `"version": "1.0.0"` to `.claude-plugin/plugin.json`; users then stay on that version until you change the string.
+If you'd rather release on purpose later, add `"version": "1.0.0"` to `.claude-plugin/plugin.json`, drop the CI check below, and change the string on each release.
 
 ## Working on the skills
 
