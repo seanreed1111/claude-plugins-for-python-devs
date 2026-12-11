@@ -1,6 +1,6 @@
 ---
 name: python-project-setup
-description: Use when creating a new Python project or bringing an existing one onto the standard toolchain - uv, hatchling as build backend, hatch for versioning, src layout, ruff, ty with every rule an error, pytest, and pydantic-settings as the only source of configuration and CLI flags. Also use when adding a dependency, a config setting or a CLI flag, or when bumping the version. A new project also gets CI with zizmor and the repo's Actions security settings, through the ci-checks skill.
+description: Use when creating a new Python project or bringing an existing one onto the standard toolchain - uv, hatchling as build backend, hatch for versioning, src layout, ruff, ty with every rule an error, pytest, and pydantic-settings as the only source of configuration and CLI flags. APIs and HTTP calls follow the async-http skill (async FastAPI, httpx). Also use when adding a dependency, a config setting or a CLI flag, or when bumping the version. A new project also gets CI with zizmor and the repo's Actions security settings, through the ci-checks skill.
 ---
 
 # Python project setup
@@ -19,6 +19,8 @@ cd <project-name>
 uv add pydantic-settings structlog
 uv add --dev pytest ruff ty             # + pytest-bdd if the project uses Gherkin
 ```
+
+If the project serves an API or makes HTTP calls, also follow the `async-http` skill (`${CLAUDE_PLUGIN_ROOT}/skills/async-http/SKILL.md`): async FastAPI and `httpx.AsyncClient`, never `requests` (`uv add "fastapi[standard]" httpx`, `uv add --dev asgi-lifespan`).
 
 Then merge `templates/pyproject-template.toml` into the generated `pyproject.toml` (replace `yourpkg`), and:
 

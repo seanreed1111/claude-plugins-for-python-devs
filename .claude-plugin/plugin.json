@@ -2,12 +2,12 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "python-dev-toolkit",
   "displayName": "Python Dev Toolkit",
-  "description": "Reusable skills for Python projects: pytest, Gherkin with pytest-bdd, Protocol adapters, uv/hatch/ruff/ty project setup with pydantic-settings, CI checks, structured errors with structlog, and researched investigation write-ups with Mermaid diagrams.",
+  "description": "Reusable skills for Python projects: pytest, Gherkin with pytest-bdd, Protocol adapters, uv/hatch/ruff/ty project setup with pydantic-settings, async FastAPI and httpx for APIs and HTTP calls, CI checks, structured errors with structlog, and researched investigation write-ups with Mermaid diagrams.",
   "author": {
     "name": "seanreed1111",
     "url": "https://github.com/seanreed1111"
   },
   "homepage": "https://github.com/seanreed1111/claude-plugins-for-python-devs",
   "repository": "https://github.com/seanreed1111/claude-plugins-for-python-devs",
-  "keywords": ["python", "pytest", "pytest-bdd", "gherkin", "uv", "ruff", "ty", "pydantic-settings", "structlog", "github-actions", "mermaid", "documentation"]
+  "keywords": ["python", "pytest", "pytest-bdd", "gherkin", "uv", "ruff", "ty", "pydantic-settings", "structlog", "fastapi", "httpx", "async", "github-actions", "mermaid", "documentation"]
 }

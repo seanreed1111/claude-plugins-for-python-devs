@@ -97,6 +97,7 @@ def test_jsonl_source_missing_file_raises_retryable_fetch_error(tmp_path: Path) 
 
 - No real clock: inject a clock or pass timestamps. No unseeded randomness. No sleeps; wait on a condition instead.
 - No network in the default run. Save real responses as files under `tests/fixtures/` and load them.
+- Async code and HTTP: test FastAPI routes and httpx calls as the `async-http` skill says (`${CLAUDE_PLUGIN_ROOT}/skills/async-http/SKILL.md`): `async def` tests on AnyIO's pytest plugin, `httpx.AsyncClient` with `ASGITransport` for the app, and `httpx.MockTransport` as the fake upstream.
 - Tests must pass in any order and in parallel; don't rely on state left by another test.
 - A flaky test is a bug: find the shared state or timing dependency, don't add retries.
 
