@@ -1,4 +1,4 @@
-# Copy to .github/workflows/checks.yml. Runs ruff and git-secrets on every pull request and push to main.
+# Copy to .github/workflows/checks.yml. Runs ruff, git-secrets and zizmor on every pull request and push to main.
 # Actions are pinned to full commit SHAs, with the release in a comment. Update pins on purpose, not by tag.
 name: checks
 
@@ -46,3 +46,20 @@ jobs:
         run: git secrets --scan
       - name: Scan history
         run: git secrets --scan-history
+
+  # zizmor audits every workflow in .github/workflows for risky patterns: pull_request_target,
+  # template injection, unpinned actions, credentials left by checkout, broad permissions.
+  # Any finding fails the job. advanced-security: false keeps results in the log and as
+  # annotations, so the job needs no write permission for code scanning.
+  zizmor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: "1.33.1"
+          advanced-security: false
+          annotations: true

@@ -1,4 +1,4 @@
-# Runs ruff over the templates, git-secrets over the repository, and a check that the plugin version follows the commit, on every pull request and push to main.
+# Runs ruff over the templates, git-secrets over the repository, zizmor over the workflows, and a check that the plugin version follows the commit, on every pull request and push to main.
 # Same workflow as skills/ci-checks/templates/checks.yml, with ruff pinned here because this repo has no uv.lock.
 name: checks
 
@@ -46,6 +46,21 @@ jobs:
         run: git secrets --scan
       - name: Scan history
         run: git secrets --scan-history
+
+  # Same job as the template's, and it also audits the template itself, so a risky pattern can't ship in ci-checks.
+  zizmor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: "1.33.1"
+          inputs: . skills/ci-checks/templates/checks.yml
+          advanced-security: false
+          annotations: true
 
   # The plugin's version is the commit SHA, so neither manifest may set "version".
   # A pinned version would hold every installed copy at that version until someone changed it.
