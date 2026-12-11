@@ -9,9 +9,9 @@
     {
       "name": "python-dev-toolkit",
       "source": "./",
-      "description": "Reusable Python skills: pytest, Gherkin/pytest-bdd, Protocol adapters, project setup, async FastAPI and httpx2, CI checks, structlog errors, plus researched investigation write-ups.",
+      "description": "Reusable Python skills: pytest, Gherkin/pytest-bdd, Protocol adapters, project setup, async FastAPI and httpx2, CI checks, structlog errors, AI-code test-gap review with a validator agent and hooks, plus researched investigation write-ups.",
       "category": "development",
-      "tags": ["python", "testing", "ci", "fastapi", "httpx2"]
+      "tags": ["python", "testing", "ci", "fastapi", "httpx2", "code-review"]
     }
   ]
 }

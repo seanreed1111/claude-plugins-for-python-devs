@@ -7,3 +7,7 @@ extend-select = ["I", "B", "UP"]
 
 [lint.isort]
 known-first-party = ["yourpkg"]  # the placeholder package name in the templates
+
+[lint.per-file-ignores]
+# The deliberately broken example that the ai-code-test-gaps skill reviews.
+"skills/ai-code-test-gaps/templates/invoice_client_before.py" = ["BLE001"]

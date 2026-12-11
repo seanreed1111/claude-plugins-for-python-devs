@@ -107,3 +107,4 @@ def test_jsonl_source_missing_file_raises_retryable_fetch_error(tmp_path: Path) 
 2. Make the test fail once on purpose (break the assertion) to prove it can fail.
 3. Run the project's type checker on the tests too, if it covers them.
 4. If the project measures coverage, look at uncovered branches in the code you touched, not at the total.
+5. When the code or the tests were AI-written, or before merging an agent's change, review them with the `ai-code-test-gaps` skill (`${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md`): weak assertions, mock-only tests, invented APIs, swallowed errors and the other gaps a green run doesn't show. For new code, list the gaps that apply and write their tests first, as that skill says.

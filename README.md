@@ -1,6 +1,6 @@
 # python-dev-toolkit
 
-A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, async APIs and HTTP calls, CI and error handling, plus a skill for researched technical write-ups. Each project's own `CLAUDE.md` and skills still decide the details.
+A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, async APIs and HTTP calls, CI and error handling, plus a skill and hooks that check AI-written code for the gaps its tests miss, and a skill for researched technical write-ups. Each project's own `CLAUDE.md` and skills still decide the details.
 
 This repository is both the plugin and a one-plugin [marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md), so it installs straight from GitHub.
 
@@ -15,9 +15,30 @@ This repository is both the plugin and a one-plugin [marketplace](https://code.c
 | `ci-checks` | add GitHub Actions for ruff, git-secrets and zizmor (workflow security audit) on every PR and push to main, with pinned actions, and set a new repo's Actions security settings |
 | `async-http` | build an API or make HTTP calls: async FastAPI with lifespan dependencies, one shared `httpx2.AsyncClient` (Pydantic's continuation of httpx) with timeouts, never `requests`, and async tests with `ASGITransport` and `MockTransport`, with the package versions it was checked against |
 | `structlog-errors` | add error codes or logging: code, retryable flag, remediation, trace id, replay command, structlog setup |
+| `ai-code-test-gaps` | review or harden code and tests, above all AI-written ones, or start new code: checks 13 gaps a green run hides (weak oracles, mock-only tests, invented APIs, swallowed errors, missing timeouts and idempotency, async, time and money, security, invented packages, edited tests), reports each with a fix and the missing test, and writes gap tests first for new code |
 | `create-investigation` | ask for an investigation, deep-dive or "how to set up X with Y and Z" write-up: researched from current sources, with Mermaid diagrams, tables and cited sources, saved under `investigations/` |
 
 Claude loads a skill by itself when your request matches its description, or you can call one directly as `/python-dev-toolkit:<skill>`, for example `/python-dev-toolkit:pytest`. Templates live next to the skills that use them (`skills/*/templates/`).
+
+## Hooks and the validator agent
+
+The plugin also ships a subagent and two hooks that put the `ai-code-test-gaps` checks into every session:
+
+| Part | What it does |
+|---|---|
+| `python-dev-toolkit:ai-code-validator` (agent) | A fresh-context reviewer: give it changed files and the request, and it returns `PASS` or a table of gaps with fixes and missing tests. Read-only. Call it yourself with `@agent-python-dev-toolkit:ai-code-validator`, or let the Stop hook ask for it. |
+| PostToolUse hook (Edit, Write) | After each `.py` edit, runs `ruff check`, `ruff format --check`, `ty check` and that module's tests with the project's own tools (`.venv` or `PATH`; it never installs anything) and hands failures back to Claude. |
+| Stop hook | When Python files edited in the session still differ from `HEAD`, blocks the first stop once and asks Claude to run the validator on them and fix what it finds. It honours `stop_hook_active`, so it can't loop, and it re-asks only when those files change again. |
+
+The hooks are on in every repo where the plugin is installed. They return at once when no Python file was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`.
+
+**Turn the hooks off in one repo** (skills and agent stay on) with this in the repo's `.claude/settings.json` (everyone) or `.claude/settings.local.json` (just you), or by exporting the variable in your shell:
+
+```json
+{ "env": { "PYTHON_DEV_TOOLKIT_HOOKS": "off" } }
+```
+
+Set `PYTHON_DEV_TOOLKIT_MUTMUT` to `1` the same way to have the Stop hook also ask for mutation testing of the changed modules. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit).
 
 ## Install
 
@@ -99,7 +120,9 @@ Writing guidelines for a skill here:
 - Keep `SKILL.md` short; put copyable files in `templates/` and reference them with `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/templates/...`.
 - Check tool behaviour against the tool's current docs before stating it.
 
-CI (`.github/workflows/checks.yml`) runs ruff over the templates, git-secrets over the repository and zizmor over the workflows and the ci-checks template on every pull request and push to `main`.
+Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, before pushing: hooks run in every repo that has the plugin.
+
+CI (`.github/workflows/checks.yml`) runs ruff over the templates and the hook script, git-secrets over the repository and zizmor over the workflows and the ci-checks template on every pull request and push to `main`.
 
 ## Layout
 
@@ -110,6 +133,11 @@ CI (`.github/workflows/checks.yml`) runs ruff over the templates, git-secrets ov
 skills/
   <skill>/SKILL.md
   <skill>/templates/   # files a skill copies into a project
+agents/
+  ai-code-validator.md # fresh-context reviewer the Stop hook asks for
+hooks/
+  hooks.json           # PostToolUse (Edit, Write) and Stop hooks
+  gate.py              # what they run; standard library only
 ```
 
 ## References
@@ -117,4 +145,5 @@ skills/
 - [Plugins reference](https://code.claude.com/docs/en/plugins/manifest-reference.md), [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md), [skills](https://code.claude.com/docs/en/skills.md), [install and manage plugins](https://code.claude.com/docs/en/plugins/install.md)
 - [uv](https://docs.astral.sh/uv/), [Hatch versioning](https://hatch.pypa.io/latest/version/), [Ruff](https://docs.astral.sh/ruff/), [ty](https://docs.astral.sh/ty/), [ruff-action](https://github.com/astral-sh/ruff-action)
 - [FastAPI](https://fastapi.tiangolo.com/), [httpx2](https://pydantic.dev/docs/httpx2/), [AnyIO](https://anyio.readthedocs.io/)
+- [Hooks](https://code.claude.com/docs/en/hooks.md), [subagents](https://code.claude.com/docs/en/sub-agents.md), [Hypothesis](https://hypothesis.readthedocs.io/), [mutmut](https://mutmut.readthedocs.io/)
 - [pytest](https://docs.pytest.org/), [pytest-bdd](https://pytest-bdd.readthedocs.io/en/stable/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), [structlog](https://www.structlog.org/), [git-secrets](https://github.com/awslabs/git-secrets), [zizmor](https://docs.zizmor.sh/)

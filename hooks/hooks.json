@@ -1,0 +1,30 @@
+{
+  "description": "python-dev-toolkit: ruff, ty and the module's tests after each Python edit; an ai-code-validator review before Claude stops when Python files changed. Off in a repo with PYTHON_DEV_TOOLKIT_HOOKS=off.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "edit"],
+            "timeout": 240
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "stop"],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
