@@ -9,7 +9,7 @@
     {
       "name": "python-dev-toolkit",
       "source": "./",
-      "description": "Reusable Python skills: pytest, Gherkin/pytest-bdd, Protocol adapters, project setup, CI checks, structlog errors.",
+      "description": "Reusable Python skills: pytest, Gherkin/pytest-bdd, Protocol adapters, project setup, CI checks, structlog errors, plus researched investigation write-ups.",
       "category": "development",
       "tags": ["python", "testing", "ci"]
     }

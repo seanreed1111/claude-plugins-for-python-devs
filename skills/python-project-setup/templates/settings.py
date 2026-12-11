@@ -1,7 +1,7 @@
 """The only module that reads configuration: CLI flags, env vars, .env and a TOML file."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, override
 
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import (
@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     store: StoreSettings = StoreSettings()
 
     @classmethod
+    @override  # ty's missing-override-decorator rule requires it
     def settings_customise_sources(
         cls,
         settings_cls: type[BaseSettings],

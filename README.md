@@ -1,6 +1,6 @@
 # python-dev-toolkit
 
-A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, CI and error handling. Each project's own `CLAUDE.md` and skills still decide the details.
+A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, CI and error handling, plus a skill for researched technical write-ups. Each project's own `CLAUDE.md` and skills still decide the details.
 
 This repository is both the plugin and a one-plugin [marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md), so it installs straight from GitHub.
 
@@ -11,9 +11,10 @@ This repository is both the plugin and a one-plugin [marketplace](https://code.c
 | `pytest` | write or fix pytest tests: fixtures, in-memory fakes over mocks, naming, markers, parametrize, error paths |
 | `gherkin-pytest-bdd` | write `.feature` files and pytest-bdd steps: features vs plain tests, Scenario Outlines, tags as markers, step reuse |
 | `protocol-adapter` | add a `typing.Protocol` implementation end to end: Protocol, adapter, fake, tests, composition-root wiring |
-| `python-project-setup` | start or align a project: uv, hatchling, hatch versioning, src layout, ruff, pyright strict, pydantic-settings for config and CLI |
+| `python-project-setup` | start or align a project: uv, hatchling, hatch versioning, src layout, ruff, ty (every rule an error), pydantic-settings for config and CLI |
 | `ci-checks` | add GitHub Actions for ruff and git-secrets on every PR and push to main, with pinned actions |
 | `structlog-errors` | add error codes or logging: code, retryable flag, remediation, trace id, replay command, structlog setup |
+| `create-investigation` | ask for an investigation, deep-dive or "how to set up X with Y and Z" write-up: researched from current sources, with Mermaid diagrams, tables and cited sources, saved under `investigations/` |
 
 Claude loads a skill by itself when your request matches its description, or you can call one directly as `/python-dev-toolkit:<skill>`, for example `/python-dev-toolkit:pytest`. Templates live next to the skills that use them (`skills/*/templates/`).
 
@@ -113,5 +114,5 @@ skills/
 ## References
 
 - [Plugins reference](https://code.claude.com/docs/en/plugins/manifest-reference.md), [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md), [skills](https://code.claude.com/docs/en/skills.md), [install and manage plugins](https://code.claude.com/docs/en/plugins/install.md)
-- [uv](https://docs.astral.sh/uv/), [Hatch versioning](https://hatch.pypa.io/latest/version/), [Ruff](https://docs.astral.sh/ruff/), [ruff-action](https://github.com/astral-sh/ruff-action), [Pyright](https://microsoft.github.io/pyright/)
+- [uv](https://docs.astral.sh/uv/), [Hatch versioning](https://hatch.pypa.io/latest/version/), [Ruff](https://docs.astral.sh/ruff/), [ty](https://docs.astral.sh/ty/), [ruff-action](https://github.com/astral-sh/ruff-action)
 - [pytest](https://docs.pytest.org/), [pytest-bdd](https://pytest-bdd.readthedocs.io/en/stable/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), [structlog](https://www.structlog.org/), [git-secrets](https://github.com/awslabs/git-secrets)

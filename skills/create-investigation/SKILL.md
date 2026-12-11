@@ -1,0 +1,90 @@
+---
+name: create-investigation
+description: Use when the user asks for an investigation, deep-dive, explainer, architecture write-up or a "how to set up X with Y and Z" document about a technical topic (an architecture, a stack of tools used together, a pattern, a technology choice). Researches the topic from current sources and writes one markdown document with text, tables, Mermaid diagrams, illustrative code and cited sources.
+argument-hint: <topic> [audience/angle] [target folder]
+---
+
+# create-investigation
+
+Produce one well-researched, diagram-heavy markdown document that explains how a technical topic works and how to put it into practice.
+
+## 0. Read the project first
+
+- The project's `CLAUDE.md` for where documents go and for its conventions (language versions, build tool, type checker).
+- If the project already has investigations (an `investigations/` or `docs/` folder), open one and match its structure, depth and tone.
+
+## Input
+
+`$ARGUMENTS` is the topic, optionally followed by an audience or angle (e.g. "for a platform team", "production focus") and a target folder.
+- If the topic is empty, ask for one.
+- If the topic is ambiguous (e.g. a product name shared by unrelated things), resolve it with a quick web search before asking. Ask only if the search doesn't settle it.
+- Otherwise don't ask clarifying questions. Choose a sensible angle (default: "how to set this up for production in an enterprise") and say which angle you chose in the final reply.
+
+## Output location
+
+- Default root: `investigations/` in the current project (create it if missing), unless `CLAUDE.md` names another docs folder.
+- Subfolder: a short kebab-case slug of the topic (e.g. `event-driven-ingestion`).
+- File: a descriptive kebab-case name (e.g. `reference-architecture.md`).
+- If the file already exists, don't overwrite it unless the user asked for a regeneration. Otherwise add `-2`, `-3`, and so on.
+- If the user gave a target folder, use it instead.
+
+## Step 1: Research (required, never from memory alone)
+
+1. Get today's date from the terminal (`date +%F` or `Get-Date -Format yyyy-MM-dd`), not from context.
+2. Run web searches for every component of the topic **in parallel in one turn**, in the standard search mode. Use the extended mode only for niche, very new or thin-result items. For each component, cover:
+   - what it is and what it's for
+   - current status and version (GA, preview, deprecated), with dates
+   - how it integrates with the other components (official integrations, plugins, adapters)
+   - constraints, gotchas and limitations from the official docs
+   - credible alternatives or criticisms
+3. If a result is thin, fetch the official docs page (WebFetch, or the `web-fetch` agent if that is what the session offers) for the key facts.
+4. Record which facts are verified and which come from marketing or third-party pages. Competitor comparison pages are not neutral; say so.
+5. Never invent API names, import paths, config keys, URLs or version numbers. If you can't verify one, use a clearly marked placeholder (`<your-gateway-url>`) and say "check with the vendor docs".
+
+## Step 2: Write the document
+
+Use this section skeleton. Adapt the headings to the topic, but keep the order and keep every section that applies.
+
+1. **Title + date line**: `# Investigation: <Topic>` then `*Date: YYYY-MM-DD*`.
+2. **Summary**: 2–4 sentences on the core idea. Include a table mapping each concern or question to the component that handles it. Add a one-line rule that sums up the split (e.g. "X decides…, Y makes sure…, Z controls…"). Add a small overview Mermaid diagram.
+3. **What each component is**: one subsection each, covering what it is, key capabilities as bullets, and current status. Include verified constraints from the docs. Add a blockquote note wherever facts are unverified or vendor-sourced.
+4. **Reference architecture**: a full Mermaid `flowchart TB` with subgraphs for tiers (entry points, app tier, platform, workers, external services, identity, observability). Then a "responsibilities and boundaries" diagram and a numbered list of boundary rules.
+5. **Lifecycle / request flow**: a Mermaid `sequenceDiagram` tracing one realistic end-to-end use case, including the interesting parts (approval waits, policy checks, retries).
+6. **Core design**: the main logical model of the topic, such as a `stateDiagram-v2` for agents or state machines, a data model, or a pipeline DAG. Add variants (e.g. multi-agent, sharded) as a second diagram.
+7. **Failure handling / reliability**: a Mermaid decision flowchart of failure modes and responses, followed by concrete guidelines (idempotency, retries, timeouts, payload size, etc.).
+8. **Security and identity**: a Mermaid sequence diagram of the authN/authZ flow with an `alt` block for allow and deny. Follow it with a security checklist (secrets, least privilege, untrusted input, audit correlation, encryption in transit and at rest).
+9. **Deployment topology**: a Mermaid flowchart (VPC, cluster, managed services), plus scaling and environment guidance.
+10. **Implementation sketch**: project layout and illustrative code for the key seams. Follow the project's conventions from `CLAUDE.md`; with none, use the `python-dev-toolkit` defaults: Python 3.12+, uv, hatchling in any `pyproject.toml` mention, ruff, and `ty` (never mypy) for type checking. Mark code as illustrative when any API is preview or unverified, and prefer stable APIs. Where there is a real choice between approaches, add a Mermaid decision flowchart.
+11. **Setup steps / rollout plan**: a Mermaid `gantt` chart (start dates after today), then a numbered step list.
+12. **Operational concerns**: a table (cost, versioning, evaluation/testing, multi-tenancy, incident response, data retention, or whatever fits).
+13. **Trade-offs and alternatives**: honest downsides, simpler options for smaller teams, competing products, and vendor-bias caveats.
+14. **Sources**: a markdown link list of every URL used.
+
+Target 8–12 Mermaid diagrams, using several diagram types. Length should be proportional to the topic; a thorough investigation is typically 400 to 600 lines.
+
+### Writing rules
+- Write plain, direct technical prose. Bold the key term in a bullet, then explain it.
+- Don't pad, and don't use marketing language. Every section should help someone build or decide.
+- Keep facts dated ("public preview as of July 2026").
+- Put opinions and recommendations in clearly labelled guidance, separate from facts.
+
+### Mermaid safety rules (renderers are strict)
+- Avoid parentheses, `;`, `#` and unbalanced quotes inside unquoted node labels. Use `:` or `,` instead, or quote the whole label `A["label (x)"]`.
+- Use `<br/>` for line breaks only inside quoted labels.
+- Don't use `end` as a bare node id. Use unique ids across subgraphs.
+- In `sequenceDiagram`, keep participant aliases short and use `Note over` for long text.
+- In `gantt`, use `dateFormat YYYY-MM-DD` and `after <id>` dependencies.
+
+## Step 3: Validate
+
+1. If `npx` is available, extract each ```` ```mermaid ```` block to a scratch file and render it with `npx -y @mermaid-js/mermaid-cli@<current> -i <file> -o <file>.svg`, taking `<current>` from `npm view @mermaid-js/mermaid-cli version` rather than from memory. Fix any block that fails. If rendering isn't possible, review every block by hand against the safety rules and say that the diagrams weren't rendered.
+2. Check that every URL in Sources was actually returned by research, and that every placeholder is marked.
+
+## Step 4: Report
+
+Reply briefly with:
+- the full absolute path of the document
+- the angle chosen and a 3–5 bullet summary of the core findings
+- what's verified vs. vendor-sourced, and anything left as a placeholder
+- whether the Mermaid diagrams were rendered and validated
+- a "Sources:" list of markdown links

@@ -13,7 +13,7 @@ dependencies = ["pydantic-settings", "structlog"]
 yourpkg = "yourpkg.cli:main"
 
 [dependency-groups]
-dev = ["pyright", "pytest", "ruff"]   # uv add --dev writes this; add pytest-bdd if you use Gherkin
+dev = ["pytest", "ruff", "ty"]   # uv add --dev writes this; add pytest-bdd if you use Gherkin
 
 [build-system]
 requires = ["hatchling"]
@@ -37,12 +37,24 @@ extend-select = ["I", "B", "UP", "TID251"]
 [tool.ruff.lint.per-file-ignores]
 "src/yourpkg/settings.py" = ["TID251"]
 
-[tool.pyright]
-typeCheckingMode = "strict"
-pythonVersion = "3.12"
+# ty, as strict as it goes: every rule is an error. It reads the Python version from
+# requires-python and finds .venv by itself (`uv run ty check` points it at uv's venv).
+[tool.ty.src]
 include = ["src", "tests"]
-venvPath = "."
-venv = ".venv"
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false   # only `# ty: ignore[rule]` silences ty
+strict-equality-semantics = true
+strict-generic-narrowing = true
+return-type-inference = "always"
+# structlog-errors' logging_setup.py imports OpenTelemetry only when it is installed.
+allowed-unresolved-imports = ["opentelemetry.**"]
+
+[tool.ty.terminal]
+error-on-warning = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

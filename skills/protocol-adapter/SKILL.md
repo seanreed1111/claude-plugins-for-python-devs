@@ -62,7 +62,7 @@ class JsonlItemSource:  # no Protocol base class: conformance is structural
 
 ## 4. The fake (new Protocols)
 
-Add one in-memory fake per Protocol to the fakes module: a dataclass with lists or dicts, deterministic, no I/O. Write `field(default_factory=list[Item])` rather than `list` so pyright strict sees the element type.
+Add one in-memory fake per Protocol to the fakes module: a dataclass with lists or dicts, deterministic, no I/O. Annotate the field (`items: list[Item] = field(default_factory=list)`) so ty sees the element type.
 
 ## 5. Tests
 
@@ -99,11 +99,11 @@ See the `pytest` skill for fixtures, naming and parametrize.
 
 ## 7. Check
 
-Run the project's own commands from `CLAUDE.md`. In a uv project with ruff and pyright that's usually:
+Run the project's own commands from `CLAUDE.md`. In a uv project with ruff and ty that's usually:
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
-uv run pyright
+uv run ty check
 uv run pytest
 ```
 

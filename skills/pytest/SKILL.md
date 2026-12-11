@@ -38,7 +38,7 @@ When the code under test depends on an interface (a `typing.Protocol`, an abstra
 ```python
 @dataclass
 class FakeItemSource:
-    items: list[Item] = field(default_factory=list[Item])  # list[Item], not list: keeps pyright strict happy
+    items: list[Item] = field(default_factory=list)
     name: str = "fake"
 
     def fetch(self, since: datetime) -> Iterable[Item]:
