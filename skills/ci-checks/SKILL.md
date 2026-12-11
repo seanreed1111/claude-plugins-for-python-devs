@@ -1,6 +1,6 @@
 ---
 name: ci-checks
-description: Use when adding or changing the GitHub Actions checks of a Python repository - ruff lint and format, a git-secrets scan of files and history, and a zizmor audit of the workflows themselves - on every pull request and every push to main. Also use when updating pinned action versions, adding a secret pattern, a zizmor finding needs fixing, or a check fails in CI but not locally.
+description: Use when adding or changing the GitHub Actions checks of a Python repository - ruff lint and format, a git-secrets scan of files and history, and a zizmor audit of the workflows themselves - on every pull request and every push to main. Also use when creating a GitHub repository or getting access to an existing one for the first time (add the checks and set the repo's Actions security settings), when updating pinned action versions, adding a secret pattern, a zizmor finding needs fixing, or a check fails in CI but not locally.
 ---
 
 # CI checks: ruff, git-secrets and zizmor
@@ -51,17 +51,55 @@ ruff and git-secrets check the code; zizmor checks the CI that runs it. A workfl
 
 Fix a finding rather than suppressing it. If a pattern is deliberate and safe, suppress that one line with a `# zizmor: ignore[<audit>]` comment saying why, never the whole audit. The job uses the default `regular` persona; `--persona=pedantic` locally shows style findings (job names, `concurrency`) that aren't security issues.
 
-## 4. Updating a pinned action
+## 4. New repo security settings
+
+Do this for every repository you create, and for an existing one the first time you get access to it, together with adding the checks above. zizmor guards the workflow files; these two settings guard the repository itself, so a workflow that slips through still gets a read-only token and fork code doesn't run unreviewed. On a personal account they're per repo; an organization can set them once for all its repos.
+
+1. **Read-only workflow token:** the default `GITHUB_TOKEN` gets read access only, and Actions can't approve pull requests. Workflows that need more ask for it in their own `permissions:` block.
+2. **Approval for fork runs:** workflows from outside contributors' fork pull requests wait for a maintainer to approve them.
+
+With `gh` (needs admin on the repo: a classic token with the `repo` scope, or a fine-grained token or GitHub App with Administration: write):
+
+```bash
+repo=OWNER/REPO
+# 1. read-only GITHUB_TOKEN, no PR approvals from Actions
+gh api -X PUT "repos/$repo/actions/permissions/workflow" \
+  -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false
+
+# 2. approval for fork PR workflows
+if [ "$(gh api "repos/$repo" --jq .private)" = "false" ]; then
+  gh api -X PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
+    -f approval_policy=all_external_contributors
+else  # private repos: fork PR workflows only run if allowed; keep them off, or require approval
+  gh api -X PUT "repos/$repo/actions/permissions/fork-pr-workflows-private-repos" \
+    -F run_workflows_from_fork_pull_requests=false
+fi
+
+# Confirm
+gh api "repos/$repo/actions/permissions/workflow"
+gh api "repos/$repo/actions/permissions/fork-pr-contributor-approval"   # public repos
+```
+
+Each `PUT` returns 204 on success. A 409 on the first means an owning organization fixes the setting; check that it's read-only there.
+
+**If the commands can't run** (403 or 404: the token lacks admin rights, as GitHub App and most fine-grained tokens do, or there's no `gh`), don't work around it. Tell the user these settings are theirs to set, and put them on their to-do list for that repo as an explicit item, with the manual path:
+
+- Settings > Actions > General > **Workflow permissions**: choose "Read repository contents and packages permissions", untick "Allow GitHub Actions to create and approve pull requests", Save.
+- Same page, **Approval for running fork pull request workflows from contributors**: choose "Require approval for all external contributors", Save. On a private repo, the section is **Fork pull request workflows in private repositories**: leave "Run workflows from fork pull requests" off, or turn on "Require approval for fork pull request workflows".
+
+Don't report the repo as set up until both are done or on the user's list.
+
+## 5. Updating a pinned action
 
 1. Find the release you want on the action's Releases page.
 2. Resolve the tag to a commit: `git ls-remote https://github.com/<owner>/<action> refs/tags/<tag> 'refs/tags/<tag>^{}'`. If two lines come back, the tag is annotated: use the `^{}` line, which is the commit.
 3. Replace the SHA and the comment together, read the release notes for breaking input changes, and let the PR run the workflow.
 
-## 5. Make the checks required
+## 6. Make the checks required
 
 The checks only block merges if `main` requires them. In the repository's settings (Branches or Rulesets), require the status checks `ruff`, `git-secrets` and `zizmor` (the job names) before merging. That's a repository setting the owner changes; suggest it rather than doing it.
 
-## 6. When CI fails but local passes
+## 7. When CI fails but local passes
 
 - **ruff:** a different ruff version (check the version line in the job log against `uv run ruff --version`), or files excluded locally by a path the CI `src` doesn't share.
 - **git-secrets --scan-history:** the secret is in an old commit. Removing it from the latest commit isn't enough: rotate the secret first, then decide with the owner whether to rewrite history. Never rewrite shared history without asking.

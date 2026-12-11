@@ -12,7 +12,7 @@ This repository is both the plugin and a one-plugin [marketplace](https://code.c
 | `gherkin-pytest-bdd` | write `.feature` files and pytest-bdd steps: features vs plain tests, Scenario Outlines, tags as markers, step reuse |
 | `protocol-adapter` | add a `typing.Protocol` implementation end to end: Protocol, adapter, fake, tests, composition-root wiring |
 | `python-project-setup` | start or align a project: uv, hatchling, hatch versioning, src layout, ruff, ty (every rule an error), pydantic-settings for config and CLI |
-| `ci-checks` | add GitHub Actions for ruff, git-secrets and zizmor (workflow security audit) on every PR and push to main, with pinned actions |
+| `ci-checks` | add GitHub Actions for ruff, git-secrets and zizmor (workflow security audit) on every PR and push to main, with pinned actions, and set a new repo's Actions security settings |
 | `structlog-errors` | add error codes or logging: code, retryable flag, remediation, trace id, replay command, structlog setup |
 | `create-investigation` | ask for an investigation, deep-dive or "how to set up X with Y and Z" write-up: researched from current sources, with Mermaid diagrams, tables and cited sources, saved under `investigations/` |
 

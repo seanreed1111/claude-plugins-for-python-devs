@@ -1,6 +1,6 @@
 ---
 name: python-project-setup
-description: Use when creating a new Python project or bringing an existing one onto the standard toolchain - uv, hatchling as build backend, hatch for versioning, src layout, ruff, ty with every rule an error, pytest, and pydantic-settings as the only source of configuration and CLI flags. Also use when adding a dependency, a config setting or a CLI flag, or when bumping the version.
+description: Use when creating a new Python project or bringing an existing one onto the standard toolchain - uv, hatchling as build backend, hatch for versioning, src layout, ruff, ty with every rule an error, pytest, and pydantic-settings as the only source of configuration and CLI flags. Also use when adding a dependency, a config setting or a CLI flag, or when bumping the version. A new project also gets CI with zizmor and the repo's Actions security settings, through the ci-checks skill.
 ---
 
 # Python project setup
@@ -70,4 +70,15 @@ uv build            # proves hatchling finds the package and the version
 uv run <project-name> --help
 ```
 
-For CI on every pull request, use the `ci-checks` skill.
+## 7. CI and repository security
+
+Every new project gets CI before it's called done. Apply the `ci-checks` skill (`${CLAUDE_PLUGIN_ROOT}/skills/ci-checks/SKILL.md`): it adds ruff, git-secrets and zizmor, the GitHub Actions security linter, to `.github/workflows/checks.yml`.
+
+When the project gets a GitHub repository, or you get access to an existing repository for the first time, also follow ci-checks' "New repo security settings": a read-only workflow token and approval for fork pull request runs. Set them with `gh` where you have admin rights; otherwise put them on the user's to-do list for that repo as an explicit item, with the Settings path from that section.
+
+Checklist for a new repo:
+
+- [ ] `.github/workflows/checks.yml` from the ci-checks template, with the `zizmor` job
+- [ ] Workflow permissions read-only, and Actions can't approve pull requests
+- [ ] Approval required for fork pull request workflows from outside contributors
+- [ ] Checks pass on the first push
