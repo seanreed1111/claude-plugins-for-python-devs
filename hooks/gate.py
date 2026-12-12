@@ -21,15 +21,24 @@ Standard library only; Python 3.11+.
 
 from __future__ import annotations
 
+import argparse
+import concurrent.futures
+import difflib
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import tomllib
+import urllib.error
+import urllib.request
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 OFF_VALUES = {"0", "off", "false", "no"}
 SKIP_DIRS = {
@@ -45,6 +54,10 @@ SKIP_DIRS = {
 STATE_MAX_AGE = 7 * 24 * 3600
 OUTPUT_LIMIT = 3000
 STEP_TIMEOUT = 60
+DEFAULT_REVIEW_MIN_LINES = 5
+DIFF_LIMIT = 20000
+REPORT_VERSION = "gate validate report v1"
+EXTRA_RUFF_RULES = "S,DTZ,ASYNC,BLE,PT,RUF006"
 
 
 def setting(project: Path, name: str) -> str | None:
@@ -89,6 +102,10 @@ def context(payload: dict, project: Path) -> int:
     return 0
 
 
+def safe_session_id(session_id: str) -> str:
+    return "".join(c for c in session_id if c.isalnum() or c in "-_") or "unknown"
+
+
 def session_dir(session_id: str) -> Path:
     """This session's state folder. Edited files are one marker file each, so edits that run at
     the same time never overwrite each other's record."""
@@ -109,8 +126,7 @@ def session_dir(session_id: str) -> Path:
                 old.unlink()
         except OSError:
             pass
-    safe = "".join(c for c in session_id if c.isalnum() or c in "-_") or "unknown"
-    path = folder / safe
+    path = folder / safe_session_id(session_id)
     (path / "edited").mkdir(parents=True, exist_ok=True)
     os.utime(path)  # keeps an active session's folder from ageing out
     return path
@@ -145,11 +161,91 @@ def edited_files(folder: Path) -> list[str]:
     return sorted(paths)
 
 
-def read_reviewed(folder: Path) -> str:
+def snapshot_file(folder: Path, path: Path) -> Path:
+    return folder / "reviewed-files" / hashlib.sha256(str(path).encode()).hexdigest()
+
+
+def read_state(path: Path) -> tuple[str | None, str | None]:
+    """The sha256 and the text of a file now; (None, None) when it is gone."""
     try:
-        return (folder / "reviewed").read_text(encoding="utf-8").strip()
+        data = path.read_bytes()
     except OSError:
+        return None, None
+    return hashlib.sha256(data).hexdigest(), data.decode("utf-8", errors="replace")
+
+
+def write_snapshot(folder: Path, path: Path) -> None:
+    """Remember a file's content as reviewed in this session."""
+    sha, text = read_state(path)
+    target = snapshot_file(folder, path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(
+        target, json.dumps({"path": str(path), "sha256": sha, "content": text})
+    )
+
+
+def read_snapshot(folder: Path, path: Path) -> dict | None:
+    try:
+        data = json.loads(snapshot_file(folder, path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def is_pending(folder: Path, path: Path) -> bool:
+    """True when the file has no reviewed snapshot or has changed since it."""
+    snapshot = read_snapshot(folder, path)
+    return snapshot is None or snapshot.get("sha256") != read_state(path)[0]
+
+
+def head_text(project: Path, path: Path) -> str:
+    """The file as committed at HEAD, or "" when it is new, untracked or git can't say."""
+    try:
+        relative = path.relative_to(project).as_posix()
+    except ValueError:
         return ""
+    code, out = run(["git", "show", f"HEAD:./{relative}"], project)
+    return "" if code else out
+
+
+def baseline_text(project: Path, folder: Path | None, path: Path) -> str:
+    """What a change to this file is measured against: the last reviewed snapshot, else HEAD."""
+    snapshot = read_snapshot(folder, path) if folder else None
+    if snapshot is not None:
+        return snapshot.get("content") or ""
+    return head_text(project, path)
+
+
+def diff_lines(old: str, new: str, label: str = "") -> list[str]:
+    return list(
+        difflib.unified_diff(
+            old.splitlines(),
+            new.splitlines(),
+            fromfile=f"a/{label}",
+            tofile=f"b/{label}",
+            lineterm="",
+            n=2,
+        )
+    )
+
+
+def changed_line_count(old: str, new: str) -> int:
+    """Lines added plus lines removed between two texts."""
+    return sum(
+        1
+        for line in diff_lines(old, new)[2:]
+        if line.startswith(("+", "-")) and not line.startswith(("+++ ", "--- "))
+    )
+
+
+def min_review_lines(project: Path) -> int:
+    """PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES: smaller changes pass without a review. 0 reviews all."""
+    raw = setting(project, "PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES")
+    try:
+        value = int((raw or "").strip())
+    except ValueError:
+        return DEFAULT_REVIEW_MIN_LINES
+    return value if value >= 0 else DEFAULT_REVIEW_MIN_LINES
 
 
 def tool(project: Path, name: str) -> list[str] | None:
@@ -288,6 +384,19 @@ def edit(payload: dict, project: Path) -> int:
     return 2
 
 
+def porcelain_paths(out: str) -> list[str]:
+    """Paths (relative to the repo root) from `git status --porcelain -z` output."""
+    paths = []
+    entries = iter(out.split("\0"))
+    for entry in entries:
+        if len(entry) < 4:
+            continue
+        paths.append(entry[3:])
+        if "R" in entry[:2] or "C" in entry[:2]:
+            next(entries, None)  # a rename or copy is followed by its original path
+    return paths
+
+
 def changed_files(project: Path, edited: list[str]) -> tuple[list[Path], bool]:
     """Edited files that still differ from HEAD (or all that exist, outside git), and whether git
     answered."""
@@ -303,64 +412,375 @@ def changed_files(project: Path, edited: list[str]) -> tuple[list[Path], bool]:
     if code:
         return [p for p in paths if p.is_file()], False
     top = Path(root)
-    listed = set()
-    entries = iter(out.split("\0"))
-    for entry in entries:
-        if len(entry) < 4:
-            continue
-        listed.add((top / entry[3:]).resolve())
-        if "R" in entry[:2] or "C" in entry[:2]:
-            next(entries, None)  # a rename or copy is followed by its original path
+    listed = {(top / rel).resolve() for rel in porcelain_paths(out)}
     return [p for p in paths if p.resolve() in listed], True
 
 
-def fingerprint(files: list[Path]) -> str:
-    digest = hashlib.sha256()
-    for path in sorted(files):
-        digest.update(str(path).encode())
-        try:
-            digest.update(path.read_bytes())
-        except OSError:
-            digest.update(b"<deleted>")
-    return digest.hexdigest()
+def relative_names(files: list[Path], project: Path) -> list[str]:
+    return [
+        str(p.relative_to(project)) if p.is_relative_to(project) else str(p)
+        for p in files
+    ]
+
+
+def validate_command(session_id: str, files: list[Path], project: Path) -> str:
+    """The exact command the validator runs once to gather its evidence."""
+    names = " ".join(f'"{name}"' for name in relative_names(files, project))
+    return (
+        f'python3 "{Path(__file__).resolve()}" validate '
+        f"--session {safe_session_id(session_id)} -- {names}"
+    )
 
 
 def stop(payload: dict, project: Path) -> int:
-    folder = session_dir(str(payload.get("session_id") or ""))
+    session_id = str(payload.get("session_id") or "")
+    folder = session_dir(session_id)
     edited = edited_files(folder)
     if not edited:
         return 0
     files, in_git = changed_files(project, edited)
-    if not files:
-        return 0
-    current = fingerprint(files)
-    if read_reviewed(folder) == current:
+    pending = [p for p in files if is_pending(folder, p)]
+    if not pending:
         return 0
     if payload.get("stop_hook_active"):
         # Claude is already continuing because of this hook: accept the review it just ran.
-        write_atomic(folder / "reviewed", current)
+        for path in pending:
+            write_snapshot(folder, path)
+        return 0
+    # A small change passes without a review and stays pending, so it counts toward the next one.
+    changed = sum(
+        changed_line_count(baseline_text(project, folder, p), read_state(p)[1] or "")
+        for p in pending
+    )
+    if changed < min_review_lines(project):
         return 0
 
-    names = ", ".join(
-        str(p.relative_to(project)) if p.is_relative_to(project) else str(p)
-        for p in files
-    )
+    names = ", ".join(relative_names(pending, project))
+    reviewed = [p for p in files if p not in pending]
     mutmut = setting(project, "PYTHON_DEV_TOOLKIT_MUTMUT") == "1"
     reason = (
         f"Before you finish: these Python files changed in this session and haven't been reviewed "
         f"in their current state: {names}. Run the `python-dev-toolkit:ai-code-validator` subagent "
-        + ("on them and their diff against HEAD" if in_git else "on them")
+        + (
+            "on them and their changes since the last review (or since HEAD)"
+            if in_git
+            else "on them"
+        )
         + ", and give it the user's request as the spec"
         + (", and ask it to run mutmut on the changed modules" if mutmut else "")
-        + ". Fix the gaps it reports that belong to this task, and tell the user about any you "
+        + f". Give it this command to gather its evidence in one call: "
+        f"{validate_command(session_id, pending, project)}. "
+        + (
+            f"Not to be reviewed again, unchanged since their review: {', '.join(relative_names(reviewed, project))}. "
+            if reviewed
+            else ""
+        )
+        + "Fix the gaps it reports that belong to this task, and tell the user about any you "
         "leave and why. If the work is unfinished on purpose, say so to the user instead."
     )
     print(json.dumps({"decision": "block", "reason": reason}))
     return 0
 
 
+class Step(NamedTuple):
+    """One section of the validate report. `status` is passed, failed or not run."""
+
+    name: str
+    status: str
+    detail: str = ""
+
+
+def not_run(name: str, reason: str) -> Step:
+    return Step(name, f"not run: {reason}")
+
+
+def run_step(
+    name: str,
+    command: list[str],
+    cwd: Path,
+    *,
+    timeout: float | None = None,
+    ok_codes: tuple[int, ...] = (0,),
+    no_tests_code: int | None = None,
+) -> Step:
+    """Run one command to a Step. A step is `passed` only if it ran and exited with an ok code."""
+    limit = STEP_TIMEOUT if timeout is None else timeout
+    try:
+        # Fixed tool paths; the arguments are file paths, and no shell is involved.
+        done = subprocess.run(
+            command,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=limit,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return not_run(name, f"timed out after {limit:g}s")
+    except OSError as exc:
+        return not_run(name, str(exc))
+    out = (done.stdout + done.stderr).rstrip()
+    if no_tests_code is not None and done.returncode == no_tests_code:
+        return not_run(name, "no tests collected")
+    if done.returncode == 1 and "No module named pytest" in out:
+        return not_run(name, "pytest is not installed for this project's Python")
+    if done.returncode in ok_codes:
+        return Step(name, "passed", tail(out))
+    return Step(name, "failed", tail(out))
+
+
+def diff_step(
+    project: Path, folder: Path | None, files: list[Path], timeout: float | None
+) -> Step:
+    """Each file against its last reviewed snapshot (with a session) or HEAD, plus git status."""
+    parts = []
+    for path in files:
+        old = baseline_text(project, folder, path)
+        new = read_state(path)[1] or ""
+        label = relative_names([path], project)[0]
+        parts.append("\n".join(diff_lines(old, new, label)) or f"(no change: {label})")
+    text = "\n".join(parts)
+    if len(text) > DIFF_LIMIT:
+        text = text[:DIFF_LIMIT] + "\n... truncated: read the files for the rest"
+    status = run_step(
+        "git status", ["git", "status", "--porcelain"], project, timeout=timeout
+    )
+    return Step("diff", "passed", f"{text}\n\ngit status --porcelain:\n{status.detail}")
+
+
+def dependency_names(data: dict) -> set[str]:
+    """Normalized (PEP 503) names of every dependency a pyproject.toml declares."""
+    requirements: list[object] = list(data.get("project", {}).get("dependencies", []))
+    for group in data.get("project", {}).get("optional-dependencies", {}).values():
+        requirements += list(group)
+    for group in data.get("dependency-groups", {}).values():
+        requirements += list(group)
+    names = set()
+    for item in requirements:
+        match = (
+            re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", item)
+            if isinstance(item, str)
+            else None
+        )
+        if match:
+            names.add(re.sub(r"[-_.]+", "-", match.group(1)).lower())
+    return names
+
+
+def pypi_lookup(name: str) -> dict | None:
+    """The PyPI JSON for a package, None if it does not exist. Network problems raise OSError."""
+    url = f"https://pypi.org/pypi/{name}/json"
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            data = json.load(response)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+    except ValueError as exc:
+        raise OSError(str(exc)) from exc
+    return data if isinstance(data, dict) else None
+
+
+def describe_package(data: dict) -> str:
+    releases = data.get("releases") or {}
+    uploads = [
+        f["upload_time_iso_8601"]
+        for files in releases.values()
+        for f in files
+        if isinstance(f, dict) and f.get("upload_time_iso_8601")
+    ]
+    first = min(uploads)[:10] if uploads else "unknown"
+    version = (data.get("info") or {}).get("version", "unknown")
+    return f"latest {version}, {len(releases)} releases, first upload {first}"
+
+
+def dependencies_step(
+    project: Path, fetch: Callable[[str], dict | None] = pypi_lookup
+) -> Step:
+    """Check on PyPI each dependency added to pyproject.toml since HEAD. Never installs."""
+    name = "new dependencies"
+    try:
+        current = tomllib.loads(
+            (project / "pyproject.toml").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return not_run(name, "no readable pyproject.toml")
+    code, _ = run(["git", "rev-parse", "--is-inside-work-tree"], project)
+    if code:
+        return not_run(name, "not a git repository")
+    code, text = run(["git", "show", "HEAD:./pyproject.toml"], project)
+    try:
+        before = dependency_names(tomllib.loads(text)) if not code else set()
+    except ValueError:
+        return not_run(name, "pyproject.toml at HEAD is not readable")
+    added = sorted(dependency_names(current) - before)
+    if not added:
+        return Step(name, "passed", "no new dependencies")
+    lines_out = []
+    missing = False
+    for package in added:
+        try:
+            data = fetch(package)
+        except OSError:
+            return not_run(name, f"no network (could not look up {package})")
+        if data is None:
+            missing = True
+            lines_out.append(f"{package}: NOT FOUND on PyPI")
+        else:
+            lines_out.append(f"{package}: found, {describe_package(data)}")
+    return Step(name, "failed" if missing else "passed", "\n".join(lines_out))
+
+
+def validate_steps(
+    project: Path,
+    folder: Path | None,
+    files: list[Path],
+    *,
+    timeout: float | None = None,
+    fetch: Callable[[str], dict | None] = pypi_lookup,
+) -> list[Step]:
+    """Gather every check in one go. Independent steps run in parallel; the whole suite runs
+    after the module tests, and only if they passed."""
+    names = [str(p) for p in files]
+    python = tool(project, "python") or tool(project, "python3")
+    ruff = tool(project, "ruff")
+    ty = tool(project, "ty")
+    tests = sorted({t for p in files for t in tests_for(project, p)})
+    pytest = [
+        "-m",
+        "pytest",
+        "-q",
+        "-W",
+        "error",
+        "--no-header",
+        "-p",
+        "no:cacheprovider",
+    ]
+
+    def module_tests() -> Step:
+        if not python:
+            return not_run("module tests", "python missing")
+        if not tests:
+            return not_run("module tests", "no tests found for these files")
+        return run_step(
+            "module tests",
+            [*python, *pytest, *map(str, tests)],
+            project,
+            timeout=timeout,
+            no_tests_code=5,
+        )
+
+    def lint() -> Step:
+        if not ruff:
+            return not_run("ruff check", "tool missing")
+        return run_step(
+            "ruff check",
+            [
+                *ruff,
+                "check",
+                "--output-format",
+                "concise",
+                "--extend-select",
+                EXTRA_RUFF_RULES,
+                "--extend-per-file-ignores",
+                "**/tests/**:S101",
+                *names,
+            ],
+            project,
+            timeout=timeout,
+        )
+
+    def fmt() -> Step:
+        if not ruff:
+            return not_run("ruff format", "tool missing")
+        return run_step(
+            "ruff format",
+            [*ruff, "format", "--check", *names],
+            project,
+            timeout=timeout,
+        )
+
+    def types() -> Step:
+        if not ty:
+            return not_run("ty check", "tool missing")
+        return run_step("ty check", [*ty, "check", *names], project, timeout=timeout)
+
+    jobs: list[Callable[[], Step]] = [
+        lambda: diff_step(project, folder, files, timeout),
+        module_tests,
+        lint,
+        fmt,
+        types,
+        lambda: dependencies_step(project, fetch),
+    ]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        steps = [f.result() for f in [pool.submit(job) for job in jobs]]
+
+    module = steps[1]
+    if not python:
+        suite = not_run("whole suite", "python missing")
+    elif module.status != "passed":
+        suite = not_run("whole suite", f"module tests did not pass ({module.status})")
+    else:
+        suite = run_step("whole suite", [*python, *pytest], project, timeout=timeout)
+        if suite.status.startswith("not run: timed out"):
+            suite = not_run(
+                "whole suite", f"took over {suite.status.split('after ')[-1]}"
+            )
+    return [*steps, suite]
+
+
+def format_report(project: Path, files: list[Path], steps: list[Step]) -> str:
+    out = [
+        REPORT_VERSION,
+        f"project: {project}",
+        f"files: {', '.join(relative_names(files, project))}",
+    ]
+    for step in steps:
+        out.append(f"\n## {step.name}: {step.status}")
+        if step.detail:
+            out.append(step.detail)
+    return "\n".join(out) + "\n"
+
+
+def validate(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="gate.py validate")
+    parser.add_argument("--session", default="")
+    parser.add_argument("--project", default="")
+    parser.add_argument("files", nargs="*")
+    args = parser.parse_args(argv)  # exits with 2 on bad arguments
+    project = Path(
+        args.project or os.environ.get("CLAUDE_PROJECT_DIR") or "."
+    ).resolve()
+    if args.files:
+        files = [(project / f).resolve() for f in args.files]
+    else:
+        code, root = run(["git", "rev-parse", "--show-toplevel"], project)
+        code2, out = run(
+            ["git", "status", "--porcelain", "-z", "--untracked-files=all"], project
+        )
+        top = Path(root) if not code else project
+        files = [
+            (top / rel).resolve()
+            for rel in (porcelain_paths(out) if not code2 else [])
+            if rel.endswith(".py")
+        ]
+    files = [p for p in files if p.suffix == ".py"]
+    folder = session_dir(args.session) if args.session else None
+    steps = validate_steps(project, folder, files)
+    sys.stdout.write(format_report(project, files, steps))
+    return 0
+
+
 def main() -> int:
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    if (
+        mode == "validate"
+    ):  # run on purpose from a shell: arguments, no hook JSON, no off switch
+        return validate(sys.argv[2:])
     try:
         payload = json.load(sys.stdin)
     except ValueError:

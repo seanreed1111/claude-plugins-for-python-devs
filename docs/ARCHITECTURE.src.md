@@ -204,9 +204,9 @@ Templates use a placeholder package name and paths; the skill's section 0 tells 
 {{agents/ai-code-validator.md}} defines a subagent Claude Code shows as `python-dev-toolkit:ai-code-validator`. Its whole point is a fresh context: it did not write the change, so it judges code and tests only against the spec and what it can run.
 
 - **Read-only by construction.** Its frontmatter gives it {{agents/ai-code-validator.md|tools: Read, Grep, Glob, Bash}} and removes {{agents/ai-code-validator.md|disallowedTools: Edit, Write, NotebookEdit}}. It may write throwaway tests only in a temporary directory, and must not install packages or push.
-- **Its checklist is the skill.** The body's first instruction is to read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md` and follow sections 0 to 4 ({{agents/ai-code-validator.md|First read}}). The agent file holds only what is specific to running as a reviewer: where the input comes from, what to run and the return format.
+- **Its checklist is the skill.** The body tells it to read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md` and follow sections 0 to 4 ({{agents/ai-code-validator.md|Read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md`}}), in the same turn as its evidence call, so the read costs no extra turn. It does not use the `skills:` frontmatter field: the Claude Code docs do not say whether a plugin agent may list a skill of its own plugin, or in which name form, and a wrong name is skipped with only a debug-log warning. The agent file holds only what is specific to running as a reviewer: where the input comes from, what to run and the return format.
 - **Input:** the changed files or a diff, plus the user's request as the spec. It also gets the change itself with `git diff HEAD` and `git status`.
-- **What it runs:** the changed modules' tests with `-W error`, ruff with extra rule groups (`S`, `DTZ`, `ASYNC`, `BLE`, `PT`, `RUF006`), the project's type checker, a PyPI existence check for each new dependency, and mutmut only when asked ({{agents/ai-code-validator.md|## What you run}}).
+- **Its evidence comes from one call.** Its first command is `gate.py validate` ([section 12](#12-the-stop-hook-one-review-per-state-of-the-code)): the diff since the last review, the changed modules' tests with `-W error`, the whole suite under a time limit, ruff with extra rule groups (`S`, `DTZ`, `ASYNC`, `BLE`, `PT`, `RUF006`), `ty check` and a PyPI lookup of each added dependency, in one report ({{agents/ai-code-validator.md|## Gather the evidence in one call}}). A step marked `not run` was not checked, and the agent says so. It runs mutmut only when asked, and writes throwaway tests only to prove a suspected bug ({{agents/ai-code-validator.md|## What else you may run}}).
 - **Output:** either `PASS` with one line, or `GAPS FOUND` and the skill's findings table, every row with a fix and the missing test ({{agents/ai-code-validator.md|## What you return}}).
 
 It can be started three ways: by the Stop hook's request ([section 12](#12-the-stop-hook-one-review-per-state-of-the-code)), by the `ai-code-test-gaps` skill before finishing new code, or by the user with `@agent-python-dev-toolkit:ai-code-validator`.
@@ -254,15 +254,15 @@ sequenceDiagram
     end
     M->>CC: about to stop
     CC->>G: Stop JSON, mode stop
-    G->>D: edited files, reviewed fingerprint
+    G->>D: edited files, reviewed snapshots
     G->>P: git status for the edited files
-    alt changed and not reviewed in this state
+    alt a file changed since its review and the change is big enough
         G-->>CC: decision block, run ai-code-validator
         CC->>M: continue with the reason
         M->>CC: starts ai-code-validator, fixes gaps
         M->>CC: about to stop again
         CC->>G: Stop JSON, stop_hook_active true
-        G->>D: write reviewed fingerprint
+        G->>D: write snapshots of the pending files
         G-->>CC: exit 0
     else nothing to review
         G-->>CC: exit 0
@@ -271,7 +271,7 @@ sequenceDiagram
 
 ## 9. `gate.py`: entry point, project and off switches
 
-{{hooks/gate.py|def main(}} reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ({{hooks/gate.py|os.environ.get("CLAUDE_PROJECT_DIR")}}).
+{{hooks/gate.py|def main(}} reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ({{hooks/gate.py|os.environ.get("CLAUDE_PROJECT_DIR")|2}}).
 
 The dispatch order is the design:
 
@@ -286,6 +286,7 @@ The dispatch order is the design:
 | `PYTHON_DEV_TOOLKIT_HOOKS=off` | on | `edit` and `stop` return at once |
 | `PYTHON_DEV_TOOLKIT_RULES=off` | on | `context` adds nothing |
 | `PYTHON_DEV_TOOLKIT_MUTMUT=1` | unset | The Stop hook's request also asks for mutmut on the changed modules |
+| `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
 
 ## 10. Standing rules: the context hook
 
@@ -328,10 +329,10 @@ flowchart TD
 The pieces:
 
 - **Record first, check second.** The edit is recorded for the Stop hook before any check runs ({{hooks/gate.py|def record_edit(}}). If recording fails, the checks still run and only the Stop review loses that file ({{hooks/gate.py|pass  # the checks below still run}}).
-- **The project's own tools.** {{hooks/gate.py|def tool(}} looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported. For the interpreter that runs the tests it tries `python`, then `python3` ({{hooks/gate.py|python = tool(project, "python") or tool(project, "python3")}}), because many systems have no `python` command.
+- **The project's own tools.** {{hooks/gate.py|def tool(}} looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported. For the interpreter that runs the tests it tries `python`, then `python3` ({{hooks/gate.py|python = tool(project, "python") or tool(project, "python3")|1}}), because many systems have no `python` command.
 - **Which tests.** {{hooks/gate.py|def tests_for(}} picks the edited file itself if it is a test (`test_*.py` or `*_test.py`, {{hooks/gate.py|def is_test_file(}}), else `test_<name>.py` or `<name>_test.py` next to the module, in its own `tests/` folder (where `test_<name>_*.py` counts too, for behaviour specs), or anywhere under a top-level `tests/` or `test/`. It does not import anything or ask pytest to collect.
 - **The checks.** ruff check with concise output ({{hooks/gate.py|"check", "--quiet", "--output-format", "concise"}}), ruff format check ({{hooks/gate.py|"format", "--check", "--quiet"}}), ty ({{hooks/gate.py|run([*ty, "check", str(path)], project)}}) and pytest with `-x` and the cache plugin off. Each step has a 60-second limit ({{hooks/gate.py|STEP_TIMEOUT = }}), and the hook's own limit is 300 seconds, so four slow steps can't hit the hook timeout.
-- **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ({{hooks/gate.py|"No module named pytest" in out}}, {{hooks/gate.py|elif code not in (0, 5)}}).
+- **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ({{hooks/gate.py|"No module named pytest" in out|1}}, {{hooks/gate.py|elif code not in (0, 5)}}).
 - **Feedback.** Failures are joined, each trimmed to its last 3,000 characters ({{hooks/gate.py|OUTPUT_LIMIT = }}, {{hooks/gate.py|def tail(}}), and printed to stderr with exit 2 ({{hooks/gate.py|return 2}}). The message tells Claude to fix them or say why not, and that failing tests are expected while it writes tests before code.
 
 Subprocesses run with fixed tool paths, file paths as the only arguments, and no shell ({{hooks/gate.py|def run(}}).
@@ -342,11 +343,14 @@ Subprocesses run with fixed tool paths, file paths as the only arguments, and no
 
 1. Python files were edited in this session through Edit or Write ({{hooks/gate.py|def edited_files(}}).
 2. Some of them still differ from `HEAD`, including new, deleted and renamed files ({{hooks/gate.py|def changed_files(}}). Outside git, every edited file that still exists counts.
-3. That set of files, in its current content, has not been reviewed yet: the fingerprint of the paths and their bytes ({{hooks/gate.py|def fingerprint(}}) differs from the one saved in `reviewed` ({{hooks/gate.py|if read_reviewed(folder) == current:}}).
+3. Some of those files are **pending**: they have no reviewed snapshot, or their bytes differ from it ({{hooks/gate.py|def is_pending(}}). The state is one snapshot per file, not one fingerprint for the whole set, so after a review an edit to one file makes only that file pending.
+4. The pending files changed by at least `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` lines (default 5) in total: lines added plus lines removed, counted against each file's last reviewed snapshot, else its content at `HEAD`, else nothing ({{hooks/gate.py|def baseline_text(}}, {{hooks/gate.py|def changed_line_count(}}). A smaller change lets Claude stop, records nothing and stays pending, so later edits add to it. `0` reviews every change.
 
-Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names the files and tells Claude to run `python-dev-toolkit:ai-code-validator` on them and their diff against `HEAD`, give it the user's request as the spec, fix the gaps that belong to this task, and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ({{hooks/gate.py|"PYTHON_DEV_TOOLKIT_MUTMUT"}}).
+Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names only the pending files, lists the files reviewed earlier and unchanged (not to be reviewed again), and tells Claude to run `python-dev-toolkit:ai-code-validator` on them with the user's request as the spec, using the exact `gate.py validate` command it gives ({{hooks/gate.py|def validate_command(}}). Claude is told to fix the gaps that belong to this task and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ({{hooks/gate.py|"PYTHON_DEV_TOOLKIT_MUTMUT"}}).
 
-**How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves the current fingerprint as reviewed and lets Claude stop ({{hooks/gate.py|if payload.get("stop_hook_active"):}}). It asks again only if those files change after that.
+**How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves a snapshot of every pending file and lets Claude stop ({{hooks/gate.py|if payload.get("stop_hook_active"):}}). It asks again only if one of those files changes after that, and by enough lines.
+
+**`gate.py validate`: the evidence in one call.** {{hooks/gate.py|def validate(}} is not a hook. The validator runs it from a shell: `gate.py validate [--session <id>] [--project <dir>] [--] <files>`. It takes arguments, not hook JSON, and runs even with `PYTHON_DEV_TOOLKIT_HOOKS=off`. It never installs anything and exits 0 whenever it printed a report. {{hooks/gate.py|def validate_steps(}} runs these in parallel threads, each with the 60 s step limit: the diff since the last review (with `--session`) or `HEAD`, the changed modules' tests with `-W error`, ruff with the extra rules, `ruff format --check`, `ty check`, and a PyPI lookup of each dependency added to `pyproject.toml` since `HEAD`. Then it runs the whole suite, only if the module tests passed. Every step ends as `passed`, `failed` with the output, or `not run: <reason>` (tool missing, timed out, no network, no tests): a step is `passed` only if it ran and exited cleanly ({{hooks/gate.py|def run_step(}}). The report starts with `gate validate report v1`.
 
 ```mermaid
 stateDiagram-v2
@@ -354,17 +358,17 @@ stateDiagram-v2
     NoEdits --> Edited: Edit or Write of a .py file
     Edited --> Committed: files match HEAD again
     Committed --> Edited: edited again
-    Edited --> Blocked: Stop, fingerprint not reviewed
+    Edited --> Blocked: Stop, pending and big enough
     Blocked --> Reviewed: Stop again with stop_hook_active
-    Reviewed --> Edited: file content changes
-    Reviewed --> Reviewed: Stop, same fingerprint, allowed
+    Reviewed --> Edited: a reviewed file changes
+    Reviewed --> Reviewed: Stop, nothing pending, allowed
     NoEdits --> NoEdits: Stop allowed
     Committed --> Committed: Stop allowed
 ```
 
-**Reading git safely.** `changed_files` asks `git rev-parse --show-toplevel` whether this is a git repo, then runs `git status --porcelain -z --untracked-files=all -- <edited paths>` ({{hooks/gate.py|"git", "status", "--porcelain", "-z"}}). The `-z` output gives raw paths, so names with spaces or non-ASCII letters are not quoted or escaped. A rename or copy entry is followed by its original path, which the loop skips ({{hooks/gate.py|next(entries, None)}}). Paths are compared after `resolve()` against the repo's top level, so a project that is a subfolder of a repo works.
+**Reading git safely.** `changed_files` asks `git rev-parse --show-toplevel` whether this is a git repo, then runs `git status --porcelain -z --untracked-files=all -- <edited paths>` ({{hooks/gate.py|"git", "status", "--porcelain", "-z"|1}}). The `-z` output gives raw paths, so names with spaces or non-ASCII letters are not quoted or escaped. A rename or copy entry is followed by its original path, which the loop skips ({{hooks/gate.py|next(entries, None)}}). Paths are compared after `resolve()` against the repo's top level, so a project that is a subfolder of a repo works.
 
-**What "reviewed" means.** The hook can't see whether the validator ran; it trusts that Claude acted on the block. "Reviewed" means "Claude was asked once for this state of these files and chose to stop". That trade keeps the hook simple and loop-free; see [section 18](#18-known-limits-and-sharp-edges).
+**What "reviewed" means.** The hook can't see whether the validator ran; it trusts that Claude acted on the block. "Reviewed" means "Claude was asked once for this state of this file and chose to stop". That trade keeps the hook simple and loop-free; see [section 18](#18-known-limits-and-sharp-edges).
 
 ## 13. Session state on disk
 
@@ -375,10 +379,11 @@ $CLAUDE_PLUGIN_DATA/gate/
   <session_id>/                 # only letters, digits, - and _ kept; "unknown" if empty
     edited/
       <sha256 of the path>      # one marker per edited file; its content is the absolute path
-    reviewed                    # fingerprint of the last state Claude was allowed to stop on
+    reviewed-files/
+      <sha256 of the path>      # one JSON snapshot per reviewed file: path, sha256, content
 ```
 
-- **One marker file per edited path** ({{hooks/gate.py|hashlib.sha256(str(path).encode())}}). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
+- **One marker file per edited path** ({{hooks/gate.py|hashlib.sha256(str(path).encode())|1}}). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
 - **Atomic writes with a temp file of their own** ({{hooks/gate.py|def write_atomic(}}): `mkstemp` in the same folder, then `os.replace`, so two writers never share a temp name and a reader never sees half a file.
 - **Cleanup by age.** Every call removes session folders older than seven days ({{hooks/gate.py|STATE_MAX_AGE = }}) and touches its own folder so an active session never ages out ({{hooks/gate.py|os.utime(path)}}).
 
@@ -390,7 +395,7 @@ The toolkit checks AI-written Python at three points, each catching what the one
 |---|---|---|---|---|
 | 1. Gap tests first | Before the code exists | `ai-code-test-gaps`, "Writing new code" | Missing failure paths, boundaries, timeouts, concurrency, time and money cases | Claude's time, only when the skill is loaded |
 | 2. Edit checks | After every `.py` edit | PostToolUse hook | Lint, format, type errors, the module's tests going red | Under a second on a small module |
-| 3. Fresh-context review | Once per state, before Claude stops | Stop hook + validator agent | Weak oracles, mocked-away behaviour, invented APIs, edited tests, spec drift | One subagent run per changed state |
+| 3. Fresh-context review | Once per state of a file, and only for changes of 5 lines or more, before Claude stops | Stop hook + validator agent | Weak oracles, mocked-away behaviour, invented APIs, edited tests, spec drift | One subagent run per changed state |
 
 ```mermaid
 flowchart LR
@@ -457,7 +462,7 @@ Options for where a new piece of behaviour goes, and the recommendation:
 
 Found while writing this document. The first is fixed; the rest are documented with a recommendation.
 
-**1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ({{hooks/gate.py|python = tool(project, "python") or tool(project, "python3")}}), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: {{tests/test_gate.py|def test_failing_tests_are_reported_when_only_python3_is_on_path(}}.
+**1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ({{hooks/gate.py|python = tool(project, "python") or tool(project, "python3")|1}}), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: {{tests/test_gate.py|def test_failing_tests_are_reported_when_only_python3_is_on_path(}}.
 
 **2. A global ruff applies its defaults to projects that don't use ruff.** When a project has no ruff of its own but one is on `PATH`, the edit hook runs it with ruff's default rules and format, which can fight a project formatted with black at another line length.
 

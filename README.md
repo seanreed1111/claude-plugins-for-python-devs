@@ -47,7 +47,7 @@ The hooks are on in every repo where the plugin is installed. The edit and Stop 
 { "env": { "PYTHON_DEV_TOOLKIT_HOOKS": "off" } }
 ```
 
-Set `PYTHON_DEV_TOOLKIT_RULES` to `off` the same way to leave out the standing rules in that repo. Set `PYTHON_DEV_TOOLKIT_MUTMUT` to `1` the same way to have the Stop hook also ask for mutation testing of the changed modules. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit).
+Set `PYTHON_DEV_TOOLKIT_RULES` to `off` the same way to leave out the standing rules in that repo. Set `PYTHON_DEV_TOOLKIT_MUTMUT` to `1` the same way to have the Stop hook also ask for mutation testing of the changed modules. Set `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` the same way to the number of changed lines (added plus removed, since the last review or `HEAD`) below which the Stop hook does not ask for a review; the default is `5`, and `0` reviews every change. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit).
 
 ## Install
 
