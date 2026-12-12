@@ -1,0 +1,524 @@
+# python-dev-toolkit architecture reference
+
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: nine skills, one subagent, four hooks and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+
+**Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
+
+**How to read the code references.** A reference looks like `path::line`, for example {{hooks/gate.py|def stop(}}. The path is relative to the repository root, which is also the plugin's root folder. Each one is a relative link, so it opens the file at that line on GitHub on the branch you are viewing, and it resolves in a local checkout too. Agents can turn `path::line` into a read of `<path>` starting at `line`.
+
+**Why the line numbers are right.** This file is generated. Its source, `ARCHITECTURE.src.md`, names each reference by a piece of text on the line rather than by a number, and `build_architecture.py` finds the current line for each one; CI fails when this file is out of date. [Section 20](#20-keeping-this-document-accurate) explains how to edit it.
+
+## Contents
+
+1. [The big picture](#1-the-big-picture)
+2. [Where things live](#2-where-things-live)
+3. [How Claude Code loads the plugin](#3-how-claude-code-loads-the-plugin)
+4. [Skills: how they trigger and the shape they share](#4-skills-how-they-trigger-and-the-shape-they-share)
+5. [The skill map](#5-the-skill-map)
+6. [Templates](#6-templates)
+7. [The `ai-code-validator` subagent](#7-the-ai-code-validator-subagent)
+8. [Hooks: one manifest, one script](#8-hooks-one-manifest-one-script)
+9. [`gate.py`: entry point, project and off switches](#9-gatepy-entry-point-project-and-off-switches)
+10. [Standing rules: the context hook](#10-standing-rules-the-context-hook)
+11. [The edit hook: checks after every Python edit](#11-the-edit-hook-checks-after-every-python-edit)
+12. [The Stop hook: one review per state of the code](#12-the-stop-hook-one-review-per-state-of-the-code)
+13. [Session state on disk](#13-session-state-on-disk)
+14. [The three layers of validation, together](#14-the-three-layers-of-validation-together)
+15. [How it works with `code-health`](#15-how-it-works-with-code-health)
+16. [CI](#16-ci)
+17. [Extending the toolkit](#17-extending-the-toolkit)
+18. [Known limits and sharp edges](#18-known-limits-and-sharp-edges)
+19. [Quick index for agents](#19-quick-index-for-agents)
+20. [Keeping this document accurate](#20-keeping-this-document-accurate)
+
+---
+
+## 1. The big picture
+
+There is no server and no build step. Claude Code reads the plugin's files from its plugin cache: skill descriptions decide when Claude loads a skill, the agent file defines a subagent Claude can start, and `hooks.json` tells Claude Code to run `gate.py` at four points in a session. `gate.py` is the only executable code, and it uses only the standard library. Everything it runs against a project (ruff, ty, pytest, git) is the project's own copy or one already on `PATH`; it never installs anything.
+
+```mermaid
+flowchart LR
+    subgraph CC["Claude Code session"]
+        Model["Claude"]
+        Events["Hook events<br/>SessionStart, SubagentStart,<br/>PostToolUse Edit or Write, Stop"]
+        Sub["Subagent<br/>ai-code-validator"]
+    end
+
+    subgraph Plugin["python-dev-toolkit (repo root)"]
+        Manifest[".claude-plugin/plugin.json"]
+        Skills["skills/*/SKILL.md<br/>9 skills + templates"]
+        Agent["agents/ai-code-validator.md"]
+        HooksJSON["hooks/hooks.json"]
+        Gate["hooks/gate.py<br/>context, edit, stop"]
+        Rules["hooks/standing-rules.md"]
+    end
+
+    Project[("The user's project<br/>.venv, tests, git,<br/>.claude/settings*.json")]
+    Data[("CLAUDE_PLUGIN_DATA/gate/<br/>per-session state")]
+
+    Skills -- "loaded when a request<br/>matches a description" --> Model
+    Agent -- "defines" --> Sub
+    Events --> HooksJSON
+    HooksJSON -- "python3 gate.py mode" --> Gate
+    Gate -- "reads" --> Rules
+    Gate -- "additionalContext,<br/>stderr on exit 2,<br/>decision block" --> Model
+    Gate -- "ruff, ty, pytest, git" --> Project
+    Gate <--> Data
+    Model -- "starts when the Stop<br/>hook asks" --> Sub
+    Sub -- "reads" --> Skills
+    Sub -- "runs tests, ruff, ty" --> Project
+```
+
+The plugin works in two ways at once:
+
+- **Pull:** the skills. Claude loads one when the user's request matches its `description`, or the user calls it by name (`/python-dev-toolkit:pytest`). Nothing happens unless a skill is relevant.
+- **Push:** the hooks. They run on every session in every repo where the plugin is installed, whether or not any skill was loaded. They are built to return at once when there is nothing to do.
+
+The subagent sits between the two: the Stop hook pushes Claude to start it, and it pulls in the `ai-code-test-gaps` skill as its checklist.
+
+## 2. Where things live
+
+| Path | What it is | Kind |
+|---|---|---|
+| {{.claude-plugin/plugin.json}} | Plugin manifest: name, description, keywords. No `version`, on purpose | Manifest |
+| {{.claude-plugin/marketplace.json}} | This repo as the `seanreed1111` marketplace, listing `python-dev-toolkit` (source `./`) and `code-health` | Manifest |
+| `skills/<name>/SKILL.md` | Nine skills; see [section 5](#5-the-skill-map) | Pull |
+| `skills/<name>/templates/` | Files a skill copies into a project | Pull |
+| {{agents/ai-code-validator.md}} | Fresh-context, read-only reviewer | Subagent |
+| {{hooks/hooks.json}} | Which events run `gate.py`, with which mode and timeout | Push |
+| {{hooks/gate.py}} | The hook script: `context`, `edit` and `stop` modes | Push |
+| {{hooks/standing-rules.md}} | The user's standing rules, added to every session and subagent | Push |
+| {{ruff.toml}} | Ruff settings for the templates and scripts in this repo | Repo tooling |
+| {{.github/workflows/checks.yml}} | CI for the whole repository, both plugins | Repo tooling |
+| {{docs/ARCHITECTURE.src.md}}, {{docs/build_architecture.py}} | This document's source and its builder | Docs |
+| `plugins/code-health/` | The separate `code-health` plugin; see [section 15](#15-how-it-works-with-code-health) | Other plugin |
+
+## 3. How Claude Code loads the plugin
+
+The repository is both a marketplace and a plugin. {{.claude-plugin/marketplace.json|"source": "./",}} makes the repository root the `python-dev-toolkit` plugin, and {{.claude-plugin/marketplace.json|"source": "./plugins/code-health"}} makes a subfolder the second plugin. Claude Code finds the plugin's parts by convention, from the root: `skills/`, `agents/` and `hooks/hooks.json`. The manifest only names and describes it ({{.claude-plugin/plugin.json|"name": "python-dev-toolkit"}}).
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant CC as Claude Code
+    participant GH as GitHub repo
+    participant Cache as Plugin cache
+    U->>CC: /plugin marketplace add seanreed1111/claude-plugins-for-python-devs
+    CC->>GH: read .claude-plugin/marketplace.json
+    U->>CC: /plugin install python-dev-toolkit@seanreed1111
+    CC->>GH: fetch the commit at the head of main
+    CC->>Cache: copy the plugin root, versioned by commit SHA
+    Note over CC,Cache: Each new session
+    CC->>Cache: read skill descriptions, agents, hooks/hooks.json
+    CC->>CC: register hooks with CLAUDE_PLUGIN_ROOT and CLAUDE_PLUGIN_DATA set
+```
+
+Three consequences matter for the rest of this document:
+
+- **The version is the commit.** Neither manifest sets `version`, so Claude Code versions the plugin by the commit it installed, and every push to `main` is a new version. A CI job keeps it that way (see [section 16](#16-ci)). With auto-update turned on for the marketplace, each machine picks up the push after its next session starts.
+- **Paths go through `${CLAUDE_PLUGIN_ROOT}`.** The plugin runs from a cache folder whose path changes with each version, so skills name their templates as `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/templates/...` and `hooks.json` runs `${CLAUDE_PLUGIN_ROOT}/hooks/gate.py`. Claude Code substitutes the variable.
+- **State goes in `CLAUDE_PLUGIN_DATA`.** Claude Code gives each plugin a data folder that survives updates and exports it to hook commands. `gate.py` keeps its per-session state there ([section 13](#13-session-state-on-disk)).
+
+Because the plugin root is the repository root, the cached copy can also contain `plugins/code-health/`, `docs/` and the CI files. Claude Code ignores them for this plugin: only the conventional folders are read.
+
+## 4. Skills: how they trigger and the shape they share
+
+A skill is one `SKILL.md` with YAML frontmatter. Claude sees only the `name` and `description` of every installed skill up front, and loads the body when a request matches the description. So the description is the trigger, and each one leads with "Use when..." followed by the situations, in the words a user would say. For example, {{skills/async-http/SKILL.md|description: Use whenever Python code}} lists building an API, calling a service, scraping a URL and "code still uses requests".
+
+All nine bodies share one shape, which is a convention rather than code. Keep it when adding a skill:
+
+1. **"Read the project first" is section 0.** The skill reads the project's `pyproject.toml`, `CLAUDE.md` and existing code before acting, and says the project's own rules win. Example: {{skills/pytest/SKILL.md|## 0. Read the project first}}. This is how one generic plugin serves many projects: project specifics live in each project's `CLAUDE.md` and `.claude/skills/`, never in the toolkit.
+2. **Numbered steps or a checklist**, then a **"Check before you finish"** section with the commands to run (for example {{skills/pytest/SKILL.md|## 8. Check before you finish}}).
+3. **Dos and don'ts** with ✅ and ❌ where the skill teaches a practice (for example {{skills/async-http/SKILL.md|## 5. Dos and don'ts}}).
+4. **Versions it was checked against**, as a table, where the skill names packages (for example the table under {{skills/ai-code-test-gaps/SKILL.md|Versions this skill was checked against}}). Skills tell Claude to check current release notes before stating version-specific behaviour.
+5. **Templates referenced, not inlined**, through `${CLAUDE_PLUGIN_ROOT}` ([section 6](#6-templates)).
+
+Skills are namespaced by the plugin, so a project skill with the same short name never clashes, and a project skill can build on one ("follow `/python-dev-toolkit:protocol-adapter`, plus: ...").
+
+## 5. The skill map
+
+| Skill | Claude loads it when the user... | Templates | Points to |
+|---|---|---|---|
+| {{skills/pytest/SKILL.md}} | writes, fixes or reviews pytest tests | none | `async-http`, `ai-code-test-gaps` |
+| {{skills/gherkin-pytest-bdd/SKILL.md}} | writes `.feature` files and pytest-bdd steps | none | none |
+| {{skills/protocol-adapter/SKILL.md}} | adds a `typing.Protocol` or an implementation of one | none | `structlog-errors`, `pytest` |
+| {{skills/python-project-setup/SKILL.md}} | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings | `pyproject-template.toml`, `settings.py`, `cli.py` | `async-http`, `ai-code-test-gaps`, `ci-checks` |
+| {{skills/ci-checks/SKILL.md}} | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `git-secrets-setup.sh` | none |
+| {{skills/async-http/SKILL.md}} | builds an API or makes HTTP calls | `api.py`, `test_api.py` | `pytest` |
+| {{skills/structlog-errors/SKILL.md}} | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
+| {{skills/ai-code-test-gaps/SKILL.md}} | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py` | `pytest`, `async-http`, the validator |
+| {{skills/create-investigation/SKILL.md}} | asks for a researched deep-dive or "how to set up X with Y" | none | none |
+
+The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example {{skills/python-project-setup/SKILL.md|## 7. CI and repository security}} hands new repos to `ci-checks`):
+
+```mermaid
+flowchart TD
+    setup["python-project-setup"]
+    ci["ci-checks"]
+    http["async-http"]
+    pytest["pytest"]
+    gaps["ai-code-test-gaps"]
+    adapter["protocol-adapter"]
+    errors["structlog-errors"]
+    bdd["gherkin-pytest-bdd"]
+    inv["create-investigation"]
+    val(["agent: ai-code-validator"])
+    hook(["Stop hook"])
+
+    setup --> ci
+    setup --> http
+    setup --> gaps
+    pytest --> http
+    pytest --> gaps
+    http --> pytest
+    gaps --> pytest
+    gaps --> http
+    gaps --> val
+    adapter --> errors
+    adapter --> pytest
+    errors --> pytest
+    hook --> val
+    val -- "uses as its checklist" --> gaps
+```
+
+`ai-code-test-gaps` is the hub. It holds the thirteen gaps ({{skills/ai-code-test-gaps/SKILL.md|## 2. The checklist}}), the automated checks, the findings-report format ({{skills/ai-code-test-gaps/SKILL.md|## 4. The findings report}}) and the "gap tests come first" procedure for new code ({{skills/ai-code-test-gaps/SKILL.md|## Writing new code: the gap tests come first}}). The validator agent and the hooks exist to apply that skill without anyone asking.
+
+`gherkin-pytest-bdd` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
+
+## 6. Templates
+
+Templates are real files a skill copies into a project, not snippets in prose: a `pyproject.toml`, a pydantic-settings module, a FastAPI app with a shared `httpx2.AsyncClient`, a CI workflow, a structlog setup. Keeping them as files means:
+
+- **They are linted.** CI runs ruff over the whole repository with {{ruff.toml}}, which targets Python 3.12 and treats the placeholder package `yourpkg` as first-party ({{ruff.toml|known-first-party}}). The one deliberately broken example is exempt from one rule ({{ruff.toml|invoice_client_before.py}}).
+- **The CI template is audited.** The repo's zizmor job also audits {{skills/ci-checks/templates/checks.yml}}, so a risky workflow pattern can't ship in the template ([section 16](#16-ci)).
+- **The worked example runs.** `ai-code-test-gaps` ships a "before" file with the gaps marked by number, the fixed file and the tests that catch the gaps. The skill states that 19 of the 20 tests fail on the "before" file and all pass on the fixed one ({{skills/ai-code-test-gaps/SKILL.md|19 of its 20 tests fail}}).
+
+Templates use a placeholder package name and paths; the skill's section 0 tells Claude to rename them to the project's.
+
+## 7. The `ai-code-validator` subagent
+
+{{agents/ai-code-validator.md}} defines a subagent Claude Code shows as `python-dev-toolkit:ai-code-validator`. Its whole point is a fresh context: it did not write the change, so it judges code and tests only against the spec and what it can run.
+
+- **Read-only by construction.** Its frontmatter gives it {{agents/ai-code-validator.md|tools: Read, Grep, Glob, Bash}} and removes {{agents/ai-code-validator.md|disallowedTools: Edit, Write, NotebookEdit}}. It may write throwaway tests only in a temporary directory, and must not install packages or push.
+- **Its checklist is the skill.** The body's first instruction is to read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md` and follow sections 0 to 4 ({{agents/ai-code-validator.md|First read}}). The agent file holds only what is specific to running as a reviewer: where the input comes from, what to run and the return format.
+- **Input:** the changed files or a diff, plus the user's request as the spec. It also gets the change itself with `git diff HEAD` and `git status`.
+- **What it runs:** the changed modules' tests with `-W error`, ruff with extra rule groups (`S`, `DTZ`, `ASYNC`, `BLE`, `PT`, `RUF006`), the project's type checker, a PyPI existence check for each new dependency, and mutmut only when asked ({{agents/ai-code-validator.md|## What you run}}).
+- **Output:** either `PASS` with one line, or `GAPS FOUND` and the skill's findings table, every row with a fix and the missing test ({{agents/ai-code-validator.md|## What you return}}).
+
+It can be started three ways: by the Stop hook's request ([section 12](#12-the-stop-hook-one-review-per-state-of-the-code)), by the `ai-code-test-gaps` skill before finishing new code, or by the user with `@agent-python-dev-toolkit:ai-code-validator`.
+
+## 8. Hooks: one manifest, one script
+
+{{hooks/hooks.json}} registers four hooks. Each is a command hook in exec form (`command` plus `args`, no shell), and all four run the same script with a different mode:
+
+| Event | Matcher | Command | Timeout | Purpose |
+|---|---|---|---|---|
+| {{hooks/hooks.json|"SessionStart": [}} | none (start, resume, `/clear`, compaction) | `gate.py context` | 10 s | Add the standing rules |
+| {{hooks/hooks.json|"SubagentStart": [}} | none (every subagent) | `gate.py context` | 10 s | Add the standing rules |
+| {{hooks/hooks.json|"PostToolUse": [}} | `Edit|Write` ({{hooks/hooks.json|"matcher":}}) | `gate.py edit` | 300 s | ruff, ty and tests on the edited `.py` file |
+| {{hooks/hooks.json|"Stop": [}} | none | `gate.py stop` | 30 s | Ask once for a validator review |
+
+Claude Code passes the event as JSON on stdin and reads three kinds of answer, all of which `gate.py` uses:
+
+| Answer | Used by | Effect in Claude Code |
+|---|---|---|
+| JSON on stdout with `hookSpecificOutput.additionalContext` | `context` | The text is added to Claude's context |
+| Exit code 2 with a message on stderr | `edit` | The message is fed back to Claude after the tool call |
+| JSON on stdout with `"decision": "block"` and a `reason` | `stop` | Claude does not stop; it continues with the reason as its next instruction |
+
+Why one script and not three: the modes share the off-switch logic, the settings reader and the project lookup, and a single file is easier to test by piping sample input into it (`echo '{...}' | python3 hooks/gate.py stop`). Why exec form: no shell means no quoting problems with paths, and `${CLAUDE_PLUGIN_ROOT}` is substituted inside `args`.
+
+```mermaid
+sequenceDiagram
+    participant CC as Claude Code
+    participant G as gate.py
+    participant P as Project tools
+    participant D as Plugin data
+    participant M as Claude
+    CC->>G: SessionStart JSON, mode context
+    G-->>CC: additionalContext = standing-rules.md
+    CC->>M: rules in context
+    M->>CC: Edit src/pkg/mod.py
+    CC->>G: PostToolUse JSON, mode edit
+    G->>D: marker for mod.py
+    G->>P: ruff check, ruff format --check, ty check, pytest test_mod.py
+    alt any check failed
+        G-->>CC: exit 2, failures on stderr
+        CC->>M: failures after the tool result
+    else all passed or nothing to run
+        G-->>CC: exit 0
+    end
+    M->>CC: about to stop
+    CC->>G: Stop JSON, mode stop
+    G->>D: edited files, reviewed fingerprint
+    G->>P: git status for the edited files
+    alt changed and not reviewed in this state
+        G-->>CC: decision block, run ai-code-validator
+        CC->>M: continue with the reason
+        M->>CC: starts ai-code-validator, fixes gaps
+        M->>CC: about to stop again
+        CC->>G: Stop JSON, stop_hook_active true
+        G->>D: write reviewed fingerprint
+        G-->>CC: exit 0
+    else nothing to review
+        G-->>CC: exit 0
+    end
+```
+
+## 9. `gate.py`: entry point, project and off switches
+
+{{hooks/gate.py|def main(}} reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ({{hooks/gate.py|os.environ.get("CLAUDE_PROJECT_DIR")}}).
+
+The dispatch order is the design:
+
+1. {{hooks/gate.py|if mode == "context":}} goes first, before the checks' off switch, so turning the checks off keeps the rules.
+2. {{hooks/gate.py|if is_off(project):}} then returns 0 for `edit` and `stop` when `PYTHON_DEV_TOOLKIT_HOOKS` is off.
+3. Unknown modes return 0.
+
+**Reading a switch.** {{hooks/gate.py|def setting(}} looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. {{hooks/gate.py|def is_off(}} treats {{hooks/gate.py|OFF_VALUES = }} (`0`, `off`, `false`, `no`, any case) as off.
+
+| Switch | Default | Effect when set |
+|---|---|---|
+| `PYTHON_DEV_TOOLKIT_HOOKS=off` | on | `edit` and `stop` return at once |
+| `PYTHON_DEV_TOOLKIT_RULES=off` | on | `context` adds nothing |
+| `PYTHON_DEV_TOOLKIT_MUTMUT=1` | unset | The Stop hook's request also asks for mutmut on the changed modules |
+
+## 10. Standing rules: the context hook
+
+{{hooks/gate.py|def context(}} prints the contents of {{hooks/standing-rules.md}} as `additionalContext` for the event that called it ({{hooks/gate.py|"additionalContext": rules.strip()}}). It does nothing for any other event ({{hooks/gate.py|if event not in ("SessionStart", "SubagentStart"):}}), for a missing or empty rules file, or when `PYTHON_DEV_TOOLKIT_RULES` is off.
+
+Why a hook rather than another mechanism, given what a plugin can ship:
+
+| Mechanism | Why not for a rule that must always apply |
+|---|---|
+| A `CLAUDE.md` in the plugin | Plugins can't ship one; `claude plugin validate` warns about it |
+| A skill | Loads only when a request matches its description |
+| An output style forced by the plugin | Replaces the user's own output style and drops Claude Code's coding instructions |
+| **A SessionStart and SubagentStart hook** | Runs on every session start, resume, `/clear` and compaction, and on every subagent. Chosen |
+
+The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is under 100 words today, well under the 10,000-character cap on added context. Today it holds one rule: options in docs are architecturally sound, fit the codebase and always end with a recommendation. The same rule is also written into the skills that produce docs (`create-investigation`, `python-project-setup`, `ai-code-test-gaps`), so it holds even with `PYTHON_DEV_TOOLKIT_RULES=off`.
+
+## 11. The edit hook: checks after every Python edit
+
+{{hooks/gate.py|def edit(}} runs after every `Edit` or `Write`. It returns 0 at once unless the tool wrote a `.py` file ({{hooks/gate.py|if not raw.endswith(".py"):}}) that exists, is inside the project and is not under a skipped folder such as `.venv`, `node_modules` or mutmut's `mutants` ({{hooks/gate.py|SKIP_DIRS = }}, applied at {{hooks/gate.py|or SKIP_DIRS & set(path.parts)}}).
+
+```mermaid
+flowchart TD
+    A["PostToolUse: Edit or Write"] --> B{"file_path ends in .py,<br/>exists, inside project,<br/>not in a skipped folder?"}
+    B -- no --> Z0["exit 0"]
+    B -- yes --> C["record_edit: marker file<br/>for this session"]
+    C --> D{"ruff found?<br/>.venv then PATH"}
+    D -- yes --> D1["ruff check --output-format concise<br/>ruff format --check"]
+    D -- no --> E
+    D1 --> E{"ty found?"}
+    E -- yes --> E1["ty check file"]
+    E -- no --> F
+    E1 --> F{"tests_for finds tests<br/>and python found?"}
+    F -- yes --> F1["python -m pytest -q -x<br/>on those test files"]
+    F -- no --> G
+    F1 --> G{"any failures?"}
+    G -- no --> Z1["exit 0"]
+    G -- yes --> Z2["exit 2, failures on stderr"]
+```
+
+The pieces:
+
+- **Record first, check second.** The edit is recorded for the Stop hook before any check runs ({{hooks/gate.py|def record_edit(}}). If recording fails, the checks still run and only the Stop review loses that file ({{hooks/gate.py|pass  # the checks below still run}}).
+- **The project's own tools.** {{hooks/gate.py|def tool(}} looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported.
+- **Which tests.** {{hooks/gate.py|def tests_for(}} picks the edited file itself if it is a test (`test_*.py` or `*_test.py`, {{hooks/gate.py|def is_test_file(}}), else `test_<name>.py` or `<name>_test.py` next to the module or anywhere under `tests/` or `test/`. It does not import anything or ask pytest to collect.
+- **The checks.** ruff check with concise output ({{hooks/gate.py|"check", "--quiet", "--output-format", "concise"}}), ruff format check ({{hooks/gate.py|"format", "--check", "--quiet"}}), ty ({{hooks/gate.py|run([*ty, "check", str(path)], project)}}) and pytest with `-x` and the cache plugin off. Each step has a 60-second limit ({{hooks/gate.py|STEP_TIMEOUT = }}), and the hook's own limit is 300 seconds, so four slow steps can't hit the hook timeout.
+- **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ({{hooks/gate.py|"No module named pytest" in out}}, {{hooks/gate.py|elif code not in (0, 5)}}).
+- **Feedback.** Failures are joined, each trimmed to its last 3,000 characters ({{hooks/gate.py|OUTPUT_LIMIT = }}, {{hooks/gate.py|def tail(}}), and printed to stderr with exit 2 ({{hooks/gate.py|return 2}}). The message tells Claude to fix them or say why not, and that failing tests are expected while it writes tests before code.
+
+Subprocesses run with fixed tool paths, file paths as the only arguments, and no shell ({{hooks/gate.py|def run(}}).
+
+## 12. The Stop hook: one review per state of the code
+
+{{hooks/gate.py|def stop(}} decides whether Claude may stop. It asks for a review only when all of these hold:
+
+1. Python files were edited in this session through Edit or Write ({{hooks/gate.py|def edited_files(}}).
+2. Some of them still differ from `HEAD`, including new, deleted and renamed files ({{hooks/gate.py|def changed_files(}}). Outside git, every edited file that still exists counts.
+3. That set of files, in its current content, has not been reviewed yet: the fingerprint of the paths and their bytes ({{hooks/gate.py|def fingerprint(}}) differs from the one saved in `reviewed` ({{hooks/gate.py|if read_reviewed(folder) == current:}}).
+
+Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names the files and tells Claude to run `python-dev-toolkit:ai-code-validator` on them and their diff against `HEAD`, give it the user's request as the spec, fix the gaps that belong to this task, and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ({{hooks/gate.py|"PYTHON_DEV_TOOLKIT_MUTMUT"}}).
+
+**How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves the current fingerprint as reviewed and lets Claude stop ({{hooks/gate.py|if payload.get("stop_hook_active"):}}). It asks again only if those files change after that.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NoEdits
+    NoEdits --> Edited: Edit or Write of a .py file
+    Edited --> Committed: files match HEAD again
+    Committed --> Edited: edited again
+    Edited --> Blocked: Stop, fingerprint not reviewed
+    Blocked --> Reviewed: Stop again with stop_hook_active
+    Reviewed --> Edited: file content changes
+    Reviewed --> Reviewed: Stop, same fingerprint, allowed
+    NoEdits --> NoEdits: Stop allowed
+    Committed --> Committed: Stop allowed
+```
+
+**Reading git safely.** `changed_files` asks `git rev-parse --show-toplevel` whether this is a git repo, then runs `git status --porcelain -z --untracked-files=all -- <edited paths>` ({{hooks/gate.py|"git", "status", "--porcelain", "-z"}}). The `-z` output gives raw paths, so names with spaces or non-ASCII letters are not quoted or escaped. A rename or copy entry is followed by its original path, which the loop skips ({{hooks/gate.py|next(entries, None)}}). Paths are compared after `resolve()` against the repo's top level, so a project that is a subfolder of a repo works.
+
+**What "reviewed" means.** The hook can't see whether the validator ran; it trusts that Claude acted on the block. "Reviewed" means "Claude was asked once for this state of these files and chose to stop". That trade keeps the hook simple and loop-free; see [section 18](#18-known-limits-and-sharp-edges).
+
+## 13. Session state on disk
+
+All state lives under `CLAUDE_PLUGIN_DATA/gate/`, or the system temp folder's `python-dev-toolkit/gate/` when the variable is missing ({{hooks/gate.py|os.environ.get("CLAUDE_PLUGIN_DATA")}}). {{hooks/gate.py|def session_dir(}} creates one folder per session:
+
+```text
+$CLAUDE_PLUGIN_DATA/gate/
+  <session_id>/                 # only letters, digits, - and _ kept; "unknown" if empty
+    edited/
+      <sha256 of the path>      # one marker per edited file; its content is the absolute path
+    reviewed                    # fingerprint of the last state Claude was allowed to stop on
+```
+
+- **One marker file per edited path** ({{hooks/gate.py|hashlib.sha256(str(path).encode())}}). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
+- **Atomic writes with a temp file of their own** ({{hooks/gate.py|def write_atomic(}}): `mkstemp` in the same folder, then `os.replace`, so two writers never share a temp name and a reader never sees half a file.
+- **Cleanup by age.** Every call removes session folders older than seven days ({{hooks/gate.py|STATE_MAX_AGE = }}) and touches its own folder so an active session never ages out ({{hooks/gate.py|os.utime(path)}}).
+
+## 14. The three layers of validation, together
+
+The toolkit checks AI-written Python at three points, each catching what the one before can't:
+
+| Layer | When | Where | Catches | Cost |
+|---|---|---|---|---|
+| 1. Gap tests first | Before the code exists | `ai-code-test-gaps`, "Writing new code" | Missing failure paths, boundaries, timeouts, concurrency, time and money cases | Claude's time, only when the skill is loaded |
+| 2. Edit checks | After every `.py` edit | PostToolUse hook | Lint, format, type errors, the module's tests going red | Under a second on a small module |
+| 3. Fresh-context review | Once per state, before Claude stops | Stop hook + validator agent | Weak oracles, mocked-away behaviour, invented APIs, edited tests, spec drift | One subagent run per changed state |
+
+```mermaid
+flowchart LR
+    Req["User request<br/>= the spec"] --> L1["Layer 1<br/>gap tests from the spec"]
+    L1 --> Code["Claude writes code"]
+    Code --> L2["Layer 2<br/>ruff, ty, module tests<br/>after each edit"]
+    L2 -- "exit 2: fix" --> Code
+    L2 --> Done{"Claude wants to stop"}
+    Done --> L3["Layer 3<br/>ai-code-validator,<br/>fresh context"]
+    L3 -- "gaps: fix" --> Code
+    L3 --> Stop["Stop, with gaps<br/>fixed or reported"]
+```
+
+The layers are independent: layer 2 and 3 run without the skill being loaded, and layer 1 works with the hooks off. The design choice behind layer 3 is that a model reviewing its own change in the same context tends to agree with itself; a subagent that starts with only the diff and the spec does not share that context.
+
+## 15. How it works with `code-health`
+
+`code-health` is a separate plugin in the same marketplace ({{.claude-plugin/marketplace.json|"source": "./plugins/code-health"}}), with its own MCP server and its own reference. The two plugins share no code. The link is one-way and only in prose: `code-health`'s skills hand test gaps to this toolkit when it is installed.
+
+- {{plugins/code-health/skills/code-health-review/SKILL.md|## 3. Hand test gaps to python-dev-toolkit}} tells Claude to follow `/python-dev-toolkit:ai-code-test-gaps` for a function that got more complex, and to ask the `ai-code-validator` agent for a review, noting that the Stop hook may already have asked.
+- {{plugins/code-health/skills/hotspot-triage/SKILL.md|python-dev-toolkit:ai-code-test-gaps}} does the same for hotspot refactors.
+
+So `code-health` measures structure, and `python-dev-toolkit` judges tests. Either works without the other.
+
+## 16. CI
+
+{{.github/workflows/checks.yml}} runs on every pull request and every push to `main`, with a read-only token ({{.github/workflows/checks.yml|contents: read}}) and every action pinned by SHA with `persist-credentials: false`. The jobs that cover this plugin:
+
+| Job | What it checks for python-dev-toolkit |
+|---|---|
+| {{.github/workflows/checks.yml|  ruff:}} | `ruff check` and `ruff format --check` over the repo: templates, `gate.py`, this document's builder |
+| {{.github/workflows/checks.yml|  git-secrets:}} | No secrets in tracked files or history, using the ci-checks template's patterns |
+| {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows and the ci-checks template workflow |
+| {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
+| {{.github/workflows/checks.yml|  toolkit-architecture:}} | This document is current and every code reference resolves |
+
+The `codehealth` job covers the other plugin only. CI does not run the hooks against a sample project; hook changes are tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
+
+## 17. Extending the toolkit
+
+**Add a skill.** Create `skills/<name>/SKILL.md` with `name` and a `description` that leads with "Use when..." and the user's words. Follow the shape in [section 4](#4-skills-how-they-trigger-and-the-shape-they-share): read the project first, steps, check before you finish, dos and don'ts, versions. Put copyable files in `templates/` and reference them with `${CLAUDE_PLUGIN_ROOT}`. Then add it to the README's skill table, the descriptions in `plugin.json` and `marketplace.json`, any skill that should point to it, and [section 5](#5-the-skill-map) of this document. Run `claude plugin validate .`.
+
+**Add a standing rule.** Add a bullet to {{hooks/standing-rules.md}}, worded as a fact about the user. Keep the file short, since it is added to every session and every subagent. If the rule shapes what a skill produces, also write it into that skill, so it holds when `PYTHON_DEV_TOOLKIT_RULES` is off.
+
+**Add an edit check.** Add a step in {{hooks/gate.py|def edit(}} after the ty step: find the tool with `tool()`, run it with `run()`, append to `failures` on a non-zero exit. Keep the rules the existing steps follow: the project's own copy or `PATH`, skip silently when missing, no shell, output through `tail()`. If the step can be slow, check that the steps' worst case stays under the hook timeout in {{hooks/hooks.json|"timeout": 300}}.
+
+**Add a hook event.** Add the event to `hooks.json` with `gate.py <mode>`, add the mode to `main()`, and decide whether `PYTHON_DEV_TOOLKIT_HOOKS` turns it off (place it after {{hooks/gate.py|if is_off(project):}}) or it gets its own switch (place it before, as `context` does).
+
+**Change what the validator does.** Change the checklist in `ai-code-test-gaps` when the change is about what a review looks for, since the agent, the skill's users and `code-health` all read it. Change {{agents/ai-code-validator.md}} only for how it runs as a reviewer: inputs, commands, return format.
+
+Options for where a new piece of behaviour goes, and the recommendation:
+
+| Behaviour | Fits as | Recommendation |
+|---|---|---|
+| Guidance Claude needs only for some tasks | A skill | Default. Costs nothing until a request matches |
+| A rule that must hold in every session | A line in `standing-rules.md` | Only for rules the user has stated as standing; every line costs context in every session and subagent |
+| A mechanical check on each edit | A step in `gate.py edit` | Only if it is fast and uses the project's own tools |
+| A judgement call on finished work | The validator's checklist (in `ai-code-test-gaps`) | Prefer this over new hook logic: the hook stays a trigger, the skill holds the judgement |
+
+**Recommendation:** put new behaviour in a skill unless it must run without being asked. Hooks are pushed into every session of every repo with the plugin, so they should stay small triggers around tools and skills, not hold judgement themselves.
+
+## 18. Known limits and sharp edges
+
+Found while writing this document, against the code as it is today. None is fixed here; each has a recommended fix.
+
+**1. Tests are skipped when only `python3` is on `PATH`.** With no project `.venv`, `tool(project, "python")` looks only for an executable named `python` ({{hooks/gate.py|python = tool(project, "python")}}). On a machine that has `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`), the module's tests never run after an edit, silently. ruff and ty are unaffected. Reproduced on 2026-12-12 with a failing test: exit 0 with only `python3` on `PATH`, exit 2 with `python` on `PATH`.
+
+| Option | Fits because | Trade-off |
+|---|---|---|
+| Fall back to `python3` after `python` in the edit hook | Same "project's copy, else PATH" rule the hook already follows | One more lookup |
+| Use `sys.executable` (the interpreter running the hook) | Always exists | It is whatever runs `gate.py`, not the project's interpreter, so it may lack the project's packages |
+
+**Recommendation:** fall back to `python3`. It keeps the hook's rule of using the project's own tools first, and the existing "No module named pytest" handling already covers an interpreter without pytest.
+
+**2. A global ruff applies its defaults to projects that don't use ruff.** When a project has no ruff of its own but one is on `PATH`, the edit hook runs it with ruff's default rules and format, which can fight a project formatted with black at another line length.
+
+**Recommendation:** leave it, and document it. The skills standardise on ruff, the off switch exists for projects that don't, and skipping ruff when the project has no `[tool.ruff]` or `ruff.toml` would also skip it in new projects that rely on ruff's defaults.
+
+**3. Only Edit and Write are tracked.** Files changed through shell commands, notebook edits or other tools are not checked after the edit and are not part of the Stop review. The README and the skill say so.
+
+**4. "Reviewed" is trusted, not verified.** The Stop hook marks a state reviewed when Claude stops again with `stop_hook_active`, whether or not it started the validator.
+
+| Option | Fits because | Trade-off |
+|---|---|---|
+| Keep trusting Claude, as now | Loop-free by construction, no transcript parsing | A model can skip the review once per state |
+| Read the transcript (`transcript_path`) for a validator run before accepting | The payload carries the path | Ties the hook to the transcript format, which can change between Claude Code versions; a missed match would loop or block |
+
+**Recommendation:** keep trusting Claude. The block's reason is explicit, the state is re-checked on every change, and a hook that can block a stop must never be able to loop.
+
+**5. A missing `session_id` shares one folder.** Sessions without an id all write to `gate/unknown/`, so edits from one could trigger a review in another. Claude Code always sends `session_id` today, so this only matters for hand-run tests.
+
+**6. Small doc drift.** The README's layout block lists `hooks.json` as "PostToolUse (Edit, Write) and Stop hooks" and leaves out `standing-rules.md`, and the `ai-code-test-gaps` skill speaks of "two hooks" (it means the two that run its checks). Updated in the README with this document; the skill's wording is accurate for its scope.
+
+## 19. Quick index for agents
+
+| If you need to... | Start at |
+|---|---|
+| Change when a skill triggers | the `description` line of that `SKILL.md` |
+| Change what a review looks for | {{skills/ai-code-test-gaps/SKILL.md|## 2. The checklist}} |
+| Change the findings report format | {{skills/ai-code-test-gaps/SKILL.md|## 4. The findings report}} |
+| Change how the validator runs | {{agents/ai-code-validator.md}} |
+| Add or change a standing rule | {{hooks/standing-rules.md}} |
+| Change which events run the hooks, or their timeouts | {{hooks/hooks.json}} |
+| Change an off switch or how it is read | {{hooks/gate.py|def setting(}}, {{hooks/gate.py|def is_off(}} |
+| Change the checks after an edit | {{hooks/gate.py|def edit(}} |
+| Change which tests run for a module | {{hooks/gate.py|def tests_for(}} |
+| Change how tools are found | {{hooks/gate.py|def tool(}} |
+| Change when Claude is asked for a review | {{hooks/gate.py|def stop(}}, {{hooks/gate.py|def changed_files(}} |
+| Change the review request text | {{hooks/gate.py|reason = (}} |
+| Change where state is kept | {{hooks/gate.py|def session_dir(}} |
+| Change a project template | `skills/<skill>/templates/` |
+| Change CI | {{.github/workflows/checks.yml}} |
+
+When you change behaviour, keep these in step: the README's skill and hooks tables, the descriptions in `plugin.json` and `marketplace.json`, the "The plugin's hooks" section of `ai-code-test-gaps`, the `gate.py` docstring, `code-health`'s hand-off sections if the validator's name or the skill's name changes, and this document's references.
+
+## 20. Keeping this document accurate
+
+`ARCHITECTURE.md` is generated; edit {{docs/ARCHITECTURE.src.md}} and rebuild. In the source, a code reference names a file and a piece of text on the line it should point to, rather than a line number, and {{docs/build_architecture.py}} turns each one into a `path::line` link. Its docstring gives the exact syntax.
+
+```bash
+python3 docs/build_architecture.py          # rebuild docs/ARCHITECTURE.md
+python3 docs/build_architecture.py --check  # what CI runs
+```
+
+The build stops, listing every problem, when a referenced file is gone, a piece of text is no longer found, or it now matches more than one line. CI runs `--check` in the `toolkit-architecture` job, so a change that moves a referenced line fails until the document is rebuilt and committed. Mermaid diagrams are not rendered in CI; preview a changed diagram on GitHub or with `npx @mermaid-js/mermaid-cli` before merging.
+
+The builder is a copy of `code-health`'s ({{plugins/code-health/docs/build_architecture.py}}) with only the root folder and command paths changed, so both documents use the same reference syntax.
+
+| Option | Fits because | Trade-off |
+|---|---|---|
+| Two copies, one per plugin (as now) | Each plugin's docs stay inside its own folder; `code-health` installs on its own | A fix to the builder has to be made twice |
+| One shared builder at the repo root, given a docs folder | One place to fix | `code-health`'s docs would depend on a file outside its plugin folder |
+
+**Recommendation:** keep two copies. The builder is about a hundred lines and rarely changes, and keeping each plugin self-contained matters more. Revisit if a third plugin with its own reference is added.

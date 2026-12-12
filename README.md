@@ -9,6 +9,8 @@ This repository is both the plugin and a [marketplace](https://code.claude.com/d
 | `python-dev-toolkit` | This one: skills, the validator agent and hooks, from the repository root |
 | [`code-health`](plugins/code-health/README.md) | Local, CodeScene-style code health: an offline MCP server that scores Python files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills. Install it with `/plugin install code-health@seanreed1111`; it needs `uv`. Its skills hand test gaps to this toolkit's `ai-code-test-gaps` skill and `ai-code-validator` agent. |
 
+For how the parts load, run and hand work to each other, see the [architecture reference](docs/ARCHITECTURE.md).
+
 ## Skills
 
 | Skill | Claude uses it when you... |
@@ -128,7 +130,9 @@ Writing guidelines for a skill here:
 
 Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, before pushing: hooks run in every repo that has the plugin.
 
-CI (`.github/workflows/checks.yml`) runs ruff over the templates, the hook script and the codehealth server, git-secrets over the repository, zizmor over the workflows and the ci-checks template, and the codehealth server's tests and `ty check` on every pull request and push to `main`.
+CI (`.github/workflows/checks.yml`) runs ruff over the templates, the hook script and the codehealth server, git-secrets over the repository, zizmor over the workflows and the ci-checks template, the codehealth server's tests and `ty check`, a check that each plugin's architecture reference is current, and a check that no manifest sets `version`, on every pull request and push to `main`.
+
+`docs/ARCHITECTURE.md` is generated: edit `docs/ARCHITECTURE.src.md` and run `python3 docs/build_architecture.py`. CI fails when a code reference in it no longer resolves or the generated file is stale.
 
 ## Layout
 
@@ -142,8 +146,11 @@ skills/
 agents/
   ai-code-validator.md # fresh-context reviewer the Stop hook asks for
 hooks/
-  hooks.json           # PostToolUse (Edit, Write) and Stop hooks
+  hooks.json           # SessionStart, SubagentStart, PostToolUse (Edit, Write) and Stop hooks
   gate.py              # what they run; standard library only
+  standing-rules.md    # the user's standing rules, added to every session and subagent
+docs/
+  ARCHITECTURE.md      # architecture reference, generated from ARCHITECTURE.src.md by build_architecture.py
 plugins/
   code-health/         # the separate code-health plugin and its codehealth MCP server (see its README)
 ```
