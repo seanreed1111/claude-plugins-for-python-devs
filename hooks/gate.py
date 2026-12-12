@@ -246,7 +246,8 @@ def edit(payload: dict, project: Path) -> int:
         if code:
             failures.append(f"ty check:\n{tail(out)}")
     tests = tests_for(project, path)
-    python = tool(project, "python")
+    # Many systems have python3 but no `python` (Debian and Ubuntu without python-is-python3).
+    python = tool(project, "python") or tool(project, "python3")
     if tests and python:
         command = [
             *python,

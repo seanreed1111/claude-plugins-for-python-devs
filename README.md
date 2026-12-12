@@ -128,9 +128,9 @@ Writing guidelines for a skill here:
 - Keep `SKILL.md` short; put copyable files in `templates/` and reference them with `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/templates/...`.
 - Check tool behaviour against the tool's current docs before stating it.
 
-Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, before pushing: hooks run in every repo that has the plugin.
+Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, and run `python3 -m unittest discover -s tests -v` before pushing: hooks run in every repo that has the plugin.
 
-CI (`.github/workflows/checks.yml`) runs ruff over the templates, the hook script and the codehealth server, git-secrets over the repository, zizmor over the workflows and the ci-checks template, the codehealth server's tests and `ty check`, a check that each plugin's architecture reference is current, and a check that no manifest sets `version`, on every pull request and push to `main`.
+CI (`.github/workflows/checks.yml`) runs ruff over the templates, the hook script and the codehealth server, git-secrets over the repository, zizmor over the workflows and the ci-checks template, the codehealth server's tests and `ty check`, the hook tests in `tests/`, a check that each plugin's architecture reference is current, and a check that no manifest sets `version`, on every pull request and push to `main`.
 
 `docs/ARCHITECTURE.md` is generated: edit `docs/ARCHITECTURE.src.md` and run `python3 docs/build_architecture.py`. CI fails when a code reference in it no longer resolves or the generated file is stale.
 
@@ -149,6 +149,8 @@ hooks/
   hooks.json           # SessionStart, SubagentStart, PostToolUse (Edit, Write) and Stop hooks
   gate.py              # what they run; standard library only
   standing-rules.md    # the user's standing rules, added to every session and subagent
+tests/
+  test_gate.py         # hook tests, standard library only
 docs/
   ARCHITECTURE.md      # architecture reference, generated from ARCHITECTURE.src.md by build_architecture.py
 plugins/

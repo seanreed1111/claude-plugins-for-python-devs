@@ -89,6 +89,7 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | {{hooks/hooks.json}} | Which events run `gate.py`, with which mode and timeout | Push |
 | {{hooks/gate.py}} | The hook script: `context`, `edit` and `stop` modes | Push |
 | {{hooks/standing-rules.md}} | The user's standing rules, added to every session and subagent | Push |
+| {{tests/test_gate.py}} | Tests for `gate.py`, standard library only | Repo tooling |
 | {{ruff.toml}} | Ruff settings for the templates and scripts in this repo | Repo tooling |
 | {{.github/workflows/checks.yml}} | CI for the whole repository, both plugins | Repo tooling |
 | {{docs/ARCHITECTURE.src.md}}, {{docs/build_architecture.py}} | This document's source and its builder | Docs |
@@ -314,7 +315,7 @@ flowchart TD
     D1 --> E{"ty found?"}
     E -- yes --> E1["ty check file"]
     E -- no --> F
-    E1 --> F{"tests_for finds tests<br/>and python found?"}
+    E1 --> F{"tests_for finds tests<br/>and python or python3 found?"}
     F -- yes --> F1["python -m pytest -q -x<br/>on those test files"]
     F -- no --> G
     F1 --> G{"any failures?"}
@@ -325,7 +326,7 @@ flowchart TD
 The pieces:
 
 - **Record first, check second.** The edit is recorded for the Stop hook before any check runs ({{hooks/gate.py|def record_edit(}}). If recording fails, the checks still run and only the Stop review loses that file ({{hooks/gate.py|pass  # the checks below still run}}).
-- **The project's own tools.** {{hooks/gate.py|def tool(}} looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported.
+- **The project's own tools.** {{hooks/gate.py|def tool(}} looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported. For the interpreter that runs the tests it tries `python`, then `python3` ({{hooks/gate.py|python = tool(project, "python") or tool(project, "python3")}}), because many systems have no `python` command.
 - **Which tests.** {{hooks/gate.py|def tests_for(}} picks the edited file itself if it is a test (`test_*.py` or `*_test.py`, {{hooks/gate.py|def is_test_file(}}), else `test_<name>.py` or `<name>_test.py` next to the module or anywhere under `tests/` or `test/`. It does not import anything or ask pytest to collect.
 - **The checks.** ruff check with concise output ({{hooks/gate.py|"check", "--quiet", "--output-format", "concise"}}), ruff format check ({{hooks/gate.py|"format", "--check", "--quiet"}}), ty ({{hooks/gate.py|run([*ty, "check", str(path)], project)}}) and pytest with `-x` and the cache plugin off. Each step has a 60-second limit ({{hooks/gate.py|STEP_TIMEOUT = }}), and the hook's own limit is 300 seconds, so four slow steps can't hit the hook timeout.
 - **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ({{hooks/gate.py|"No module named pytest" in out}}, {{hooks/gate.py|elif code not in (0, 5)}}).
@@ -422,9 +423,10 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | {{.github/workflows/checks.yml|  git-secrets:}} | No secrets in tracked files or history, using the ci-checks template's patterns |
 | {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows and the ci-checks template workflow |
 | {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
+| {{.github/workflows/checks.yml|  hooks:}} | `gate.py`'s tests in `tests/`, run with `unittest` so they need nothing installed |
 | {{.github/workflows/checks.yml|  toolkit-architecture:}} | This document is current and every code reference resolves |
 
-The `codehealth` job covers the other plugin only. CI does not run the hooks against a sample project; hook changes are tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
+The `codehealth` job covers the other plugin only. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
 
 ## 17. Extending the toolkit
 
@@ -432,7 +434,7 @@ The `codehealth` job covers the other plugin only. CI does not run the hooks aga
 
 **Add a standing rule.** Add a bullet to {{hooks/standing-rules.md}}, worded as a fact about the user. Keep the file short, since it is added to every session and every subagent. If the rule shapes what a skill produces, also write it into that skill, so it holds when `PYTHON_DEV_TOOLKIT_RULES` is off.
 
-**Add an edit check.** Add a step in {{hooks/gate.py|def edit(}} after the ty step: find the tool with `tool()`, run it with `run()`, append to `failures` on a non-zero exit. Keep the rules the existing steps follow: the project's own copy or `PATH`, skip silently when missing, no shell, output through `tail()`. If the step can be slow, check that the steps' worst case stays under the hook timeout in {{hooks/hooks.json|"timeout": 300}}.
+**Add an edit check.** Add a step in {{hooks/gate.py|def edit(}} after the ty step: find the tool with `tool()`, run it with `run()`, append to `failures` on a non-zero exit. Keep the rules the existing steps follow: the project's own copy or `PATH`, skip silently when missing, no shell, output through `tail()`. If the step can be slow, check that the steps' worst case stays under the hook timeout in {{hooks/hooks.json|"timeout": 300}}. Add a test to {{tests/test_gate.py}} with a stand-in tool on `PATH`, as the existing tests do with {{tests/test_gate.py|def fake_tool(}}.
 
 **Add a hook event.** Add the event to `hooks.json` with `gate.py <mode>`, add the mode to `main()`, and decide whether `PYTHON_DEV_TOOLKIT_HOOKS` turns it off (place it after {{hooks/gate.py|if is_off(project):}}) or it gets its own switch (place it before, as `context` does).
 
@@ -451,16 +453,9 @@ Options for where a new piece of behaviour goes, and the recommendation:
 
 ## 18. Known limits and sharp edges
 
-Found while writing this document, against the code as it is today. None is fixed here; each has a recommended fix.
+Found while writing this document. The first is fixed; the rest are documented with a recommendation.
 
-**1. Tests are skipped when only `python3` is on `PATH`.** With no project `.venv`, `tool(project, "python")` looks only for an executable named `python` ({{hooks/gate.py|python = tool(project, "python")}}). On a machine that has `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`), the module's tests never run after an edit, silently. ruff and ty are unaffected. Reproduced on 2026-12-12 with a failing test: exit 0 with only `python3` on `PATH`, exit 2 with `python` on `PATH`.
-
-| Option | Fits because | Trade-off |
-|---|---|---|
-| Fall back to `python3` after `python` in the edit hook | Same "project's copy, else PATH" rule the hook already follows | One more lookup |
-| Use `sys.executable` (the interpreter running the hook) | Always exists | It is whatever runs `gate.py`, not the project's interpreter, so it may lack the project's packages |
-
-**Recommendation:** fall back to `python3`. It keeps the hook's rule of using the project's own tools first, and the existing "No module named pytest" handling already covers an interpreter without pytest.
+**1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ({{hooks/gate.py|python = tool(project, "python") or tool(project, "python3")}}), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: {{tests/test_gate.py|def test_failing_tests_are_reported_when_only_python3_is_on_path(}}.
 
 **2. A global ruff applies its defaults to projects that don't use ruff.** When a project has no ruff of its own but one is on `PATH`, the edit hook runs it with ruff's default rules and format, which can fight a project formatted with black at another line length.
 
