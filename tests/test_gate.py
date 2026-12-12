@@ -8,6 +8,7 @@ PATH that holds only the stand-in tools the test puts there.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -95,6 +96,59 @@ class EditHookFindsPython(unittest.TestCase):
     def test_no_python_at_all_skips_tests(self) -> None:
         done = self.run_edit()
         self.assertEqual(done.returncode, 0, done.stderr)
+
+
+class TestsFor(unittest.TestCase):
+    """Which test files the edit hook runs for a module (pure function, so it runs on Windows too)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        spec = importlib.util.spec_from_file_location("gate", GATE)
+        assert spec is not None and spec.loader is not None
+        cls.gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.gate)
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.project = Path(self.tmp.name).resolve()
+
+    def touch(self, relative: str) -> Path:
+        path = self.project / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+        return path
+
+    def found(self, module: str) -> list[Path]:
+        return self.gate.tests_for(self.project, self.project / module)
+
+    def test_tests_in_the_modules_own_tests_folder_are_found(self) -> None:
+        module = self.touch("src/pkg/core/models.py")
+        test = self.touch("src/pkg/core/tests/test_models.py")
+        self.assertEqual(self.gate.tests_for(self.project, module), [test])
+
+    def test_behaviour_specs_in_tests_bdd_are_found_by_prefix(self) -> None:
+        module = self.touch("src/pkg/core/llm.py")
+        spec = self.touch("src/pkg/core/tests/bdd/test_llm_contract.py")
+        self.touch("src/pkg/core/tests/bdd/test_other.py")
+        self.assertEqual(self.gate.tests_for(self.project, module), [spec])
+
+    def test_the_prefix_match_does_not_leak_to_other_modules_tests(self) -> None:
+        module = self.touch("src/pkg/core/llm.py")
+        self.touch("src/pkg/other/tests/test_llm_contract.py")
+        self.assertEqual(self.gate.tests_for(self.project, module), [])
+
+    def test_a_top_level_tests_folder_and_a_neighbour_still_work(self) -> None:
+        module = self.touch("src/pkg/billing.py")
+        top = self.touch("tests/test_billing.py")
+        near = self.touch("src/pkg/test_billing.py")
+        self.assertEqual(
+            self.gate.tests_for(self.project, module), sorted([top, near])
+        )
+
+    def test_an_edited_test_file_is_its_own_test(self) -> None:
+        test = self.touch("src/pkg/core/tests/test_models.py")
+        self.assertEqual(self.gate.tests_for(self.project, test), [test])
 
 
 if __name__ == "__main__":

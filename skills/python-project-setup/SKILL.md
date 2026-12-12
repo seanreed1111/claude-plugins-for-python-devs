@@ -5,7 +5,7 @@ description: Use when creating a new Python project or bringing an existing one 
 
 # Python project setup
 
-The stack: **uv** (environments, dependencies, lockfile, running tools), **hatchling** (build backend), **hatch** (version from a file), **src layout**, **ruff** (lint and format), **ty** (type checker, every rule an error), **pytest**, and **pydantic-settings** as the only way configuration gets in, CLI flags included. Templates are in `${CLAUDE_PLUGIN_ROOT}/skills/python-project-setup/templates/`.
+The stack: **uv** (environments, dependencies, lockfile, running tools), **hatchling** (build backend), **hatch** (version from a file), **src layout** with tests beside the code, **ruff** (lint and format), **ty** (type checker, every rule an error), **pytest**, and **pydantic-settings** as the only way configuration gets in, CLI flags included. Templates are in `${CLAUDE_PLUGIN_ROOT}/skills/python-project-setup/templates/`.
 
 ## 0. Read the project first
 
@@ -27,7 +27,10 @@ Then merge `templates/pyproject-template.toml` into the generated `pyproject.tom
 - Create `src/<pkg>/__about__.py` with `__version__ = "0.1.0"`, delete the static `version` line, and add `dynamic = ["version"]` plus `[tool.hatch.version] path = "src/<pkg>/__about__.py"`.
 - Add `src/<pkg>/settings.py` from `templates/settings.py` and `src/<pkg>/cli.py` from `templates/cli.py`; point `[project.scripts]` at `<pkg>.cli:main`.
 - `.gitignore`: start from GitHub's Python template and make sure `.env`, `.env.*` and `.venv/` are in it. Commit `uv.lock`.
-- Create `tests/` (with `__init__.py` if tests import each other, e.g. `tests.fakes`).
+- Tests live next to the code they test, inside the package: for `src/<pkg>/core/`, plain pytest goes in `src/<pkg>/core/tests/test_*.py`, pytest-bdd in `core/tests/bdd/test_*.py` with `core/tests/bdd/features/*.feature` and `core/tests/bdd/steps/*_steps.py`. Make every `tests/`, `bdd/` and `steps/` folder a package (`__init__.py`) so test modules get full names and import absolutely. `testpaths = ["src"]` (in the template) auto-discovers all of it. Support shared by several packages (fakes, builders, common steps, features that span packages) goes in the lowest package that contains all its users, usually `src/<pkg>/tests/`. A `tests/` folder is created next to each package when it gets its first test; there is no top-level `tests/`.
+- Every import names the installed package from the src layout (`from <pkg>.core.models import X`). No relative imports (ruff `TID252`), no `sys.path` edits, no running a module by file path (`python -m` or the console script instead). https://packaging.python.org/en/latest/discussions/src-layout-vs-flat-layout/ explains why.
+- The project is installed into `.venv` as an editable package by `uv sync` (the template's `[tool.uv] package = true` makes that explicit). Check with `uv pip show <pkg>` ("Editable project location") and `uv run python -c "import <pkg>; print(<pkg>.__file__)"` (must print a path under `src/`).
+- Tests are not shipped: the template's hatch `exclude = ["**/tests"]` removes them from the wheel and the sdist. After `uv build`, list the wheel to confirm.
 
 ## 2. Dependencies
 
@@ -54,8 +57,9 @@ The version lives in `src/<pkg>/__about__.py`; hatchling reads it at build time.
 
 ## 5. Ruff and ty
 
-- Ruff: keep the project's rule selection; the template adds import sorting (`I`), bugbear (`B`), pyupgrade (`UP`) and the config ban (`TID251`). Format with `ruff format`; don't hand-format.
-- ty on `src` and `tests` with `[tool.ty.rules] all = "error"`, plus the strict `[tool.ty.analysis]` options in the template. ty is young and its options change between releases: check https://docs.astral.sh/ty/reference/configuration/ for the current ones, and run `uv run ty check` to confirm it accepts them. Never add mypy.
+- Ruff and ty look at first-party code only (`src/`): the template sets ruff's `include`/`src`/`known-first-party` and ty's `[tool.ty.src] include = ["src"]`. Third-party code is resolved from `.venv` and never checked.
+- Ruff: keep the project's rule selection; the template adds import sorting (`I`), bugbear (`B`), pyupgrade (`UP`), the config ban (`TID251`) and the relative-import ban (`TID252`). Format with `ruff format`; don't hand-format.
+- ty on `src` (tests are under it) with `[tool.ty.rules] all = "error"`, plus the strict `[tool.ty.analysis]` options in the template. ty is young and its options change between releases: check https://docs.astral.sh/ty/reference/configuration/ for the current ones, and run `uv run ty check` to confirm it accepts them. Never add mypy.
 - Fix types rather than silencing them. If an ignore is unavoidable, use `# ty: ignore[rule]` with the rule name and a reason. The template sets `respect-type-ignore-comments = false`, so `# type: ignore` does nothing.
 - With `all = "error"`, an override of a library method needs `@override` (`from typing import override`, as `settings_customise_sources` does in the template), or `missing-override-decorator` fails the run.
 - ty doesn't require annotations, so annotate public functions, fixtures and test functions (`-> None`) yourself.
@@ -68,7 +72,7 @@ uv sync
 uv run ruff check . && uv run ruff format --check .
 uv run ty check
 uv run pytest
-uv build            # proves hatchling finds the package and the version
+uv build            # proves hatchling finds the package and the version; list the wheel: no tests/ folders in it
 uv run <project-name> --help
 ```
 

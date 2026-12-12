@@ -9,16 +9,16 @@ description: Use when writing, fixing or reviewing pytest tests in a Python proj
 
 The project's own rules win over this skill. Before writing a test, read:
 
-- `pyproject.toml` → `[tool.pytest.ini_options]`: `testpaths`, `addopts` (look for `--strict-markers` and a default `-m`), the registered `markers`.
+- `pyproject.toml` → `[tool.pytest.ini_options]`: `testpaths` (src, when tests live beside the code), `addopts` (look for `--strict-markers` and any plugin or default `-m`), the registered `markers`.
 - The project's `CLAUDE.md` for test commands and conventions.
-- Every `conftest.py` on the path to the test you're writing, and the module that holds fakes (often `tests/fakes.py`).
+- Every `conftest.py` on the path to the test you're writing, and the module that holds fakes (often `src/pkg/tests/fakes.py`).
 - Two or three neighbouring test files, and copy their style.
 
 Run tests with the command `CLAUDE.md` gives, or `uv run pytest` in a uv project.
 
 ## 1. Layout and naming
 
-- `tests/` mirrors the package: `src/pkg/billing/invoice.py` → `tests/billing/test_invoice.py`.
+- Tests live as close as possible to the code they test: `src/pkg/billing/invoice.py` → `src/pkg/billing/tests/test_invoice.py`. pytest-bdd tests go in `billing/tests/bdd/` (features in `bdd/features/`, steps in `bdd/steps/`; see the `gherkin-pytest-bdd` skill). Make every `tests/` folder a package (`__init__.py`) and import by the installed package's full name (`from pkg.billing.invoice import total`), never relatively. Support shared by several packages (fakes, builders) goes in the lowest package that contains its users, usually `src/pkg/tests/`. There is no top-level `tests/` folder, and `testpaths = ["src"]` finds everything.
 - Name a test for the behaviour: `test_<unit>_<does_what>_<when>`, e.g. `test_invoice_total_rounds_half_up`, `test_parse_rate_rejects_negative`. A reader should know what broke from the name alone.
 - One behaviour per test, laid out as arrange, act, assert with a blank line between them.
 - Assert on outcomes the caller can see (return values, stored state, raised errors), not on private attributes or call order.
@@ -96,7 +96,7 @@ def test_jsonl_source_missing_file_raises_retryable_fetch_error(tmp_path: Path) 
 ## 7. Fast and deterministic
 
 - No real clock: inject a clock or pass timestamps. No unseeded randomness. No sleeps; wait on a condition instead.
-- No network in the default run. Save real responses as files under `tests/fixtures/` and load them.
+- No network in the default run. Save real responses as files under the package's `tests/fixtures/` and load them.
 - Async code and HTTP: test FastAPI routes and httpx2 calls as the `async-http` skill says (`${CLAUDE_PLUGIN_ROOT}/skills/async-http/SKILL.md`): `async def` tests on AnyIO's pytest plugin, `httpx2.AsyncClient` with `ASGITransport` for the app, and `httpx2.MockTransport` as the fake upstream.
 - Tests must pass in any order and in parallel; don't rely on state left by another test.
 - A flaky test is a bug: find the shared state or timing dependency, don't add retries.

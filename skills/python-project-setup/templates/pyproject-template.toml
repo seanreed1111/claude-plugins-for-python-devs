@@ -19,15 +19,39 @@ dev = ["pytest", "ruff", "ty"]   # uv add --dev writes this; add pytest-bdd if y
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# uv installs the project itself, editable, into .venv on `uv sync`. Code then imports it by its full
+# package name (`from yourpkg.core.models import X`), never relatively and never by editing sys.path.
+[tool.uv]
+package = true
+
 [tool.hatch.version]
 path = "src/yourpkg/__about__.py"     # holds: __version__ = "0.1.0"
 
+# Tests live beside the code they test (src/yourpkg/<pkg>/tests), so they sit inside the package
+# directory. Keep them out of the wheel and the sdist; editable installs still see them.
+[tool.hatch.build.targets.wheel]
+packages = ["src/yourpkg"]
+exclude = ["**/tests"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["**/tests"]
+
+# Ruff and ty check first-party code only: src/. Never .venv, build output or vendored code.
 [tool.ruff]
 target-version = "py312"
+src = ["src"]
+include = ["pyproject.toml", "src/**/*.py"]
 extend-exclude = ["*.md"]             # code blocks in docs are sketches, not source
 
 [tool.ruff.lint]
-extend-select = ["I", "B", "UP", "TID251"]
+extend-select = ["I", "B", "UP", "TID251", "TID252"]
+
+# Every import is absolute and names the installed package.
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.isort]
+known-first-party = ["yourpkg"]
 
 # pydantic-settings is the only way to read configuration.
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
@@ -40,7 +64,7 @@ extend-select = ["I", "B", "UP", "TID251"]
 # ty, as strict as it goes: every rule is an error. It reads the Python version from
 # requires-python and finds .venv by itself (`uv run ty check` points it at uv's venv).
 [tool.ty.src]
-include = ["src", "tests"]
+include = ["src"]                    # first-party code only; tests live under src/ too
 
 [tool.ty.rules]
 all = "error"
@@ -56,11 +80,15 @@ allowed-unresolved-imports = ["opentelemetry.**"]
 [tool.ty.terminal]
 error-on-warning = true
 
+# Auto-discovery: every <pkg>/tests/test_*.py under src/ is found with no registration. Each tests/ folder
+# (and tests/bdd, tests/bdd/steps) has an __init__.py, so test modules have full names such as
+# yourpkg.core.tests.test_models and import each other absolutely.
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["src"]
 addopts = ["--strict-markers", "-m", "not live"]
 markers = [
     "slow: slow tests",
     "live: needs the network or a real service; not in the default run",
 ]
-# bdd_features_base_dir = "features/"   # uncomment with pytest-bdd
+# pytest-bdd: leave bdd_features_base_dir unset. A test module in <pkg>/tests/bdd/ binds its features with
+# scenarios("features/<name>.feature"), which resolves relative to that module.

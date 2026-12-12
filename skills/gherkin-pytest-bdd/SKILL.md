@@ -11,9 +11,9 @@ Written against pytest-bdd 9 (the API below has been stable since 8.x). Check th
 
 The project's own rules win over this skill. Read:
 
-- `pyproject.toml` → `[tool.pytest.ini_options]`: `bdd_features_base_dir` (where feature paths resolve from, relative to the pytest rootdir), `markers`, `--strict-markers`.
+- `pyproject.toml` → `[tool.pytest.ini_options]`: `testpaths`, `markers`, `--strict-markers`, and `bdd_features_base_dir` if the project sets one. By default leave it unset: `scenarios("features/<name>.feature")` then resolves relative to the test module, so features sit next to the tests that bind them.
 - The project's `CLAUDE.md` for where features and step files live.
-- The existing `.feature` files and step definitions. **Reuse existing step phrases before writing new ones**: `rg -n '@(given|when|then)\(' tests` lists them.
+- The existing `.feature` files and step definitions. **Reuse existing step phrases before writing new ones**: `rg -n '@(given|when|then)\(' src` lists them.
 
 ## 1. Feature or plain pytest?
 
@@ -49,7 +49,7 @@ Feature: Fetch items since a cutoff
       | 2026-03-01 | 1     |
 ```
 
-- One `Feature` per capability, one file per feature, files grouped by area: `features/<area>/<capability>.feature`.
+- One `Feature` per capability, one file per feature. Features live beside the code they describe, in that package's `tests/bdd/features/` folder (for `src/pkg/core/`: `src/pkg/core/tests/bdd/features/<capability>.feature`), grouped in sub-folders only when a package has many.
 - A title and a one-line description saying why the feature exists.
 - **Declarative, not procedural:** "When I submit the order", not "When I click the blue button and wait 2 seconds". No CSS selectors, URLs, SQL or class names.
 - Each scenario tests one rule: a few `Given`, one `When`, then `Then` steps. Use `And` or `But` for extra steps of the same kind. Aim for 3 to 7 steps.
@@ -76,19 +76,21 @@ Feature: Fetch items since a cutoff
 One small test module binds a folder or file of features:
 
 ```python
-# tests/bdd/test_items.py
+# src/pkg/items/tests/bdd/test_items.py
 from pytest_bdd import scenarios
 
-scenarios("items")  # every feature under <bdd_features_base_dir>/items, recursively
+from pkg.items.tests.bdd.steps.item_steps import *  # the step modules register their fixtures in this module
+
+scenarios("features")  # every feature under src/pkg/items/tests/bdd/features/, relative to this module
 ```
 
 - Use `@scenario("file.feature", "Scenario name")` only when one scenario needs a custom test body; it must come before the `scenarios(...)` call in the module.
-- Generate stubs instead of typing them: `pytest-bdd generate features/items/fetch.feature`, and list unbound scenarios and missing steps with `pytest --generate-missing --feature features tests/bdd`.
+- Generate stubs instead of typing them: `pytest-bdd generate src/pkg/items/tests/bdd/features/fetch.feature`, and list unbound scenarios and missing steps with `pytest --generate-missing --feature src/pkg/items/tests/bdd/features src/pkg/items/tests/bdd`.
 
 ## 6. Step definitions
 
 ```python
-# tests/bdd/conftest.py: shared steps, visible to every test module below it
+# src/pkg/items/tests/bdd/steps/item_steps.py: step definitions for this package's features
 from pytest_bdd import given, parsers, then, when
 
 @given("a source with these items:", target_fixture="source")
@@ -109,14 +111,15 @@ def got_count(fetched: list[Item], count: int) -> None:
 
 - **Steps are thin.** They call the app's public API or composition root and the project's fakes. No business logic, no branching, no loops beyond turning a table into objects.
 - Pass state between steps with `target_fixture` (the step's return value becomes a fixture), not with globals or a shared dict.
-- Steps that several features use go in a `conftest.py` above them; steps used by one feature can stay in its test module.
+- Layout per package: `tests/bdd/test_*.py` (binds features), `tests/bdd/features/*.feature`, `tests/bdd/steps/*_steps.py`. Every `tests/`, `bdd/` and `steps/` folder is a package (`__init__.py`) and all imports are absolute (`from pkg.items.tests.bdd.steps.item_steps import ...`).
+- A test module star-imports the step modules it needs, so the fixtures register in that module. Steps used by several packages go in the lowest package that contains all their users, usually `src/pkg/tests/bdd/steps/`; a package's steps may be imported by tests of packages that depend on it. A `conftest.py` also works for steps that every test below it should see.
 - **One phrase per meaning.** Before adding a step, search for an existing one that says the same thing and parametrize it (`{count:d}`) rather than adding a near-duplicate. Use the `parse` parser for typed placeholders, `cfparse` for cardinality fields such as `{values:Type+}` (with `extra_types`), and `re` only when you need a regex.
 - `datatable` (a list of rows, each a list of cells) and `docstring` (one string) are reserved argument names for a step's table and doc string. Don't use them for anything else.
 - Steps can use any pytest fixture (`tmp_path`, the project's settings or fakes).
 
 ## 7. Check before you finish
 
-1. `uv run pytest tests/bdd -q` (or the project's command), then the full suite.
-2. `pytest --generate-missing --feature features tests/bdd` reports nothing missing.
+1. `uv run pytest src/pkg/items -q` (the package's tests, or the project's command), then the full suite.
+2. `pytest --generate-missing --feature src/pkg/items/tests/bdd/features src/pkg/items/tests/bdd` reports nothing missing.
 3. Every new tag is a registered marker; the run passes with `--strict-markers`.
 4. Read the feature file aloud: it should make sense to someone who has never seen the code.

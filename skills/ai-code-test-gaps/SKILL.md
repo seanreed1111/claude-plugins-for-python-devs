@@ -77,8 +77,8 @@ Static tools find only a few of these gaps (on the "before" template, ruff flags
 
 ```bash
 uv run pytest -W error -p no:randomly          # deprecations, unclosed resources and warnings fail
-uv run ruff check --extend-select S,DTZ,ASYNC,BLE,PT,RUF006 --extend-per-file-ignores 'tests/**:S101' .
-uv run ty check                                 # or the project's type checker, over src and tests
+uv run ruff check --extend-select S,DTZ,ASYNC,BLE,PT,RUF006 --extend-per-file-ignores '**/tests/**:S101' .
+uv run ty check                                 # or the project's type checker, over src (tests live beside the code)
 uvx pip-audit                                   # known CVEs in the environment
 uvx deptry .                                    # undeclared and unused dependencies
 ```
@@ -91,7 +91,7 @@ Ruff 0.17 already enables some of these rules by default (`BLE001`, `S110`, `S11
 # pyproject.toml (mutmut 3.10.0; the older paths_to_mutate and tests_dir names are deprecated)
 [tool.mutmut]
 source_paths = ["src/yourpkg/invoice_client.py"]
-pytest_add_cli_args_test_selection = ["tests/test_invoice_client.py"]
+pytest_add_cli_args_test_selection = ["src/yourpkg/tests/test_invoice_client.py"]
 ```
 
 ```bash
@@ -163,7 +163,7 @@ With `create_autospec(httpx2.AsyncClient, instance=True)` the `TypeError` happen
 
 The python-dev-toolkit plugin ships two hooks that run this skill's checks while Claude works. They are on in every repo where the plugin is installed, and do nothing when there is nothing to check:
 
-- **After each Edit or Write of a `.py` file:** runs `ruff check`, `ruff format --check`, `ty check` and the file's tests (`test_<name>.py` next to it or under `tests/`) with the project's own tools from `.venv` or `PATH`. It never installs anything, and skips any tool the project doesn't have. Failures go back to Claude to fix. While you write the failing tests first, those failures are expected.
+- **After each Edit or Write of a `.py` file:** runs `ruff check`, `ruff format --check`, `ty check` and the file's tests (`test_<name>.py` next to it, in its own `tests/` folder (also `test_<name>_*.py` there), or under a top-level `tests/`) with the project's own tools from `.venv` or `PATH`. It never installs anything, and skips any tool the project doesn't have. Failures go back to Claude to fix. While you write the failing tests first, those failures are expected.
 - **When Claude is about to stop:** if Python files edited in this session still differ from `HEAD` and haven't been reviewed in their current state, it asks Claude once to run the `python-dev-toolkit:ai-code-validator` subagent on them and fix what it finds. It checks `stop_hook_active`, so it never loops, and it says nothing when no Python file changed. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` it also asks for mutmut on the changed modules.
 
 To turn both off in one repo, add this to the repo's `.claude/settings.json` (shared) or `.claude/settings.local.json` (just you), or set the variable in your shell:

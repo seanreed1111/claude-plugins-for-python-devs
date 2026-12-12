@@ -192,17 +192,29 @@ def is_test_file(path: Path) -> bool:
 
 
 def tests_for(project: Path, path: Path) -> list[Path]:
-    """Test files for a module: test_<name>.py or <name>_test.py next to it or under tests/."""
+    """Test files for a module: test_<name>.py or <name>_test.py next to it, in its own tests/ folder
+    (tests live beside the code) or under the project's tests/ or test/.
+
+    In the module's own tests/ folder, test_<name>_*.py counts too: a behaviour spec for
+    contracts/llm.py is usually test_llm_contract.py.
+    """
     if is_test_file(path):
         return [path]
     names = {f"test_{path.stem}.py", f"{path.stem}_test.py"}
+    prefix = f"test_{path.stem}_"
     found = [path.parent / name for name in names if (path.parent / name).is_file()]
-    for root in (project / "tests", project / "test"):
+    beside = path.parent / "tests"
+    for root in (beside, project / "tests", project / "test"):
         if not root.is_dir():
             continue
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-            found += [Path(dirpath) / name for name in filenames if name in names]
+            found += [
+                Path(dirpath) / name
+                for name in filenames
+                if name in names
+                or (root == beside and name.startswith(prefix) and name.endswith(".py"))
+            ]
     return sorted(set(found))
 
 

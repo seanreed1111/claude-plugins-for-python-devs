@@ -14,7 +14,7 @@ The project's own layout and rules win over this skill. Find:
 - **Where the Protocols live:** `rg -n 'class \w+\(.*Protocol' src`. Often one module such as `ports.py` or `protocols.py`.
 - **Where adapters live,** and how they're grouped (by Protocol or by technology). Read one or two existing adapters for the same Protocol.
 - **The composition root:** the one module that builds adapters from settings (`app.py`, `container.py`, `main.py`, a `build_*` function). `rg -n 'case "' src` or `rg -ln 'adapters' src` usually finds it.
-- **The fakes module** (often `tests/fakes.py`) and the settings class (often `settings.py`, pydantic-settings).
+- **The fakes module** (often `src/pkg/tests/fakes.py`) and the settings class (often `settings.py`, pydantic-settings).
 - The project's `CLAUDE.md`: import rules, error conventions, any table of adapters you must update.
 - **Files that change together,** if the `code-health` plugin is installed: call its `change_coupling` tool with `path` set to the Protocol's module (and to an existing adapter). It lists the files that usually change with them, so none gets forgotten; coupling that crosses from the core into one adapter's internals is a leaky seam worth mentioning.
 
@@ -77,7 +77,7 @@ In the test folder for adapters (follow the project's layout):
    ```
 2. **Contract:** the Protocol's behaviour, parametrized over factories for the fake and the real adapter, so they can't disagree.
 3. **Error paths:** the right error code, retryable flag and context for each failure the adapter translates.
-4. **No network:** use saved responses under `tests/fixtures/`. Mark anything that truly needs the network with the project's `live` marker (or equivalent) so it's out of the default run.
+4. **No network:** use saved responses under the adapter package's `tests/fixtures/`. The adapter's tests sit in that package's own `tests/` folder. Mark anything that truly needs the network with the project's `live` marker (or equivalent) so it's out of the default run.
 
 See the `pytest` skill for fixtures, naming and parametrize.
 
