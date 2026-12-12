@@ -1,6 +1,30 @@
 {
-  "description": "python-dev-toolkit: ruff, ty and the module's tests after each Python edit; an ai-code-validator review before Claude stops when Python files changed. Off in a repo with PYTHON_DEV_TOOLKIT_HOOKS=off.",
+  "description": "python-dev-toolkit: the user's standing rules (hooks/standing-rules.md) at the start of each session and subagent; ruff, ty and the module's tests after each Python edit; an ai-code-validator review before Claude stops when Python files changed. Off in a repo with PYTHON_DEV_TOOLKIT_RULES=off (rules) or PYTHON_DEV_TOOLKIT_HOOKS=off (checks and review).",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "context"],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "context"],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write",

@@ -27,7 +27,7 @@ Rank by `rank` first, then weigh:
 - **missing tests**: a hotspot that usually changes without its tests is riskier to refactor; plan characterisation tests first.
 - **smells**: one or two brain or complex methods in a hot file are cheap, focused wins.
 
-For each target write: the file, its health, commits and trend; the functions or smells to start with; why it's worth it now (in terms of the commits it absorbs); and the first safe step. End with what you'd leave alone and why (for example, a red but stable file).
+For each target write: the file, its health, commits and trend; the functions or smells to start with; why it's worth it now (in terms of the commits it absorbs); and the first safe step. End with what you'd leave alone and why (for example, a red but stable file), then say which of the three you'd start with and why.
 
 ## 3. Start the work, if asked
 

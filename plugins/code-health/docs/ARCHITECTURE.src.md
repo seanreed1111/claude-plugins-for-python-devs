@@ -765,7 +765,7 @@ flowchart TD
 ```
 
 - {{skills/code-health-review/SKILL.md}} runs `delta_review`, drills into the worst failed or warned files with `code_health_review` and `detail`, writes one line per decline (function, metric before and after, why it matters, one fix from its smell-to-fix table), and hands missing tests to `python-dev-toolkit`. It suggests fixes and changes code only when asked.
-- {{skills/hotspot-triage/SKILL.md}} gathers hotspots, coupling and detailed reviews of the top files, then picks three targets weighing rank, trend, coupling across modules and missing tests, and says what to leave alone.
+- {{skills/hotspot-triage/SKILL.md}} gathers hotspots, coupling and detailed reviews of the top files, then picks three targets weighing rank, trend, coupling across modules and missing tests, says what to leave alone, and recommends which target to start with.
 - {{commands/health.md}} and {{commands/hotspots.md}} are shortcuts that map their arguments onto those skills (`staged` or a base ref; a glob or a `since` value).
 
 Each skill's `allowed-tools` front matter pre-approves exactly the MCP tools it calls, using their full names `mcp__plugin_code-health_codehealth__<tool>`. Users who call the tools outside the skills can allow `mcp__plugin_code-health_codehealth__*` in their settings.

@@ -1,0 +1,3 @@
+The user who installed the python-dev-toolkit plugin has this standing rule for every repository:
+
+- **Options in docs come with a recommendation.** When a doc (a plan, design note, investigation, review or other write-up) gives options, including possible code additions, deletions or updates, the user wants only options that are sound from a software architecture point of view and fit the current codebase: its structure, boundaries and conventions. Every set of options ends with a carefully considered, reasonable recommendation and the reason for it. The user doesn't want options without a recommendation.

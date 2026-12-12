@@ -1,6 +1,6 @@
 # python-dev-toolkit
 
-A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, async APIs and HTTP calls, CI and error handling, plus a skill and hooks that check AI-written code for the gaps its tests miss, and a skill for researched technical write-ups. Each project's own `CLAUDE.md` and skills still decide the details.
+A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, async APIs and HTTP calls, CI and error handling, plus a skill and hooks that check AI-written code for the gaps its tests miss, a skill for researched technical write-ups, and a standing rule that options in docs always come with a recommendation. Each project's own `CLAUDE.md` and skills still decide the details.
 
 This repository is both the plugin and a [marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md) named `seanreed1111`, so it installs straight from GitHub. The marketplace also carries a second, separate plugin:
 
@@ -27,23 +27,24 @@ Claude loads a skill by itself when your request matches its description, or you
 
 ## Hooks and the validator agent
 
-The plugin also ships a subagent and two hooks that put the `ai-code-test-gaps` checks into every session:
+The plugin also ships a subagent and hooks that put the `ai-code-test-gaps` checks and a standing rule into every session:
 
 | Part | What it does |
 |---|---|
 | `python-dev-toolkit:ai-code-validator` (agent) | A fresh-context reviewer: give it changed files and the request, and it returns `PASS` or a table of gaps with fixes and missing tests. Read-only. Call it yourself with `@agent-python-dev-toolkit:ai-code-validator`, or let the Stop hook ask for it. |
+| SessionStart and SubagentStart hooks | Add the standing rules in [`hooks/standing-rules.md`](hooks/standing-rules.md) to the context of every session (on start, resume, `/clear` and after compaction) and every subagent. Today that's one rule: when a doc gives options, including possible code additions, deletions or updates, they're only ones that are architecturally sound and fit the current codebase, and every set ends with a recommendation and its reason. A plugin can't ship a `CLAUDE.md`, and a skill only loads when a request matches it, so a hook is the way to have the rule apply everywhere. It adds about 120 words. |
 | PostToolUse hook (Edit, Write) | After each `.py` edit, runs `ruff check`, `ruff format --check`, `ty check` and that module's tests with the project's own tools (`.venv` or `PATH`; it never installs anything) and hands failures back to Claude. |
 | Stop hook | When Python files edited in the session still differ from `HEAD`, blocks the first stop once and asks Claude to run the validator on them and fix what it finds. It honours `stop_hook_active`, so it can't loop, and it re-asks only when those files change again. |
 
-The hooks are on in every repo where the plugin is installed. They return at once when no Python file was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`.
+The hooks are on in every repo where the plugin is installed. The edit and Stop hooks return at once when no Python file was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`.
 
-**Turn the hooks off in one repo** (skills and agent stay on) with this in the repo's `.claude/settings.json` (everyone) or `.claude/settings.local.json` (just you), or by exporting the variable in your shell:
+**Turn the edit and Stop hooks off in one repo** (skills, agent and standing rules stay on) with this in the repo's `.claude/settings.json` (everyone) or `.claude/settings.local.json` (just you), or by exporting the variable in your shell:
 
 ```json
 { "env": { "PYTHON_DEV_TOOLKIT_HOOKS": "off" } }
 ```
 
-Set `PYTHON_DEV_TOOLKIT_MUTMUT` to `1` the same way to have the Stop hook also ask for mutation testing of the changed modules. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit).
+Set `PYTHON_DEV_TOOLKIT_RULES` to `off` the same way to leave out the standing rules in that repo. Set `PYTHON_DEV_TOOLKIT_MUTMUT` to `1` the same way to have the Stop hook also ask for mutation testing of the changed modules. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit).
 
 ## Install
 

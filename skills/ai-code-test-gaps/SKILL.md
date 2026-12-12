@@ -103,7 +103,7 @@ Add `mutants/` to `.gitignore`, to ruff's `extend-exclude` and to pytest's `nore
 
 ## 4. The findings report
 
-One table, most severe first, then the offer. Keep each cell to a line; put code in the "Suggested fix" and "Missing test" cells or in a short block after the table.
+One table, most severe first, then the offer. Keep each cell to a line; put code in the "Suggested fix" and "Missing test" cells or in a short block after the table. When a gap has more than one sound fix, the "Suggested fix" is the one you recommend: the one that fits the codebase's existing structure and conventions.
 
 | # | Gap | Where | What can go wrong | Suggested fix | Missing test |
 |---|---|---|---|---|---|

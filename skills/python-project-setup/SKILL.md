@@ -9,7 +9,7 @@ The stack: **uv** (environments, dependencies, lockfile, running tools), **hatch
 
 ## 0. Read the project first
 
-For an existing project, read `pyproject.toml`, `uv.lock` (is it there?), `.python-version`, the project's `CLAUDE.md` and any existing config module. Keep what the project already decided; change only what the user asked for, and say what you'd change otherwise.
+For an existing project, read `pyproject.toml`, `uv.lock` (is it there?), `.python-version`, the project's `CLAUDE.md` and any existing config module. Keep what the project already decided; change only what the user asked for. List any other changes you'd suggest, keeping only ones that fit how the project is already built, and say which you recommend and why.
 
 ## 1. New project
 

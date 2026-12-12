@@ -54,10 +54,10 @@ Use this section skeleton. Adapt the headings to the topic, but keep the order a
 7. **Failure handling / reliability**: a Mermaid decision flowchart of failure modes and responses, followed by concrete guidelines (idempotency, retries, timeouts, payload size, etc.).
 8. **Security and identity**: a Mermaid sequence diagram of the authN/authZ flow with an `alt` block for allow and deny. Follow it with a security checklist (secrets, least privilege, untrusted input, audit correlation, encryption in transit and at rest).
 9. **Deployment topology**: a Mermaid flowchart (VPC, cluster, managed services), plus scaling and environment guidance.
-10. **Implementation sketch**: project layout and illustrative code for the key seams. Follow the project's conventions from `CLAUDE.md`; with none, use the `python-dev-toolkit` defaults: Python 3.12+, uv, hatchling in any `pyproject.toml` mention, ruff, and `ty` (never mypy) for type checking. Mark code as illustrative when any API is preview or unverified, and prefer stable APIs. Where there is a real choice between approaches, add a Mermaid decision flowchart.
+10. **Implementation sketch**: project layout and illustrative code for the key seams. Follow the project's conventions from `CLAUDE.md`; with none, use the `python-dev-toolkit` defaults: Python 3.12+, uv, hatchling in any `pyproject.toml` mention, ruff, and `ty` (never mypy) for type checking. Mark code as illustrative when any API is preview or unverified, and prefer stable APIs. Where there is a real choice between approaches, add a Mermaid decision flowchart and say which approach you recommend for this project and why.
 11. **Setup steps / rollout plan**: a Mermaid `gantt` chart (start dates after today), then a numbered step list.
 12. **Operational concerns**: a table (cost, versioning, evaluation/testing, multi-tenancy, incident response, data retention, or whatever fits).
-13. **Trade-offs and alternatives**: honest downsides, simpler options for smaller teams, competing products, and vendor-bias caveats.
+13. **Trade-offs and alternatives**: honest downsides, simpler options for smaller teams, competing products, and vendor-bias caveats. End with a labelled recommendation: the option you'd pick for the reader's setup and why.
 14. **Sources**: a markdown link list of every URL used.
 
 Target 8–12 Mermaid diagrams, using several diagram types. Length should be proportional to the topic; a thorough investigation is typically 400 to 600 lines.
@@ -67,6 +67,7 @@ Target 8–12 Mermaid diagrams, using several diagram types. Length should be pr
 - Don't pad, and don't use marketing language. Every section should help someone build or decide.
 - Keep facts dated ("public preview as of July 2026").
 - Put opinions and recommendations in clearly labelled guidance, separate from facts.
+- **Options always come with a recommendation.** Give only options that are architecturally sound and fit the project's current codebase (its structure, boundaries and conventions), or with no codebase, the setup the document targets. Every set of options, including possible code additions, deletions or updates, ends with your recommendation and the reason for it.
 
 ### Mermaid safety rules (renderers are strict)
 - Avoid parentheses, `;`, `#` and unbalanced quotes inside unquoted node labels. Use `:` or `,` instead, or quote the whole label `A["label (x)"]`.
@@ -84,7 +85,7 @@ Target 8–12 Mermaid diagrams, using several diagram types. Length should be pr
 
 Reply briefly with:
 - the full absolute path of the document
-- the angle chosen and a 3–5 bullet summary of the core findings
+- the angle chosen and a 3–5 bullet summary of the core findings, with your recommendation where the document compares options
 - what's verified vs. vendor-sourced, and anything left as a placeholder
 - whether the Mermaid diagrams were rendered and validated
 - a "Sources:" list of markdown links

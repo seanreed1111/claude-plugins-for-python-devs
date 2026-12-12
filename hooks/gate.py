@@ -1,4 +1,8 @@
-"""Hooks for the python-dev-toolkit plugin: checks after each Python edit, and a review before Claude stops.
+"""Hooks for the python-dev-toolkit plugin: the user's standing rules at the start of each session
+and subagent, checks after each Python edit, and a review before Claude stops.
+
+`gate.py context` runs on SessionStart and SubagentStart. It adds `standing-rules.md` (next to this
+file) to Claude's context. Turn it off in one repo with `PYTHON_DEV_TOOLKIT_RULES=off`.
 
 `gate.py edit` runs on PostToolUse for Edit and Write. For a `.py` file it runs ruff, ty and the
 file's tests with the project's own tools, and feeds any failure back to Claude. It also records
@@ -9,8 +13,8 @@ haven't been reviewed in their current state, it blocks the stop once and asks C
 `python-dev-toolkit:ai-code-validator` subagent on them.
 
 Both are on by default and return at once when there is nothing to check. Turn them off in one
-repo with `PYTHON_DEV_TOOLKIT_HOOKS=off` in the environment or in the `env` block of the repo's
-`.claude/settings.json` or `.claude/settings.local.json`.
+repo with `PYTHON_DEV_TOOLKIT_HOOKS=off`. Each switch is read from the environment or from the `env`
+block of the repo's `.claude/settings.json` or `.claude/settings.local.json`.
 
 Standard library only; Python 3.11+.
 """
@@ -60,9 +64,29 @@ def setting(project: Path, name: str) -> str | None:
     return None
 
 
-def is_off(project: Path) -> bool:
-    value = setting(project, "PYTHON_DEV_TOOLKIT_HOOKS")
+def is_off(project: Path, name: str = "PYTHON_DEV_TOOLKIT_HOOKS") -> bool:
+    value = setting(project, name)
     return value is not None and value.strip().lower() in OFF_VALUES
+
+
+def context(payload: dict, project: Path) -> int:
+    """Add the user's standing rules to the context of a new session or subagent."""
+    if is_off(project, "PYTHON_DEV_TOOLKIT_RULES"):
+        return 0
+    event = payload.get("hook_event_name")
+    if event not in ("SessionStart", "SubagentStart"):
+        return 0
+    try:
+        rules = (Path(__file__).parent / "standing-rules.md").read_text(
+            encoding="utf-8"
+        )
+    except OSError:
+        return 0
+    if not rules.strip():
+        return 0
+    output = {"hookEventName": event, "additionalContext": rules.strip()}
+    print(json.dumps({"hookSpecificOutput": output}))
+    return 0
 
 
 def session_dir(session_id: str) -> Path:
@@ -331,6 +355,9 @@ def main() -> int:
     project = Path(
         os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or "."
     ).resolve()
+    # The rules have their own switch, so turning the checks off keeps them.
+    if mode == "context":
+        return context(payload, project)
     if is_off(project):
         return 0
     if mode == "edit":

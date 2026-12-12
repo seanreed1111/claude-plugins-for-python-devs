@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "python-dev-toolkit",
   "displayName": "Python Dev Toolkit",
-  "description": "Reusable skills for Python projects: pytest, Gherkin with pytest-bdd, Protocol adapters, uv/hatch/ruff/ty project setup with pydantic-settings, async FastAPI and httpx2 for APIs and HTTP calls, CI checks, structured errors with structlog, a review of AI-written code and tests for the gaps they usually miss (with a validator subagent and edit and stop hooks), and researched investigation write-ups with Mermaid diagrams.",
+  "description": "Reusable skills for Python projects: pytest, Gherkin with pytest-bdd, Protocol adapters, uv/hatch/ruff/ty project setup with pydantic-settings, async FastAPI and httpx2 for APIs and HTTP calls, CI checks, structured errors with structlog, a review of AI-written code and tests for the gaps they usually miss (with a validator subagent and edit and stop hooks), researched investigation write-ups with Mermaid diagrams, and a standing rule added to every session that options in docs are architecturally sound, fit the codebase and come with a recommendation.",
   "author": {
     "name": "seanreed1111",
     "url": "https://github.com/seanreed1111"
