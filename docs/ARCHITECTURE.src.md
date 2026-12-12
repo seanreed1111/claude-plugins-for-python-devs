@@ -1,6 +1,6 @@
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: nine skills, one subagent, five hook events and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: eleven skills, one subagent, five hook events and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
@@ -47,7 +47,7 @@ flowchart LR
 
     subgraph Plugin["python-dev-toolkit (repo root)"]
         Manifest[".claude-plugin/plugin.json"]
-        Skills["skills/*/SKILL.md<br/>9 skills + templates"]
+        Skills["skills/*/SKILL.md<br/>11 skills + templates"]
         Agent["agents/ai-code-validator.md"]
         HooksJSON["hooks/hooks.json"]
         Gate["hooks/gate.py<br/>context, edit, stop"]
@@ -90,6 +90,7 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | {{hooks/gate.py}} | The hook script: `context`, `edit` and `stop` modes | Push |
 | {{hooks/standing-rules.md}} | The user's standing rules, added to every session and subagent | Push |
 | {{tests/test_gate.py}} | Tests for `gate.py`, standard library only | Repo tooling |
+| {{tests/test_architecture_builder.py}} | Tests for the `architecture-reference` skill's builder template, standard library only | Repo tooling |
 | {{ruff.toml}} | Ruff settings for the templates and scripts in this repo | Repo tooling |
 | {{.github/workflows/checks.yml}} | CI for the whole repository, both plugins | Repo tooling |
 | {{docs/ARCHITECTURE.src.md}}, {{docs/build_architecture.py}} | This document's source and its builder | Docs |
@@ -127,7 +128,7 @@ Because the plugin root is the repository root, the cached copy can also contain
 
 A skill is one `SKILL.md` with YAML frontmatter. Claude sees only the `name` and `description` of every installed skill up front, and loads the body when a request matches the description. So the description is the trigger, and each one leads with "Use when..." followed by the situations, in the words a user would say. For example, {{skills/async-http/SKILL.md|description: Use whenever Python code}} lists building an API, calling a service, scraping a URL and "code still uses requests".
 
-All nine bodies share one shape, which is a convention rather than code. Keep it when adding a skill:
+The toolkit's own skills share one shape, which is a convention rather than code (`postmortem-writing`, copied from another repository, keeps its own). Keep it when adding a skill:
 
 1. **"Read the project first" is section 0.** The skill reads the project's `pyproject.toml`, `CLAUDE.md` and existing code before acting, and says the project's own rules win. Example: {{skills/pytest/SKILL.md|## 0. Read the project first}}. This is how one generic plugin serves many projects: project specifics live in each project's `CLAUDE.md` and `.claude/skills/`, never in the toolkit.
 2. **Numbered steps or a checklist**, then a **"Check before you finish"** section with the commands to run (for example {{skills/pytest/SKILL.md|## 8. Check before you finish}}).
@@ -150,6 +151,7 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | {{skills/structlog-errors/SKILL.md}} | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
 | {{skills/ai-code-test-gaps/SKILL.md}} | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py` | `pytest`, `async-http`, the validator |
 | {{skills/create-investigation/SKILL.md}} | asks for a researched deep-dive or "how to set up X with Y" | none | none |
+| {{skills/architecture-reference/SKILL.md}} | asks for an architecture reference, ARCHITECTURE.md or deep dive of the repository's own code | `build_architecture.py`, `ARCHITECTURE.src.md` | `create-investigation` (for topics outside the repo), `ci-checks` (for the check job) |
 | {{skills/postmortem-writing/SKILL.md}} | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
 
 The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example {{skills/python-project-setup/SKILL.md|## 7. CI and repository security}} hands new repos to `ci-checks`):
@@ -166,6 +168,8 @@ flowchart TD
     bdd["gherkin-pytest-bdd"]
     inv["create-investigation"]
     pm["postmortem-writing"]
+    arch["architecture-reference"]
+    rules(["standing rules"])
     val(["agent: ai-code-validator"])
     hook(["Stop hook"])
 
@@ -182,12 +186,16 @@ flowchart TD
     adapter --> pytest
     errors --> pytest
     hook --> val
+    arch --> ci
+    rules -- "names" --> arch
     val -- "uses as its checklist" --> gaps
 ```
 
 `ai-code-test-gaps` is the hub. It holds the thirteen gaps ({{skills/ai-code-test-gaps/SKILL.md|## 2. The checklist}}), the automated checks, the findings-report format ({{skills/ai-code-test-gaps/SKILL.md|## 4. The findings report}}) and the "gap tests come first" procedure for new code ({{skills/ai-code-test-gaps/SKILL.md|## Writing new code: the gap tests come first}}). The validator agent and the hooks exist to apply that skill without anyone asking.
 
 `gherkin-pytest-bdd`, `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
+
+`architecture-reference` documents the repository's own code, where `create-investigation` researches a topic from outside sources; each description sends the other kind of request to the other skill. It writes to `docs/` at the repository root unless the user or the project names another folder ({{skills/architecture-reference/SKILL.md|## 1. Where it goes}}), and it is the one skill a standing rule names, so the user's rule for architecture references holds even when a request doesn't match its description ([section 10](#10-standing-rules-the-context-hook)). It ships a general copy of this document's builder ({{skills/architecture-reference/templates/build_architecture.py}}), which projects add with a CI job, so their references get the same guarantee as this one ({{skills/architecture-reference/SKILL.md|## 2. Make the line numbers stay right}}).
 
 ## 6. Templates
 
@@ -196,6 +204,8 @@ Templates are real files a skill copies into a project, not snippets in prose: a
 - **They are linted.** CI runs ruff over the whole repository with {{ruff.toml}}, which targets Python 3.12 and treats the placeholder package `yourpkg` as first-party ({{ruff.toml|known-first-party}}). The one deliberately broken example is exempt from one rule ({{ruff.toml|invoice_client_before.py}}).
 - **The CI template is audited.** The repo's zizmor job also audits {{skills/ci-checks/templates/checks.yml}}, so a risky workflow pattern can't ship in the template ([section 16](#16-ci)).
 - **The worked example runs.** `ai-code-test-gaps` ships a "before" file with the gaps marked by number, the fixed file and the tests that catch the gaps. The skill states that 19 of the 20 tests fail on the "before" file and all pass on the fixed one ({{skills/ai-code-test-gaps/SKILL.md|19 of its 20 tests fail}}).
+
+- **The builder template is tested.** {{tests/test_architecture_builder.py}} copies `architecture-reference`'s `build_architecture.py` into a temporary repository and runs it as a project would: links follow moved code, broken references and contents links fail, `--check` writes nothing.
 
 Templates use a placeholder package name and paths; the skill's section 0 tells Claude to rename them to the project's.
 
@@ -310,7 +320,7 @@ Why a hook rather than another mechanism, given what a plugin can ship:
 | An output style forced by the plugin | Replaces the user's own output style and drops Claude Code's coding instructions |
 | **A SessionStart and SubagentStart hook** | Runs on every session start, resume, `/clear` and compaction, and on every subagent. Chosen |
 
-The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is under 100 words today, well under the 10,000-character cap on added context. Today it holds one rule: options in docs are architecturally sound, fit the codebase and always end with a recommendation. The same rule is also written into the skills that produce docs (`create-investigation`, `python-project-setup`, `ai-code-test-gaps`), so it holds even with `PYTHON_DEV_TOOLKIT_RULES=off`.
+The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 190 words today, well under the 10,000-character cap on added context. Today it holds two rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; and an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`), so it holds even with `PYTHON_DEV_TOOLKIT_RULES=off`.
 
 ## 11. The edit hook: checks after every Python edit
 
@@ -449,7 +459,7 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | {{.github/workflows/checks.yml|  git-secrets:}} | No secrets in tracked files or history, using the ci-checks template's patterns |
 | {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows and the ci-checks template workflow |
 | {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
-| {{.github/workflows/checks.yml|  hooks:}} | `gate.py`'s tests in `tests/`, run with `unittest` so they need nothing installed |
+| {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py` and the `architecture-reference` builder template), run with `unittest` so they need nothing installed |
 | {{.github/workflows/checks.yml|  toolkit-architecture:}} | This document is current and every code reference resolves |
 
 The `codehealth` job covers the other plugin only. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
@@ -510,6 +520,7 @@ Found while writing this document. The first is fixed; the rest are documented w
 | Change what a review looks for | {{skills/ai-code-test-gaps/SKILL.md|## 2. The checklist}} |
 | Change the findings report format | {{skills/ai-code-test-gaps/SKILL.md|## 4. The findings report}} |
 | Change how the validator runs | {{agents/ai-code-validator.md}} |
+| Change how architecture references are written or built | {{skills/architecture-reference/SKILL.md}}, {{skills/architecture-reference/templates/build_architecture.py}} |
 | Add or change a standing rule | {{hooks/standing-rules.md}} |
 | Change which events run the hooks, or their timeouts | {{hooks/hooks.json}} |
 | Change an off switch or how it is read | {{hooks/gate.py|def setting(}}, {{hooks/gate.py|def is_off(}} |
@@ -543,3 +554,12 @@ The builder is a copy of `code-health`'s ({{plugins/code-health/docs/build_archi
 | One shared builder at the repo root, given a docs folder | One place to fix | `code-health`'s docs would depend on a file outside its plugin folder |
 
 **Recommendation:** keep two copies. The builder is about a hundred lines and rarely changes, and keeping each plugin self-contained matters more. Revisit if a third plugin with its own reference is added.
+
+The `architecture-reference` skill's template ({{skills/architecture-reference/templates/build_architecture.py}}) is a general version of the same builder: it finds the repository root from `.git` (or takes `--root`), builds every `*.src.md` in its folder, accepts a backslash before a reference to show the syntax literally, and also fails when a contents link points to no heading or a `##` section is missing from the contents. On 2026-12-12 it built both plugins' documents with every line link unchanged (`code-health`'s with `--root plugins/code-health`).
+
+| Option | Fits because | Trade-off |
+|---|---|---|
+| Keep the two plugin builders as they are | They work and CI is green on them | Three builders to keep in step, and the plugin documents miss the contents check |
+| Replace both with copies of the template the next time either needs a change | One version of the builder, and the plugin documents gain the contents check | Each copy still lives inside its plugin, so it is still a copy |
+
+**Recommendation:** replace them with copies of the template the next time either builder needs a change. The template already builds both documents, and doing it then keeps this change to the new skill.

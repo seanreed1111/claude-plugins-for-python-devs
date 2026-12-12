@@ -1,12 +1,14 @@
 ---
 name: create-investigation
-description: Use when the user asks for an investigation, deep-dive, explainer, architecture write-up or a "how to set up X with Y and Z" document about a technical topic (an architecture, a stack of tools used together, a pattern, a technology choice). Researches the topic from current sources and writes one markdown document with text, tables, Mermaid diagrams, illustrative code and cited sources.
+description: Use when the user asks for an investigation, deep-dive, explainer, reference architecture or a "how to set up X with Y and Z" document about a technical topic (an architecture style, a stack of tools used together, a pattern, a technology choice), researched from outside sources. Not for documenting the code in the current repository; use architecture-reference for that. Researches the topic from current sources and writes one markdown document with text, tables, Mermaid diagrams, illustrative code and cited sources.
 argument-hint: <topic> [audience/angle] [target folder]
 ---
 
 # create-investigation
 
 Produce one well-researched, diagram-heavy markdown document that explains how a technical topic works and how to put it into practice.
+
+For a reference on how the code in this repository works, use `architecture-reference` instead.
 
 ## 0. Read the project first
 
