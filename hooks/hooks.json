@@ -1,5 +1,5 @@
 {
-  "description": "python-dev-toolkit: the user's standing rules (hooks/standing-rules.md) at the start of each session and subagent; ruff, ty and the module's tests after each Python edit; an ai-code-validator review before Claude stops when Python files changed. Off in a repo with PYTHON_DEV_TOOLKIT_RULES=off (rules) or PYTHON_DEV_TOOLKIT_HOOKS=off (checks and review).",
+  "description": "python-dev-toolkit: the user's standing rules (hooks/standing-rules.md) at the start of each session and subagent; ruff, ty and the module's tests after each Python edit; an ai-code-validator review before Claude stops when Python files changed (no block while that review is running). Off in a repo with PYTHON_DEV_TOOLKIT_RULES=off (rules) or PYTHON_DEV_TOOLKIT_HOOKS=off (checks and review).",
   "hooks": {
     "SessionStart": [
       {
@@ -20,6 +20,30 @@
             "type": "command",
             "command": "python3",
             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "context"],
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^(python-dev-toolkit:)?ai-code-validator$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "review-start"],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^(python-dev-toolkit:)?ai-code-validator$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "review-stop"],
             "timeout": 10
           }
         ]

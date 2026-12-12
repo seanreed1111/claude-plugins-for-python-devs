@@ -13,10 +13,12 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -181,8 +183,8 @@ class TestsFor(unittest.TestCase):
         self.assertEqual(self.gate.tests_for(self.project, test), [test])
 
 
-class StopReview(unittest.TestCase):
-    """The Stop hook's per-file review state and minimum change size (real git, no stand-in tools)."""
+class StopCase(unittest.TestCase):
+    """A project in a real git repo, a session folder and helpers to drive the Stop hook."""
 
     def setUp(self) -> None:
         self.gate = load_gate()
@@ -231,6 +233,10 @@ class StopReview(unittest.TestCase):
     def snapshots(self) -> int:
         folder = self.folder / "reviewed-files"
         return len(list(folder.iterdir())) if folder.is_dir() else 0
+
+
+class StopReview(StopCase):
+    """The Stop hook's per-file review state and minimum change size (real git, no stand-in tools)."""
 
     def test_a_small_change_passes_without_a_review(self) -> None:
         self.edit("a.py", lines("a", 10).replace("a1 = 1", "a1 = 100"))
@@ -355,6 +361,252 @@ class StopReview(unittest.TestCase):
         self.assertEqual(self.gate.changed_line_count("", "a\nb\n"), 2)
         self.assertEqual(self.gate.changed_line_count("a\n", "a\n"), 0)
         self.assertEqual(self.gate.changed_line_count("--- x\n", "+++ y\n"), 2)
+
+    def test_a_file_never_reviewed_is_a_first_review(self) -> None:
+        self.big("a.py")
+        decision = self.stop()
+        assert decision is not None
+        self.assertIn("since HEAD", decision["reason"])
+        self.assertNotIn("re-check", decision["reason"].lower())
+
+    def test_a_file_reviewed_before_is_a_recheck_of_what_changed(self) -> None:
+        self.big("a.py")
+        self.assertIsNotNone(self.stop())
+        self.assertIsNone(self.stop(active=True))
+        self.big("a.py", prefix="y")
+        decision = self.stop()
+        assert decision is not None
+        reason = decision["reason"]
+        self.assertIn("This is a re-check", reason)
+        self.assertIn("earlier findings", reason)
+        self.assertIn("since the last review", reason)
+        self.assertNotIn("since HEAD", reason)
+
+    def test_new_and_reviewed_files_together_are_named_separately(self) -> None:
+        self.big("a.py")
+        self.assertIsNotNone(self.stop())
+        self.assertIsNone(self.stop(active=True))
+        self.big("a.py", prefix="y")
+        self.big("b.py")
+        decision = self.stop()
+        assert decision is not None
+        reason = decision["reason"]
+        self.assertIn("Re-check, not a full review, for a.py", reason)
+        self.assertIn("Full first review for b.py", reason)
+
+    def test_outside_git_a_first_review_does_not_mention_head(self) -> None:
+        plain = Path(self.tmp.name).resolve() / "plain2"
+        plain.mkdir()
+        path = plain / "m.py"
+        path.write_text(lines("m", 6), encoding="utf-8")
+        self.gate.record_edit(self.folder, path)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.gate.stop({"session_id": "s1"}, plain)
+        self.assertNotIn("HEAD", json.loads(out.getvalue())["reason"])
+
+
+VALIDATOR = "python-dev-toolkit:ai-code-validator"
+
+
+class ReviewInFlight(StopCase):
+    """While the validator runs the Stop hook does not block, and its stop records the review."""
+
+    def hook(self, function, **payload) -> None:
+        payload = {"session_id": "s1", **payload}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(function(payload, self.project), 0)
+        self.assertEqual(out.getvalue(), "")
+
+    def start(self, agent_id: str = "a1", agent_type: str = VALIDATOR) -> None:
+        self.hook(self.gate.review_start, agent_id=agent_id, agent_type=agent_type)
+
+    def finish(
+        self,
+        agent_id: str = "a1",
+        agent_type: str = VALIDATOR,
+        message: str | None = "PASS",
+    ) -> None:
+        extra = {} if message is None else {"last_assistant_message": message}
+        self.hook(
+            self.gate.review_stop, agent_id=agent_id, agent_type=agent_type, **extra
+        )
+
+    def test_the_hook_does_not_block_while_a_validator_is_running(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.assertIsNone(self.stop())
+        self.assertIsNone(self.stop(active=True))
+        self.assertEqual(self.snapshots(), 0)
+
+    def test_without_a_running_validator_the_hook_still_blocks(self) -> None:
+        self.big("a.py")
+        self.assertIsNotNone(self.stop())
+
+    def test_the_review_is_recorded_when_the_validator_stops(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.finish()
+        self.assertEqual(self.snapshots(), 1)
+        self.assertIsNone(self.stop())
+        self.big("a.py", prefix="y")
+        decision = self.stop()
+        assert decision is not None
+        self.assertIn("This is a re-check", decision["reason"])
+
+    def test_edits_made_during_the_review_stay_pending(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.big("a.py", prefix="y")
+        self.assertIsNone(self.stop())
+        self.finish()
+        decision = self.stop()
+        assert decision is not None
+        self.assertIn("a.py", decision["reason"])
+
+    def test_a_validator_that_ended_without_a_report_records_nothing(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.finish(message="")
+        self.assertEqual(self.snapshots(), 0)
+        self.assertIsNotNone(self.stop())
+
+    def test_a_stop_event_without_a_message_field_still_records(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.finish(message=None)
+        self.assertEqual(self.snapshots(), 1)
+
+    def test_other_subagents_are_ignored(self) -> None:
+        self.big("a.py")
+        self.start(agent_type="Explore")
+        self.assertIsNotNone(self.stop())
+        self.finish(agent_type="Explore")
+        self.assertEqual(self.snapshots(), 0)
+
+    def test_the_bare_agent_name_counts_as_the_validator(self) -> None:
+        self.big("a.py")
+        self.start(agent_type="ai-code-validator")
+        self.assertIsNone(self.stop())
+
+    def test_a_validator_that_died_stops_holding_the_hook_back(self) -> None:
+        self.big("a.py")
+        self.start()
+        running = self.folder / "inflight" / "a1"
+        old = time.time() - self.gate.INFLIGHT_MAX_AGE - 60
+        os.utime(running, (old, old))
+        self.assertIsNotNone(self.stop())
+        self.assertFalse(running.exists())
+
+    def test_ids_that_differ_fall_back_to_the_only_review_running(self) -> None:
+        self.big("a.py")
+        self.start(agent_id="a1")
+        self.finish(agent_id="other")
+        self.assertEqual(self.snapshots(), 1)
+
+    def test_ids_that_differ_with_two_reviews_running_record_nothing(self) -> None:
+        self.big("a.py")
+        self.start(agent_id="a1")
+        self.start(agent_id="a2")
+        self.finish(agent_id="other")
+        self.assertEqual(self.snapshots(), 0)
+
+    def test_only_pending_files_are_noted(self) -> None:
+        self.big("a.py")
+        self.assertIsNotNone(self.stop())
+        self.assertIsNone(self.stop(active=True))
+        self.big("b.py")
+        self.start()
+        self.finish()
+        self.assertEqual(self.snapshots(), 2)
+
+    def test_a_start_with_nothing_edited_or_no_fields_is_harmless(self) -> None:
+        self.start()
+        self.finish()
+        self.hook(self.gate.review_start)
+        self.hook(self.gate.review_stop)
+        self.assertEqual(self.snapshots(), 0)
+
+    def test_the_commands_run_as_hooks_and_respect_the_off_switch(self) -> None:
+        self.big("a.py")
+        payload = json.dumps(
+            {"session_id": "s1", "agent_id": "a1", "agent_type": VALIDATOR}
+        )
+
+        def run_hook(mode: str, **env: str) -> str:
+            done = subprocess.run(
+                [sys.executable, str(GATE), mode],
+                input=payload,
+                capture_output=True,
+                text=True,
+                env={**os.environ, **env},
+                check=False,
+                timeout=60,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout
+
+        run_hook("review-start", PYTHON_DEV_TOOLKIT_HOOKS="off")
+        self.assertFalse((self.folder / "inflight").exists())
+        run_hook("review-start")
+        self.assertTrue((self.folder / "inflight" / "a1").is_dir())
+        self.assertEqual(run_hook("stop"), "")
+        run_hook("review-stop")
+        self.assertEqual(self.snapshots(), 1)
+        self.assertFalse((self.folder / "inflight" / "a1").exists())
+
+
+class PluginFiles(unittest.TestCase):
+    """The agent prompt and hooks.json say what the speed work relies on."""
+
+    root = GATE.parents[1]
+
+    def frontmatter(self) -> dict[str, str]:
+        text = (self.root / "agents" / "ai-code-validator.md").read_text(
+            encoding="utf-8"
+        )
+        block = text.split("---")[1]
+        pairs = (line.split(":", 1) for line in block.strip().splitlines())
+        return {k.strip(): v.strip() for k, v in pairs}
+
+    def test_the_validator_is_pinned_to_a_model_and_an_effort(self) -> None:
+        meta = self.frontmatter()
+        self.assertEqual(meta["model"], "sonnet")
+        self.assertEqual(meta["effort"], "medium")
+
+    def test_the_prompt_has_the_recheck_and_probe_budgets(self) -> None:
+        text = (self.root / "agents" / "ai-code-validator.md").read_text(
+            encoding="utf-8"
+        )
+        for phrase in (
+            "`re-check`",
+            "At most six tool calls",
+            "Not re-read:",
+            "at most one batch of up to four throwaway probes",
+            "at most eight rows",
+        ):
+            self.assertIn(phrase, text)
+
+    def test_the_review_hooks_match_the_validator_only(self) -> None:
+        hooks = json.loads((self.root / "hooks" / "hooks.json").read_text("utf-8"))[
+            "hooks"
+        ]
+        for event, mode in (
+            ("SubagentStart", "review-start"),
+            ("SubagentStop", "review-stop"),
+        ):
+            entries = [
+                e
+                for e in hooks[event]
+                if any(mode in h.get("args", []) for h in e["hooks"])
+            ]
+            self.assertEqual(len(entries), 1, event)
+            matcher = entries[0]["matcher"]
+            self.assertTrue(re.search(matcher, VALIDATOR), event)
+            self.assertTrue(re.search(matcher, "ai-code-validator"), event)
+            self.assertFalse(re.search(matcher, "Explore"), event)
+            self.assertFalse(re.search(matcher, "other:ai-code-validator-2"), event)
 
 
 class RunStep(unittest.TestCase):
@@ -517,6 +769,32 @@ class ValidateReport(unittest.TestCase):
         )
         self.assertIn("+z = 4", step.detail)
         self.assertNotIn("+y = 3", step.detail)
+
+    def test_the_report_says_first_review_without_an_earlier_review(self) -> None:
+        mod = self.project / "mod.py"
+        for folder in (None, self.gate.session_dir("r1")):
+            report = self.gate.format_report(self.project, [mod], [], folder)
+            self.assertIn("\nreview: first review\n", report)
+
+    def test_the_report_says_re_check_for_a_file_reviewed_before(self) -> None:
+        mod = self.project / "mod.py"
+        folder = self.gate.session_dir("r2")
+        self.gate.write_snapshot(folder, mod)
+        mod.write_text("x = 1\ny = 4\n", encoding="utf-8")
+        report = self.gate.format_report(self.project, [mod], [], folder)
+        self.assertIn("\nreview: re-check\n", report)
+        self.assertNotIn("first review files", report)
+
+    def test_the_report_names_each_kind_when_they_are_mixed(self) -> None:
+        mod = self.project / "mod.py"
+        other = self.project / "other.py"
+        other.write_text("z = 1\n", encoding="utf-8")
+        folder = self.gate.session_dir("r3")
+        self.gate.write_snapshot(folder, mod)
+        report = self.gate.format_report(self.project, [mod, other], [], folder)
+        self.assertIn("\nreview: mixed\n", report)
+        self.assertIn("first review files: other.py\n", report)
+        self.assertIn("re-check files: mod.py\n", report)
 
     def test_a_long_diff_is_truncated(self) -> None:
         (self.project / "mod.py").write_text(lines("v", 5000), encoding="utf-8")

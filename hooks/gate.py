@@ -10,7 +10,12 @@ the file as edited in this session.
 
 `gate.py stop` runs on Stop. If Python files edited in this session still differ from HEAD and
 haven't been reviewed in their current state, it blocks the stop once and asks Claude to run the
-`python-dev-toolkit:ai-code-validator` subagent on them.
+`python-dev-toolkit:ai-code-validator` subagent on them. Files reviewed earlier in the session are a
+"re-check": the message and the `validate` report say so, and the validator spends less on them.
+
+`gate.py review-start` and `gate.py review-stop` run on SubagentStart and SubagentStop for that
+validator. While one is running, the Stop hook does not block (Claude starts it in the background and
+ends its turn, so a block would only cost a turn), and the review is recorded when the validator stops.
 
 Both are on by default and return at once when there is nothing to check. Turn them off in one
 repo with `PYTHON_DEV_TOOLKIT_HOOKS=off`. Each switch is read from the environment or from the `env`
@@ -55,6 +60,8 @@ STATE_MAX_AGE = 7 * 24 * 3600
 OUTPUT_LIMIT = 3000
 STEP_TIMEOUT = 60
 DEFAULT_REVIEW_MIN_LINES = 5
+INFLIGHT_MAX_AGE = 15 * 60
+VALIDATOR_AGENT = "ai-code-validator"
 DIFF_LIMIT = 20000
 REPORT_VERSION = "gate validate report v1"
 EXTRA_RUFF_RULES = "S,DTZ,ASYNC,BLE,PT,RUF006"
@@ -161,8 +168,10 @@ def edited_files(folder: Path) -> list[str]:
     return sorted(paths)
 
 
-def snapshot_file(folder: Path, path: Path) -> Path:
-    return folder / "reviewed-files" / hashlib.sha256(str(path).encode()).hexdigest()
+def snapshot_file(folder: Path, path: Path, base: Path | None = None) -> Path:
+    """Where a file's snapshot lives: `reviewed-files/` of the session, or another folder `base`."""
+    root = base if base is not None else folder / "reviewed-files"
+    return root / hashlib.sha256(str(path).encode()).hexdigest()
 
 
 def read_state(path: Path) -> tuple[str | None, str | None]:
@@ -174,10 +183,10 @@ def read_state(path: Path) -> tuple[str | None, str | None]:
     return hashlib.sha256(data).hexdigest(), data.decode("utf-8", errors="replace")
 
 
-def write_snapshot(folder: Path, path: Path) -> None:
-    """Remember a file's content as reviewed in this session."""
+def write_snapshot(folder: Path, path: Path, base: Path | None = None) -> None:
+    """Remember a file's content as reviewed in this session (or, with `base`, as under review)."""
     sha, text = read_state(path)
-    target = snapshot_file(folder, path)
+    target = snapshot_file(folder, path, base)
     target.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(
         target, json.dumps({"path": str(path), "sha256": sha, "content": text})
@@ -196,6 +205,49 @@ def is_pending(folder: Path, path: Path) -> bool:
     """True when the file has no reviewed snapshot or has changed since it."""
     snapshot = read_snapshot(folder, path)
     return snapshot is None or snapshot.get("sha256") != read_state(path)[0]
+
+
+def split_by_review(
+    folder: Path | None, files: list[Path]
+) -> tuple[list[Path], list[Path]]:
+    """(first reviews, re-checks). A file with a snapshot was reviewed earlier in this session, so
+    its next review is a re-check of what changed since."""
+    if folder is None:
+        return list(files), []
+    rechecks = [p for p in files if read_snapshot(folder, p) is not None]
+    return [p for p in files if p not in rechecks], rechecks
+
+
+def review_label(first: list[Path], rechecks: list[Path]) -> str:
+    if rechecks and first:
+        return "mixed"
+    return "re-check" if rechecks else "first review"
+
+
+def is_validator(payload: dict) -> bool:
+    """True for the validator, whether agent_type is `ai-code-validator` or plugin-scoped."""
+    return str(payload.get("agent_type") or "").rsplit(":", 1)[-1] == VALIDATOR_AGENT
+
+
+def review_in_flight(folder: Path) -> bool:
+    """True when a validator started in this session and has not stopped. A record older than
+    INFLIGHT_MAX_AGE is a validator that died: it is removed and ignored."""
+    base = folder / "inflight"
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return False
+    now = time.time()
+    running = False
+    for entry in entries:
+        try:
+            if now - entry.stat().st_mtime <= INFLIGHT_MAX_AGE:
+                running = True
+            else:
+                shutil.rmtree(entry, ignore_errors=True)
+        except OSError:
+            pass
+    return running
 
 
 def head_text(project: Path, path: Path) -> str:
@@ -442,6 +494,10 @@ def stop(payload: dict, project: Path) -> int:
     pending = [p for p in files if is_pending(folder, p)]
     if not pending:
         return 0
+    if review_in_flight(folder):
+        # Claude started the validator and ended its turn to wait. Blocking now would only cost a
+        # turn; review-stop records the review when the validator finishes.
+        return 0
     if payload.get("stop_hook_active"):
         # Claude is already continuing because of this hook: accept the review it just ran.
         for path in pending:
@@ -457,18 +513,35 @@ def stop(payload: dict, project: Path) -> int:
 
     names = ", ".join(relative_names(pending, project))
     reviewed = [p for p in files if p not in pending]
+    first, rechecks = split_by_review(folder, pending)
     mutmut = setting(project, "PYTHON_DEV_TOOLKIT_MUTMUT") == "1"
+    if not rechecks:
+        since = " and their changes since HEAD" if in_git else ""
+        kind = ""
+    elif not first:
+        since = " and their changes since the last review"
+        kind = (
+            "This is a re-check: they were reviewed earlier in this session and changed since. "
+            "Tell the validator which of its earlier findings these edits were meant to fix, and "
+            "ask it to verify each one and review only what changed since that review. "
+        )
+    else:
+        since = ""
+        kind = (
+            f"Re-check, not a full review, for {', '.join(relative_names(rechecks, project))}: "
+            "reviewed earlier in this session and changed since. Tell the validator which of its "
+            "earlier findings these edits were meant to fix, and ask it to verify each one and "
+            "review only what changed since that review. "
+            f"Full first review for {', '.join(relative_names(first, project))}. "
+        )
     reason = (
         f"Before you finish: these Python files changed in this session and haven't been reviewed "
         f"in their current state: {names}. Run the `python-dev-toolkit:ai-code-validator` subagent "
-        + (
-            "on them and their changes since the last review (or since HEAD)"
-            if in_git
-            else "on them"
-        )
-        + ", and give it the user's request as the spec"
+        f"on them{since}, and give it the user's request as the spec"
         + (", and ask it to run mutmut on the changed modules" if mutmut else "")
-        + f". Give it this command to gather its evidence in one call: "
+        + ". "
+        + kind
+        + f"Give it this command to gather its evidence in one call: "
         f"{validate_command(session_id, pending, project)}. "
         + (
             f"Not to be reviewed again, unchanged since their review: {', '.join(relative_names(reviewed, project))}. "
@@ -479,6 +552,50 @@ def stop(payload: dict, project: Path) -> int:
         "leave and why. If the work is unfinished on purpose, say so to the user instead."
     )
     print(json.dumps({"decision": "block", "reason": reason}))
+    return 0
+
+
+def review_start(payload: dict, project: Path) -> int:
+    """SubagentStart for the validator: note that a review is running, and keep each pending
+    file as it is now, so that is what the review counts as covering."""
+    if not is_validator(payload):
+        return 0
+    folder = session_dir(str(payload.get("session_id") or ""))
+    running = folder / "inflight" / safe_session_id(str(payload.get("agent_id") or ""))
+    running.mkdir(parents=True, exist_ok=True)
+    edited = edited_files(folder)
+    files, _ = changed_files(project, edited) if edited else ([], False)
+    for path in files:
+        if is_pending(folder, path):
+            write_snapshot(folder, path, running)
+    return 0
+
+
+def review_stop(payload: dict, project: Path) -> int:
+    """SubagentStop for the validator: the files it was started on now count as reviewed.
+
+    The record is found by agent_id; if the ids differ between the two events (the docs don't say),
+    the only review in flight is taken. A validator that ended without a final message did not
+    finish a review, so nothing is recorded.
+    """
+    if not is_validator(payload):
+        return 0
+    folder = session_dir(str(payload.get("session_id") or ""))
+    base = folder / "inflight"
+    running = base / safe_session_id(str(payload.get("agent_id") or ""))
+    if not running.is_dir():
+        others = [d for d in base.iterdir() if d.is_dir()] if base.is_dir() else []
+        if len(others) != 1:
+            return 0
+        running = others[0]
+    message = payload.get("last_assistant_message")
+    if message is None or str(message).strip():
+        reviewed = folder / "reviewed-files"
+        reviewed.mkdir(parents=True, exist_ok=True)
+        for entry in running.iterdir():
+            if not entry.name.startswith("."):
+                os.replace(entry, reviewed / entry.name)
+    shutil.rmtree(running, ignore_errors=True)
     return 0
 
 
@@ -733,12 +850,22 @@ def validate_steps(
     return [*steps, suite]
 
 
-def format_report(project: Path, files: list[Path], steps: list[Step]) -> str:
+def format_report(
+    project: Path,
+    files: list[Path],
+    steps: list[Step],
+    folder: Path | None = None,
+) -> str:
+    first, rechecks = split_by_review(folder, files)
     out = [
         REPORT_VERSION,
         f"project: {project}",
         f"files: {', '.join(relative_names(files, project))}",
+        f"review: {review_label(first, rechecks)}",
     ]
+    if first and rechecks:
+        out.append(f"first review files: {', '.join(relative_names(first, project))}")
+        out.append(f"re-check files: {', '.join(relative_names(rechecks, project))}")
     for step in steps:
         out.append(f"\n## {step.name}: {step.status}")
         if step.detail:
@@ -771,7 +898,7 @@ def validate(argv: list[str]) -> int:
     files = [p for p in files if p.suffix == ".py"]
     folder = session_dir(args.session) if args.session else None
     steps = validate_steps(project, folder, files)
-    sys.stdout.write(format_report(project, files, steps))
+    sys.stdout.write(format_report(project, files, steps, folder))
     return 0
 
 
@@ -797,6 +924,10 @@ def main() -> int:
         return edit(payload, project)
     if mode == "stop":
         return stop(payload, project)
+    if mode == "review-start":
+        return review_start(payload, project)
+    if mode == "review-stop":
+        return review_stop(payload, project)
     return 0
 
 

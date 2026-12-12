@@ -1,6 +1,6 @@
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: nine skills, one subagent, four hooks and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: nine skills, one subagent, five hook events and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
@@ -35,13 +35,13 @@
 
 ## 1. The big picture
 
-There is no server and no build step. Claude Code reads the plugin's files from its plugin cache: skill descriptions decide when Claude loads a skill, the agent file defines a subagent Claude can start, and `hooks.json` tells Claude Code to run `gate.py` at four points in a session. `gate.py` is the only executable code, and it uses only the standard library. Everything it runs against a project (ruff, ty, pytest, git) is the project's own copy or one already on `PATH`; it never installs anything.
+There is no server and no build step. Claude Code reads the plugin's files from its plugin cache: skill descriptions decide when Claude loads a skill, the agent file defines a subagent Claude can start, and `hooks.json` tells Claude Code to run `gate.py` at five points in a session. `gate.py` is the only executable code, and it uses only the standard library. Everything it runs against a project (ruff, ty, pytest, git) is the project's own copy or one already on `PATH`; it never installs anything.
 
 ```mermaid
 flowchart LR
     subgraph CC["Claude Code session"]
         Model["Claude"]
-        Events["Hook events<br/>SessionStart, SubagentStart,<br/>PostToolUse Edit or Write, Stop"]
+        Events["Hook events<br/>SessionStart, SubagentStart, SubagentStop,<br/>PostToolUse Edit or Write, Stop"]
         Sub["Subagent<br/>ai-code-validator"]
     end
 
@@ -204,23 +204,27 @@ Templates use a placeholder package name and paths; the skill's section 0 tells 
 {{agents/ai-code-validator.md}} defines a subagent Claude Code shows as `python-dev-toolkit:ai-code-validator`. Its whole point is a fresh context: it did not write the change, so it judges code and tests only against the spec and what it can run.
 
 - **Read-only by construction.** Its frontmatter gives it {{agents/ai-code-validator.md|tools: Read, Grep, Glob, Bash}} and removes {{agents/ai-code-validator.md|disallowedTools: Edit, Write, NotebookEdit}}. It may write throwaway tests only in a temporary directory, and must not install packages or push.
-- **Medium effort.** Its frontmatter sets {{agents/ai-code-validator.md|effort: medium}}. In the 2026-12-12 measurement ([measurements.md](../investigations/validator-speed/measurements.md)) medium effort was about 20% faster than the default with the same seeded gaps found, at the cost of fewer minor findings and less proof by probe.
+- **A pinned model and effort.** Its frontmatter sets {{agents/ai-code-validator.md|model: sonnet}} and {{agents/ai-code-validator.md|effort: medium}}. Without them the validator inherits the session's model and effort level, so a session on `xhigh` or on Opus would make every review slower and dearer; in a real session all five reviews ran at the inherited `high` and took 29 to 237 s ([real-code-review.md](../investigations/validator-speed/real-code-review.md)). In the 2026-12-12 measurement ([measurements.md](../investigations/validator-speed/measurements.md)) medium effort was about 20% faster than the default with the same seeded gaps found, at the cost of fewer minor findings and less proof by probe.
 - **Its checklist is the skill.** The body tells it to read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md` and follow sections 0 to 4 ({{agents/ai-code-validator.md|Read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md`}}), in the same turn as its evidence call, so the read costs no extra turn. It does not use the `skills:` frontmatter field: the Claude Code docs do not say whether a plugin agent may list a skill of its own plugin, or in which name form, and a wrong name is skipped with only a debug-log warning. The agent file holds only what is specific to running as a reviewer: where the input comes from, what to run and the return format.
 - **Input:** the changed files or a diff, plus the user's request as the spec. It also gets the change itself with `git diff HEAD` and `git status`.
 - **Its evidence comes from one call.** Its first command is `gate.py validate` ([section 12](#12-the-stop-hook-one-review-per-state-of-the-code)): the diff since the last review, the changed modules' tests with `-W error`, the whole suite under a time limit, ruff with extra rule groups (`S`, `DTZ`, `ASYNC`, `BLE`, `PT`, `RUF006`), `ty check` and a PyPI lookup of each added dependency, in one report ({{agents/ai-code-validator.md|## Gather the evidence in one call}}). A step marked `not run` was not checked, and the agent says so. It runs mutmut only when asked, and writes throwaway tests only to prove a suspected bug ({{agents/ai-code-validator.md|## What else you may run}}).
+- **A first review or a re-check.** The `validate` report's `review:` line says which ({{agents/ai-code-validator.md|## First review or re-check}}). A first review is the full review. A re-check covers files reviewed earlier in the session: the prompt lists the earlier findings, the agent verifies each against the diff since that review, walks the checklist over the diff only, uses the report's results, makes at most six more tool calls and ends with a `Not re-read:` line. In the one measured case a narrow re-check took 29 s against 135 to 178 s for full re-reviews.
+- **A budget.** After its evidence call and reads it may run one parallel batch of up to four throwaway probes of under 20 s, and no builds, installs, PyPI calls or scratch environments. A finding it could not prove in that batch stays "suspected". The report is at most eight rows ({{agents/ai-code-validator.md|## Budget}}). Reasoning, probes and the report were about 70%, 15% and 15% of the output tokens in the real session, and time followed tokens.
 - **Output:** either `PASS` with one line, or `GAPS FOUND` and the skill's findings table, every row with a fix and the missing test ({{agents/ai-code-validator.md|## What you return}}).
 
 It can be started three ways: by the Stop hook's request ([section 12](#12-the-stop-hook-one-review-per-state-of-the-code)), by the `ai-code-test-gaps` skill before finishing new code, or by the user with `@agent-python-dev-toolkit:ai-code-validator`.
 
 ## 8. Hooks: one manifest, one script
 
-{{hooks/hooks.json}} registers four hooks. Each is a command hook in exec form (`command` plus `args`, no shell), and all four run the same script with a different mode:
+{{hooks/hooks.json}} registers six hooks on five events. Each is a command hook in exec form (`command` plus `args`, no shell), and all six run the same script with a different mode:
 
 | Event | Matcher | Command | Timeout | Purpose |
 |---|---|---|---|---|
 | {{hooks/hooks.json|"SessionStart": [}} | none (start, resume, `/clear`, compaction) | `gate.py context` | 10 s | Add the standing rules |
 | {{hooks/hooks.json|"SubagentStart": [}} | none (every subagent) | `gate.py context` | 10 s | Add the standing rules |
-| {{hooks/hooks.json|"PostToolUse": [}} | `Edit|Write` ({{hooks/hooks.json|"matcher":}}) | `gate.py edit` | 300 s | ruff, ty and tests on the edited `.py` file |
+| {{hooks/hooks.json|"SubagentStart": [}} | the validator ({{hooks/hooks.json|"matcher": "^(python-dev-toolkit:)?ai-code-validator$",|1}}) | `gate.py review-start` | 10 s | Note that a review is running |
+| {{hooks/hooks.json|"SubagentStop": [}} | the validator | `gate.py review-stop` | 10 s | Record the review |
+| {{hooks/hooks.json|"PostToolUse": [}} | `Edit|Write` ({{hooks/hooks.json|"matcher": "Edit}}) | `gate.py edit` | 300 s | ruff, ty and tests on the edited `.py` file |
 | {{hooks/hooks.json|"Stop": [}} | none | `gate.py stop` | 30 s | Ask once for a validator review |
 
 Claude Code passes the event as JSON on stdin and reads three kinds of answer, all of which `gate.py` uses:
@@ -265,6 +269,10 @@ sequenceDiagram
         CC->>G: Stop JSON, stop_hook_active true
         G->>D: write snapshots of the pending files
         G-->>CC: exit 0
+    else a validator is already running
+        G-->>CC: exit 0, no block
+        CC->>G: SubagentStop JSON, mode review-stop
+        G->>D: move its snapshots to reviewed-files
     else nothing to review
         G-->>CC: exit 0
     end
@@ -277,14 +285,14 @@ sequenceDiagram
 The dispatch order is the design:
 
 1. {{hooks/gate.py|if mode == "context":}} goes first, before the checks' off switch, so turning the checks off keeps the rules.
-2. {{hooks/gate.py|if is_off(project):}} then returns 0 for `edit` and `stop` when `PYTHON_DEV_TOOLKIT_HOOKS` is off.
+2. {{hooks/gate.py|if is_off(project):}} then returns 0 for `edit`, `stop`, `review-start` and `review-stop` when `PYTHON_DEV_TOOLKIT_HOOKS` is off.
 3. Unknown modes return 0.
 
 **Reading a switch.** {{hooks/gate.py|def setting(}} looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. {{hooks/gate.py|def is_off(}} treats {{hooks/gate.py|OFF_VALUES = }} (`0`, `off`, `false`, `no`, any case) as off.
 
 | Switch | Default | Effect when set |
 |---|---|---|
-| `PYTHON_DEV_TOOLKIT_HOOKS=off` | on | `edit` and `stop` return at once |
+| `PYTHON_DEV_TOOLKIT_HOOKS=off` | on | `edit`, `stop`, `review-start` and `review-stop` return at once |
 | `PYTHON_DEV_TOOLKIT_RULES=off` | on | `context` adds nothing |
 | `PYTHON_DEV_TOOLKIT_MUTMUT=1` | unset | The Stop hook's request also asks for mutmut on the changed modules |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
@@ -347,7 +355,9 @@ Subprocesses run with fixed tool paths, file paths as the only arguments, and no
 3. Some of those files are **pending**: they have no reviewed snapshot, or their bytes differ from it ({{hooks/gate.py|def is_pending(}}). The state is one snapshot per file, not one fingerprint for the whole set, so after a review an edit to one file makes only that file pending.
 4. The pending files changed by at least `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` lines (default 5) in total: lines added plus lines removed, counted against each file's last reviewed snapshot, else its content at `HEAD`, else nothing ({{hooks/gate.py|def baseline_text(}}, {{hooks/gate.py|def changed_line_count(}}). A smaller change lets Claude stop, records nothing and stays pending, so later edits add to it. `0` reviews every change.
 
-Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names only the pending files, lists the files reviewed earlier and unchanged (not to be reviewed again), and tells Claude to run `python-dev-toolkit:ai-code-validator` on them with the user's request as the spec, using the exact `gate.py validate` command it gives (with `--project`, so it works from any working directory) ({{hooks/gate.py|def validate_command(}}). Claude is told to fix the gaps that belong to this task and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ({{hooks/gate.py|"PYTHON_DEV_TOOLKIT_MUTMUT"}}).
+Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names only the pending files, lists the files reviewed earlier and unchanged (not to be reviewed again), and tells Claude to run `python-dev-toolkit:ai-code-validator` on them with the user's request as the spec, using the exact `gate.py validate` command it gives (with `--project`, so it works from any working directory) ({{hooks/gate.py|def validate_command(}}). A file that has a snapshot was reviewed earlier in the session, so its review is a **re-check**: the reason says so, asks Claude to tell the validator which earlier findings the edits were meant to fix and to have it verify each one and review only what changed since ({{hooks/gate.py|def split_by_review(}}). When some files are re-checks and some are new, it names each group. Claude is told to fix the gaps that belong to this task and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ({{hooks/gate.py|"PYTHON_DEV_TOOLKIT_MUTMUT"}}).
+
+**A review in flight does not block.** Claude Code starts the validator in the background, so Claude ends its turn to wait, and the Stop hook used to block that turn: three of five blocks in a real session came 5 to 38 s after Claude had started a validator, each costing a turn that said "still waiting". `review-start` ({{hooks/gate.py|def review_start(}}) runs on SubagentStart for the validator. It creates `inflight/<agent_id>/` and keeps each pending file as it is at that moment. While a record younger than 15 minutes exists ({{hooks/gate.py|def review_in_flight(}}), `stop` lets Claude stop without a block and without recording anything ({{hooks/gate.py|if review_in_flight(folder):}}). `review-stop` ({{hooks/gate.py|def review_stop(}}) runs on SubagentStop and moves those snapshots into `reviewed-files/`, so a review counts as done when the validator ends, and for the state it was started on. A file edited after the start stays pending and is re-checked later. A validator that ended with an empty final message records nothing. If the two events carry different ids, the only review in flight is used. If the events never arrive, nothing changes from before: there is no record, so the hook blocks and accepts as described next. The payload fields come from the hooks reference (`agent_id`, `agent_type`, `last_assistant_message`); that the events fire for background subagents and that the ids match are not documented, so the code does not rely on either.
 
 **How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves a snapshot of every pending file and lets Claude stop ({{hooks/gate.py|if payload.get("stop_hook_active"):}}). It asks again only if one of those files changes after that, and by enough lines.
 
@@ -361,6 +371,11 @@ stateDiagram-v2
     Committed --> Edited: edited again
     Edited --> Blocked: Stop, pending and big enough
     Blocked --> Reviewed: Stop again with stop_hook_active
+    Edited --> InFlight: validator starts
+    Blocked --> InFlight: validator starts
+    InFlight --> Reviewed: validator stops with a report
+    InFlight --> Edited: validator ends without a report
+    InFlight --> InFlight: Stop, allowed without a block
     Reviewed --> Edited: a reviewed file changes
     Reviewed --> Reviewed: Stop, nothing pending, allowed
     NoEdits --> NoEdits: Stop allowed
@@ -382,6 +397,9 @@ $CLAUDE_PLUGIN_DATA/gate/
       <sha256 of the path>      # one marker per edited file; its content is the absolute path
     reviewed-files/
       <sha256 of the path>      # one JSON snapshot per reviewed file: path, sha256, content
+    inflight/
+      <agent_id>/               # a validator that started and has not stopped; same snapshots,
+        <sha256 of the path>    # moved to reviewed-files/ when it stops, deleted after 15 minutes
 ```
 
 - **One marker file per edited path** ({{hooks/gate.py|hashlib.sha256(str(path).encode())|1}}). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
@@ -471,7 +489,7 @@ Found while writing this document. The first is fixed; the rest are documented w
 
 **3. Only Edit and Write are tracked.** Files changed through shell commands, notebook edits or other tools are not checked after the edit and are not part of the Stop review. The README and the skill say so.
 
-**4. "Reviewed" is trusted, not verified.** The Stop hook marks a state reviewed when Claude stops again with `stop_hook_active`, whether or not it started the validator.
+**4. "Reviewed" is trusted, not verified.** The Stop hook marks a state reviewed when Claude stops again with `stop_hook_active`, whether or not it started the validator. A validator that is running is now tracked (section 12), but a review is still recorded without one when Claude ignores the block.
 
 | Option | Fits because | Trade-off |
 |---|---|---|
