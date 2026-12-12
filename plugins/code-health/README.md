@@ -8,7 +8,7 @@ For how it works inside, with diagrams and links into the code, see the [archite
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/) on `PATH` and Python 3.12 or newer (uv fetches one if you have none). In a Claude Code session:
+You need [uv](https://docs.astral.sh/uv/) on `PATH` and Python 3.12 or newer (uv fetches one if you have none; on Windows with Smart App Control, install Python from python.org instead, see [Troubleshooting](#troubleshooting)). In a Claude Code session:
 
 ```text
 /plugin marketplace add seanreed1111/claude-plugins-for-python-devs
@@ -114,6 +114,33 @@ asserts = 8
 An unknown key fails with error `CH003`, so typos don't pass silently. A `since` or `hotspot_window` git can't read fails with `CH004`.
 
 **Cache**: one SQLite file per repo under `~/.cache/codehealth/<repo id>/`, keyed by git blob id plus the analyzer version and thresholds, so identical content is never analysed twice, across branches, history and uncommitted files. Nothing is written into the repo. Delete the folder to reset it; set `cache = false` to turn it off.
+
+## Troubleshooting
+
+### `/mcp` shows `codehealth` as "Failed to connect: CONNECTION_CLOSED" on Windows
+
+Check first: run the server by hand (Git Bash) and read the error.
+
+```bash
+uv run --frozen --project ~/.claude/plugins/cache/seanreed1111/code-health/<version>/server codehealth mcp < /dev/null
+```
+
+If it ends with `Failed to query Python interpreter at ...\server\.venv\Scripts\python.exe` and `An Application Control policy has blocked this file. (os error 4551)`, Windows Smart App Control is blocking the venv's `python.exe`. The cause is uv's own downloaded Pythons (python-build-standalone, unsigned): venvs built on them get a launcher that Smart App Control blocks. Reinstalling or updating the plugin does not help. A venv built on a python.org install of Python works, because its launcher is signed.
+
+Fix, once per machine:
+
+1. Install Python 3.12 or newer from python.org (the Python install manager is fine). Check that `uv python list --only-installed` shows it with a path that is not under `...\uv\python\`.
+2. Tell uv to use only installed Pythons. Create `%APPDATA%\uv\uv.toml` (`C:\Users\<you>\AppData\Roaming\uv\uv.toml`) containing:
+
+   ```toml
+   python-preference = "only-system"
+   ```
+
+   This is global: uv no longer downloads Pythons for any project, and every new venv uses the python.org install. A per-plugin `--python` flag in `.mcp.json` is the narrower choice, but a plugin update overwrites it, so the user-level setting is the one that lasts. Do not set a user-level `UV_PYTHON` instead; it forces one interpreter on every uv project.
+3. Delete the blocked venv so uv rebuilds it: remove `~/.claude/plugins/cache/seanreed1111/code-health/<version>/server/.venv`. uv cannot repair it, because it cannot start the interpreter inside it.
+4. Run `claude mcp list`: `plugin:code-health:codehealth` should show Connected. Restart Claude Code; a session that started while the server was failing does not load its tools until then.
+
+Do not turn off Smart App Control: Windows only lets you turn it off permanently.
 
 ## Versions
 
