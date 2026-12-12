@@ -126,7 +126,7 @@ sequenceDiagram
     Note over M,V: one more edit to any file, and the whole review repeats
 ```
 
-Independent calls can go in one turn, but nothing in the prompt says to batch them, so a cautious run is likely 10 to 20 sequential turns. The completion notification reports `tool_uses` and `duration_ms`, which gives an exact baseline.
+Independent calls can go in one turn, but nothing in the prompt says to batch them. I first estimated 10 to 20 sequential turns; **measured, the old prompt used 5 to 10 tool calls and 28 to 42 s** on three fixed diffs, because the model already batches ([measurements.md](measurements.md)). The completion notification reports `tool_uses` and `duration_ms`.
 
 ### The analyzer, measured
 
