@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "claude_plugins_for_python_devs",
+  "project_id": "721d99a2-27c9-4bea-ae35-d403c8a000ab"
+}
