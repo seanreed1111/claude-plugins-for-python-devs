@@ -9,7 +9,7 @@
             "type": "command",
             "command": "python3",
             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "edit"],
-            "timeout": 240
+            "timeout": 300
           }
         ]
       }

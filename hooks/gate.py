@@ -65,7 +65,9 @@ def is_off(project: Path) -> bool:
     return value is not None and value.strip().lower() in OFF_VALUES
 
 
-def state_file(session_id: str) -> Path:
+def session_dir(session_id: str) -> Path:
+    """This session's state folder. Edited files are one marker file each, so edits that run at
+    the same time never overwrite each other's record."""
     base = Path(
         os.environ.get("CLAUDE_PLUGIN_DATA")
         or Path(tempfile.gettempdir()) / "python-dev-toolkit"
@@ -73,28 +75,57 @@ def state_file(session_id: str) -> Path:
     folder = base / "gate"
     folder.mkdir(parents=True, exist_ok=True)
     now = time.time()
-    for old in folder.glob("*.json"):
+    for old in folder.iterdir():
         try:
-            if now - old.stat().st_mtime > STATE_MAX_AGE:
+            if now - old.stat().st_mtime <= STATE_MAX_AGE:
+                continue
+            if old.is_dir():
+                shutil.rmtree(old, ignore_errors=True)
+            else:
                 old.unlink()
         except OSError:
             pass
     safe = "".join(c for c in session_id if c.isalnum() or c in "-_") or "unknown"
-    return folder / f"{safe}.json"
+    path = folder / safe
+    (path / "edited").mkdir(parents=True, exist_ok=True)
+    os.utime(path)  # keeps an active session's folder from ageing out
+    return path
 
 
-def load_state(path: Path) -> dict:
+def write_atomic(path: Path, text: str) -> None:
+    """Write via a temporary file of its own, so concurrent writers never share one."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
-def save_state(path: Path, state: dict) -> None:
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state), encoding="utf-8")
-    tmp.replace(path)
+def record_edit(folder: Path, path: Path) -> None:
+    marker = folder / "edited" / hashlib.sha256(str(path).encode()).hexdigest()
+    write_atomic(marker, str(path))
+
+
+def edited_files(folder: Path) -> list[str]:
+    paths = set()
+    for marker in (folder / "edited").iterdir():
+        if marker.name.startswith("."):
+            continue
+        try:
+            paths.add(marker.read_text(encoding="utf-8"))
+        except OSError:
+            pass
+    return sorted(paths)
+
+
+def read_reviewed(folder: Path) -> str:
+    try:
+        return (folder / "reviewed").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
 
 
 def tool(project: Path, name: str) -> list[str] | None:
@@ -116,6 +147,8 @@ def run(command: list[str], cwd: Path) -> tuple[int, str]:
             cwd=cwd,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=STEP_TIMEOUT,
             check=False,
         )
@@ -164,13 +197,10 @@ def edit(payload: dict, project: Path) -> int:
     ):
         return 0
 
-    state_path = state_file(str(payload.get("session_id") or ""))
-    state = load_state(state_path)
-    edited = set(state.get("edited", []))
-    edited.add(str(path))
-    state["edited"] = sorted(edited)
-    state["project"] = str(project)
-    save_state(state_path, state)
+    try:
+        record_edit(session_dir(str(payload.get("session_id") or "")), path)
+    except OSError:
+        pass  # the checks below still run; only the Stop review loses this file
 
     failures: list[str] = []
     ruff = tool(project, "ruff")
@@ -205,7 +235,9 @@ def edit(payload: dict, project: Path) -> int:
             "no:cacheprovider",
         ]
         code, out = run([*command, *map(str, tests)], project)
-        if code not in (0, 5):  # 5: no tests collected
+        if code == 1 and "No module named pytest" in out:
+            pass  # this project's Python has no pytest: nothing to run the tests with
+        elif code not in (0, 5):  # 5: no tests collected
             failures.append(f"pytest {' '.join(map(str, tests))}:\n{tail(out)}")
 
     if not failures:
@@ -219,25 +251,30 @@ def edit(payload: dict, project: Path) -> int:
     return 2
 
 
-def changed_files(project: Path, edited: list[str]) -> list[Path]:
-    """Edited files that still differ from HEAD (or all that exist, outside git)."""
+def changed_files(project: Path, edited: list[str]) -> tuple[list[Path], bool]:
+    """Edited files that still differ from HEAD (or all that exist, outside git), and whether git
+    answered."""
     paths = [Path(p) for p in edited]
     code, root = run(["git", "rev-parse", "--show-toplevel"], project)
     if code:  # not a git repo, or git missing
-        return [p for p in paths if p.is_file()]
+        return [p for p in paths if p.is_file()], False
+    # -z: raw paths, so names with spaces or non-ASCII letters aren't quoted or escaped.
     code, out = run(
-        ["git", "status", "--porcelain", "--untracked-files=all", "--", *edited],
+        ["git", "status", "--porcelain", "-z", "--untracked-files=all", "--", *edited],
         project,
     )
     if code:
-        return [p for p in paths if p.is_file()]
+        return [p for p in paths if p.is_file()], False
     top = Path(root)
-    listed = {
-        (top / line[3:].split(" -> ")[-1].strip('"')).resolve()
-        for line in out.splitlines()
-        if line
-    }
-    return [p for p in paths if p.resolve() in listed]
+    listed = set()
+    entries = iter(out.split("\0"))
+    for entry in entries:
+        if len(entry) < 4:
+            continue
+        listed.add((top / entry[3:]).resolve())
+        if "R" in entry[:2] or "C" in entry[:2]:
+            next(entries, None)  # a rename or copy is followed by its original path
+    return [p for p in paths if p.resolve() in listed], True
 
 
 def fingerprint(files: list[Path]) -> str:
@@ -252,21 +289,19 @@ def fingerprint(files: list[Path]) -> str:
 
 
 def stop(payload: dict, project: Path) -> int:
-    state_path = state_file(str(payload.get("session_id") or ""))
-    state = load_state(state_path)
-    edited = state.get("edited") or []
+    folder = session_dir(str(payload.get("session_id") or ""))
+    edited = edited_files(folder)
     if not edited:
         return 0
-    files = changed_files(project, edited)
+    files, in_git = changed_files(project, edited)
     if not files:
         return 0
     current = fingerprint(files)
-    if state.get("reviewed") == current:
+    if read_reviewed(folder) == current:
         return 0
     if payload.get("stop_hook_active"):
         # Claude is already continuing because of this hook: accept the review it just ran.
-        state["reviewed"] = current
-        save_state(state_path, state)
+        write_atomic(folder / "reviewed", current)
         return 0
 
     names = ", ".join(
@@ -277,7 +312,8 @@ def stop(payload: dict, project: Path) -> int:
     reason = (
         f"Before you finish: these Python files changed in this session and haven't been reviewed "
         f"in their current state: {names}. Run the `python-dev-toolkit:ai-code-validator` subagent "
-        "on them and their diff against HEAD, and give it the user's request as the spec"
+        + ("on them and their diff against HEAD" if in_git else "on them")
+        + ", and give it the user's request as the spec"
         + (", and ask it to run mutmut on the changed modules" if mutmut else "")
         + ". Fix the gaps it reports that belong to this task, and tell the user about any you "
         "leave and why. If the work is unfinished on purpose, say so to the user instead."
