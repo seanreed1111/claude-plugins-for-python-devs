@@ -63,5 +63,5 @@ Same fixtures, prompt files and setup as above; each agent was started with `eff
 
 1. Keep W1: it is the only change aimed at the largest cost, and it does not depend on this result.
 2. Keep W2 for its explicit `not run` reporting and the single evidence report, but do not claim a speed-up for it until a repeat of this measurement shows one.
-3. `effort: medium` is about 20% faster in both arms with the same seeded gaps found, but with less proof by probe. Repeat it five times per cell before setting `effort` in the agent file.
-4. Make `validate_command` pass `--project`, so the command works from any working directory.
+3. `effort: medium` is about 20% faster in both arms with the same seeded gaps found, but with less proof by probe. It is now set in the agent file; repeat the measurement five times per cell to confirm the proof behaviour.
+4. Done: `validate_command` passes `--project`, so the command works from any working directory.

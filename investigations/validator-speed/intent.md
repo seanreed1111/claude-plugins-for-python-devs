@@ -151,4 +151,4 @@ Follow the repo's test layout and toolchain for the code-health server (src layo
   - 98 tests pass; ruff, ruff format and ty pass for the server.
 
 - **Measured (2026-12-12), see [measurements.md](measurements.md).** On the three fixed diffs the new prompt found the same gaps as the old one, with 20 tool calls against 22 and 96.7 s against 108.6 s: within noise at one run per cell. The old prompt already used only 5 to 10 tool calls, so `validate` saves less per review than estimated. W1's effect (fewer reviews) is not covered by this measurement.
-- **Medium effort (same day):** about 20% faster in both arms, same seeded gaps found, fewer minor findings and less proof by probe in the new prompt. See the round 2 section of [measurements.md](measurements.md). No `effort` set in the agent file yet.
+- **Medium effort (same day):** about 20% faster in both arms, same seeded gaps found, fewer minor findings and less proof by probe in the new prompt. See the round 2 section of [measurements.md](measurements.md). `effort: medium` is now set in the agent file, and `validate_command` passes `--project`.

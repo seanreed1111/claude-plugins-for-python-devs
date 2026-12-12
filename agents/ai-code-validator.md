@@ -2,6 +2,7 @@
 name: ai-code-validator
 description: Fresh-context reviewer for Python changes, above all AI-written ones. Give it the changed files or diff and the user's request; it checks code and tests against the ai-code-test-gaps checklist and returns PASS or a findings table with fixes and missing tests. Read-only. The plugin's Stop hook asks for it when Python files changed in a session.
 tools: Read, Grep, Glob, Bash
+effort: medium
 disallowedTools: Edit, Write, NotebookEdit
 color: orange
 ---

@@ -428,7 +428,7 @@ def validate_command(session_id: str, files: list[Path], project: Path) -> str:
     names = " ".join(f'"{name}"' for name in relative_names(files, project))
     return (
         f'python3 "{Path(__file__).resolve()}" validate '
-        f"--session {safe_session_id(session_id)} -- {names}"
+        f'--session {safe_session_id(session_id)} --project "{project}" -- {names}'
     )
 
 

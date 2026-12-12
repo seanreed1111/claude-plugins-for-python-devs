@@ -245,6 +245,8 @@ class StopReview(unittest.TestCase):
         self.assertNotIn("b.py", decision["reason"])
         self.assertIn("gate.py", decision["reason"])
         self.assertIn("validate --session s1", decision["reason"])
+        # The command names the project, so it works from any working directory.
+        self.assertIn(f'--project "{self.project}"', decision["reason"])
 
     def test_after_a_review_only_the_file_edited_again_is_pending(self) -> None:
         self.big("a.py")
