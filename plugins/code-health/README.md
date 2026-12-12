@@ -4,6 +4,8 @@ A Claude Code plugin that brings three CodeScene ideas to your Python repos, loc
 
 This is v0 from the intent doc "Code health MCP server and plugin: intent" (December 2026).
 
+For how it works inside, with diagrams and links into the code, see the [architecture reference](docs/ARCHITECTURE.md).
+
 ## Install
 
 You need [uv](https://docs.astral.sh/uv/) on `PATH` and Python 3.12 or newer (uv fetches one if you have none). In a Claude Code session:
@@ -151,6 +153,8 @@ claude plugin validate ..   # from server/, validates the plugin
 claude --plugin-dir ..      # try this working copy for one session
 ```
 
+The [architecture reference](docs/ARCHITECTURE.md) walks through every module, with `path::line` links and diagrams.
+
 Layout:
 
 ```text
@@ -160,6 +164,7 @@ plugins/code-health/
   skills/code-health-review/SKILL.md
   skills/hotspot-triage/SKILL.md
   commands/health.md, hotspots.md
+  docs/ARCHITECTURE.md          # architecture reference
   server/                       # the codehealth uv project
     src/codehealth/
       analyzer.py   # ast metrics, smells, score (LanguageAnalyzer)
