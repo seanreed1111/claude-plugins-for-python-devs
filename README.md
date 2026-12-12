@@ -2,7 +2,12 @@
 
 A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, async APIs and HTTP calls, CI and error handling, plus a skill and hooks that check AI-written code for the gaps its tests miss, and a skill for researched technical write-ups. Each project's own `CLAUDE.md` and skills still decide the details.
 
-This repository is both the plugin and a one-plugin [marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md), so it installs straight from GitHub.
+This repository is both the plugin and a [marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md) named `seanreed1111`, so it installs straight from GitHub. The marketplace also carries a second, separate plugin:
+
+| Plugin | What it is |
+|---|---|
+| `python-dev-toolkit` | This one: skills, the validator agent and hooks, from the repository root |
+| [`code-health`](plugins/code-health/README.md) | Local, CodeScene-style code health: an offline MCP server that scores Python files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills. Install it with `/plugin install code-health@seanreed1111`; it needs `uv`. Its skills hand test gaps to this toolkit's `ai-code-test-gaps` skill and `ai-code-validator` agent. |
 
 ## Skills
 
@@ -91,7 +96,7 @@ The skills are written generically: each one starts by reading the project's `py
 
 ## Updating
 
-The plugin's version is the commit SHA. Neither `plugin.json` nor `marketplace.json` sets `version`, so Claude Code versions the plugin by the commit it installed (for example `2208066eb203` in `claude plugin list`), and every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). CI fails if either file gains a `version`, because a pinned version would stop updates from reaching anyone.
+The plugin's version is the commit SHA (the same holds for `code-health`). Neither `plugin.json` nor `marketplace.json` sets `version`, so Claude Code versions the plugin by the commit it installed (for example `2208066eb203` in `claude plugin list`), and every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). CI fails if either file gains a `version`, because a pinned version would stop updates from reaching anyone.
 
 To get each push automatically, turn on auto-update once per machine: run `/plugin`, open **Marketplaces**, select `seanreed1111` and turn on auto-update. Auto-update is off by default for marketplaces outside Anthropic's, and `marketplace.json` has no field to turn it on ([details](https://code.claude.com/docs/en/plugins/host-marketplace.md#turn-on-auto-update)). With it on, Claude Code checks for a new commit after each session starts. When it shows `Plugin updated`, run `/reload-plugins`, or just start the next session.
 
@@ -122,14 +127,14 @@ Writing guidelines for a skill here:
 
 Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, before pushing: hooks run in every repo that has the plugin.
 
-CI (`.github/workflows/checks.yml`) runs ruff over the templates and the hook script, git-secrets over the repository and zizmor over the workflows and the ci-checks template on every pull request and push to `main`.
+CI (`.github/workflows/checks.yml`) runs ruff over the templates, the hook script and the codehealth server, git-secrets over the repository, zizmor over the workflows and the ci-checks template, and the codehealth server's tests and `ty check` on every pull request and push to `main`.
 
 ## Layout
 
 ```text
 .claude-plugin/
   plugin.json          # the plugin manifest
-  marketplace.json     # this repo as a one-plugin marketplace (source "./")
+  marketplace.json     # this repo as a marketplace: python-dev-toolkit (source "./") and code-health
 skills/
   <skill>/SKILL.md
   <skill>/templates/   # files a skill copies into a project
@@ -138,6 +143,8 @@ agents/
 hooks/
   hooks.json           # PostToolUse (Edit, Write) and Stop hooks
   gate.py              # what they run; standard library only
+plugins/
+  code-health/         # the separate code-health plugin and its codehealth MCP server (see its README)
 ```
 
 ## References

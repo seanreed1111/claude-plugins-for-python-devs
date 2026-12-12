@@ -1,4 +1,4 @@
-# Runs ruff over the templates, git-secrets over the repository, zizmor over the workflows, and a check that the plugin version follows the commit, on every pull request and push to main.
+# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows, the codehealth tests and ty, and a check that plugin versions follow the commit, on every pull request and push to main.
 # Same workflow as skills/ci-checks/templates/checks.yml, with ruff pinned here because this repo has no uv.lock.
 name: checks
 
@@ -62,7 +62,24 @@ jobs:
           advanced-security: false
           annotations: true
 
-  # The plugin's version is the commit SHA, so neither manifest may set "version".
+  # The code-health plugin's MCP server: its tests and strict type check, from its own uv.lock.
+  codehealth:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugins/code-health/server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv 0.11.32
+        run: pipx install uv==0.11.32
+      - name: pytest
+        run: uv run --frozen pytest -q
+      - name: ty check
+        run: uv run --frozen ty check
+
+  # Each plugin's version is the commit SHA, so no manifest may set "version".
   # A pinned version would hold every installed copy at that version until someone changed it.
   version-follows-commit:
     runs-on: ubuntu-latest
@@ -70,7 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: No version in plugin.json or marketplace.json
+      - name: No version in any plugin.json or marketplace.json
         run: |
-          jq -e 'has("version") | not' .claude-plugin/plugin.json
+          jq -e 'has("version") | not' .claude-plugin/plugin.json plugins/*/.claude-plugin/plugin.json
           jq -e '[.plugins[] | has("version")] | any | not' .claude-plugin/marketplace.json

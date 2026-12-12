@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "code-health",
+  "displayName": "Code Health",
+  "description": "Local, CodeScene-style code health for Python repos: a stdio MCP server (codehealth) that scores files 1 to 10, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, plus skills that turn the numbers into reviews and refactoring targets. Offline, no account.",
+  "author": {
+    "name": "seanreed1111",
+    "url": "https://github.com/seanreed1111"
+  },
+  "homepage": "https://github.com/seanreed1111/claude-plugins-for-python-devs/tree/main/plugins/code-health",
+  "repository": "https://github.com/seanreed1111/claude-plugins-for-python-devs",
+  "keywords": ["python", "code-health", "codescene", "hotspots", "change-coupling", "refactoring", "mcp", "code-review"]
+}

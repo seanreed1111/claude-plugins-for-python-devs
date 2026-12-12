@@ -16,6 +16,7 @@ The project's own layout and rules win over this skill. Find:
 - **The composition root:** the one module that builds adapters from settings (`app.py`, `container.py`, `main.py`, a `build_*` function). `rg -n 'case "' src` or `rg -ln 'adapters' src` usually finds it.
 - **The fakes module** (often `tests/fakes.py`) and the settings class (often `settings.py`, pydantic-settings).
 - The project's `CLAUDE.md`: import rules, error conventions, any table of adapters you must update.
+- **Files that change together,** if the `code-health` plugin is installed: call its `change_coupling` tool with `path` set to the Protocol's module (and to an existing adapter). It lists the files that usually change with them, so none gets forgotten; coupling that crosses from the core into one adapter's internals is a leaky seam worth mentioning.
 
 ## 1. Which case?
 

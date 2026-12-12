@@ -1,6 +1,6 @@
 {
   "name": "seanreed1111",
-  "description": "Claude Code plugins by seanreed1111.",
+  "description": "Claude Code plugins by seanreed1111: Python dev skills and local code health.",
   "owner": {
     "name": "seanreed1111",
     "url": "https://github.com/seanreed1111"
@@ -12,6 +12,13 @@
       "description": "Reusable Python skills: pytest, Gherkin/pytest-bdd, Protocol adapters, project setup, async FastAPI and httpx2, CI checks, structlog errors, AI-code test-gap review with a validator agent and hooks, plus researched investigation write-ups.",
       "category": "development",
       "tags": ["python", "testing", "ci", "fastapi", "httpx2", "code-review"]
+    },
+    {
+      "name": "code-health",
+      "source": "./plugins/code-health",
+      "description": "Local, CodeScene-style code health for Python repos: an offline MCP server that scores files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills. Needs uv.",
+      "category": "development",
+      "tags": ["python", "code-health", "hotspots", "refactoring", "mcp", "code-review"]
     }
   ]
 }

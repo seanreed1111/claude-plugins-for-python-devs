@@ -1,0 +1,238 @@
+"""Python code health from the standard library's ast: per-function metrics, smells and a 1-10 score.
+
+The score starts at 10 and loses a fixed penalty per smell (1.5x when the smell is red, at 1.5x its
+threshold or more), floored at 1. Penalties are steps, not a slope, so a smell that gets a bit worse
+without turning red leaves the score alone; delta_review reports that as a warning instead.
+"""
+
+from __future__ import annotations
+
+import ast
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+from typing import override
+
+from codehealth.config import Thresholds
+from codehealth.models import FileHealth, FunctionMetrics, Smell, SmellKind, band_for
+
+ANALYZER_VERSION = "1"
+
+WEIGHTS: dict[SmellKind, float] = {
+    SmellKind.COMPLEX_METHOD: 1.0,
+    SmellKind.DEEP_NESTING: 1.0,
+    SmellKind.BUMPY_ROAD: 0.75,
+    SmellKind.COMPLEX_CONDITIONAL: 0.5,
+    SmellKind.LARGE_METHOD: 0.75,
+    SmellKind.MANY_ARGUMENTS: 0.5,
+    SmellKind.BRAIN_METHOD: 2.0,
+    SmellKind.LARGE_MODULE: 1.0,
+    SmellKind.LARGE_ASSERTION_BLOCK: 0.5,
+}
+RED_FACTOR = 1.5
+
+_FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_BLOCKS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try, ast.TryStar, ast.Match)
+_DECISIONS = (ast.If, ast.IfExp, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.match_case)
+
+
+def is_test_file(path: str) -> bool:
+    name = PurePosixPath(path).name
+    return name.startswith("test_") or name.endswith("_test.py")
+
+
+def _own_nodes(fn: ast.AST) -> list[ast.AST]:
+    """Nodes of a function body, not descending into nested functions, lambdas or classes."""
+    out: list[ast.AST] = []
+    stack = list(ast.iter_child_nodes(fn))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (*_FUNCS, ast.Lambda, ast.ClassDef)):
+            continue
+        out.append(node)
+        stack.extend(ast.iter_child_nodes(node))
+    return out
+
+
+def cyclomatic(fn: ast.AST) -> int:
+    total = 1
+    for node in _own_nodes(fn):
+        if isinstance(node, _DECISIONS):
+            total += 1
+        elif isinstance(node, ast.comprehension):
+            total += 1 + len(node.ifs)
+        elif isinstance(node, ast.BoolOp):
+            total += len(node.values) - 1
+    return total
+
+
+def _child_blocks(node: ast.AST) -> list[list[ast.stmt]]:
+    """Statement lists directly inside a compound statement."""
+    lists: list[list[ast.stmt]] = []
+    for name in ("body", "orelse", "finalbody"):
+        value = getattr(node, name, None)
+        if isinstance(value, list) and value and isinstance(value[0], ast.stmt):
+            lists.append(value)
+    for handler in getattr(node, "handlers", []) or []:
+        lists.append(handler.body)
+    for case in getattr(node, "cases", []) or []:
+        lists.append(case.body)
+    return lists
+
+
+def nesting_depth(stmts: list[ast.stmt]) -> int:
+    """Max depth of nested blocks. An elif continues its if rather than nesting under it."""
+    best = 0
+    for stmt in stmts:
+        if isinstance(stmt, (*_FUNCS, ast.ClassDef)) or not isinstance(stmt, _BLOCKS):
+            continue
+        inner = 0
+        for block in _child_blocks(stmt):
+            is_elif = (
+                isinstance(stmt, ast.If) and block is stmt.orelse and len(block) == 1 and isinstance(block[0], ast.If)
+            )
+            depth = nesting_depth(block)
+            inner = max(inner, depth - 1 if is_elif else depth)
+        best = max(best, 1 + inner)
+    return best
+
+
+def bumps(body: list[ast.stmt]) -> int:
+    """Separate top-level blocks in a function that each reach depth 2 or more."""
+    return sum(1 for stmt in body if nesting_depth([stmt]) >= 2)
+
+
+def max_bool_ops(fn: ast.AST) -> int:
+    best = 0
+    for node in _own_nodes(fn):
+        if isinstance(node, ast.If | ast.While | ast.IfExp | ast.Assert):
+            ops = sum(len(n.values) - 1 for n in ast.walk(node.test) if isinstance(n, ast.BoolOp))
+            best = max(best, ops)
+    return best
+
+
+def argument_count(fn: ast.FunctionDef | ast.AsyncFunctionDef, in_class: bool) -> int:
+    args = [*fn.args.posonlyargs, *fn.args.args]
+    if in_class and args and args[0].arg in {"self", "cls"}:
+        args = args[1:]
+    return len(args) + len(fn.args.kwonlyargs)
+
+
+def max_consecutive_asserts(body: list[ast.stmt]) -> int:
+    best = run = 0
+    for stmt in body:
+        run = run + 1 if isinstance(stmt, ast.Assert) else 0
+        best = max(best, run)
+    return best
+
+
+@dataclass
+class _Collector(ast.NodeVisitor):
+    functions: list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef, bool]] = field(default_factory=list)
+    scope: list[tuple[str, bool]] = field(default_factory=list)
+
+    @override
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.scope.append((node.name, True))
+        self.generic_visit(node)
+        self.scope.pop()
+
+    def _visit_fn(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        qual = ".".join([name for name, _ in self.scope] + [node.name])
+        in_class = bool(self.scope) and self.scope[-1][1]
+        self.functions.append((qual, node, in_class))
+        self.scope.append((node.name, False))
+        self.generic_visit(node)
+        self.scope.pop()
+
+    @override
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_fn(node)
+
+    @override
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_fn(node)
+
+
+def measure(qual: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, in_class: bool) -> FunctionMetrics:
+    end = fn.end_lineno or fn.lineno
+    return FunctionMetrics(
+        name=qual,
+        line=fn.lineno,
+        lines=end - fn.lineno + 1,
+        cyclomatic=cyclomatic(fn),
+        nesting=nesting_depth(fn.body),
+        bumps=bumps(fn.body),
+        max_bool_ops=max_bool_ops(fn),
+        arguments=argument_count(fn, in_class),
+        max_consecutive_asserts=max_consecutive_asserts(fn.body),
+    )
+
+
+def _smell(kind: SmellKind, fn: str | None, line: int, metric: str, value: int, threshold: int) -> Smell:
+    red = value >= threshold * RED_FACTOR or kind is SmellKind.BRAIN_METHOD
+    weight = WEIGHTS[kind]
+    return Smell(
+        kind=kind,
+        function=fn,
+        line=line,
+        metric=metric,
+        value=value,
+        threshold=threshold,
+        severity="red" if red else "warn",
+        penalty=round(weight * (RED_FACTOR if red else 1.0), 2),
+    )
+
+
+def function_smells(m: FunctionMetrics, t: Thresholds, test_file: bool) -> list[Smell]:
+    found: list[Smell] = []
+    complex_ = m.cyclomatic > t.cyclomatic
+    deep = m.nesting >= t.nesting
+    large = m.lines > t.function_lines
+    if complex_ and deep and large:
+        # A brain method replaces its three parts so one function isn't charged four times.
+        found.append(_smell(SmellKind.BRAIN_METHOD, m.name, m.line, "cyclomatic", m.cyclomatic, t.cyclomatic))
+    else:
+        if complex_:
+            found.append(_smell(SmellKind.COMPLEX_METHOD, m.name, m.line, "cyclomatic", m.cyclomatic, t.cyclomatic))
+        if deep:
+            found.append(_smell(SmellKind.DEEP_NESTING, m.name, m.line, "nesting", m.nesting, t.nesting))
+        if large:
+            found.append(_smell(SmellKind.LARGE_METHOD, m.name, m.line, "lines", m.lines, t.function_lines))
+    if m.bumps >= t.bumps:
+        found.append(_smell(SmellKind.BUMPY_ROAD, m.name, m.line, "bumps", m.bumps, t.bumps))
+    if m.max_bool_ops >= t.bool_ops:
+        found.append(_smell(SmellKind.COMPLEX_CONDITIONAL, m.name, m.line, "bool_ops", m.max_bool_ops, t.bool_ops))
+    if m.arguments > t.arguments:
+        found.append(_smell(SmellKind.MANY_ARGUMENTS, m.name, m.line, "arguments", m.arguments, t.arguments))
+    if test_file and m.name.split(".")[-1].startswith("test") and m.max_consecutive_asserts > t.asserts:
+        found.append(
+            _smell(SmellKind.LARGE_ASSERTION_BLOCK, m.name, m.line, "asserts", m.max_consecutive_asserts, t.asserts)
+        )
+    return found
+
+
+def score_from(smells: list[Smell]) -> float:
+    return round(max(1.0, 10.0 - sum(s.penalty for s in smells)), 1)
+
+
+class PythonAnalyzer:
+    """The LanguageAnalyzer for Python."""
+
+    version = ANALYZER_VERSION
+
+    def analyze(self, path: str, source: str, thresholds: Thresholds) -> FileHealth:
+        lines = source.count("\n") + (0 if source.endswith("\n") or not source else 1)
+        try:
+            tree = ast.parse(source, filename=path)
+        except (SyntaxError, ValueError) as exc:
+            return FileHealth(path=path, score=None, band=None, lines=lines, error=f"cannot parse: {exc}")
+        collector = _Collector()
+        collector.visit(tree)
+        test_file = is_test_file(path)
+        metrics = [measure(q, fn, in_class) for q, fn, in_class in collector.functions]
+        smells = [s for m in metrics for s in function_smells(m, thresholds, test_file)]
+        if lines > thresholds.module_lines:
+            smells.append(_smell(SmellKind.LARGE_MODULE, None, 1, "lines", lines, thresholds.module_lines))
+        smells.sort(key=lambda s: (-s.penalty, s.line))
+        score = score_from(smells)
+        return FileHealth(path=path, score=score, band=band_for(score), lines=lines, smells=smells, functions=metrics)

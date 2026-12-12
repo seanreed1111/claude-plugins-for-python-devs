@@ -1,0 +1,177 @@
+# code-health
+
+A Claude Code plugin that brings three CodeScene ideas to your Python repos, locally and offline: a per-file **health score**, **hotspots** from git history, and a **delta check** that flags when a change makes code worse, plus **change coupling**. It ships the `codehealth` stdio MCP server (in `server/`) and two skills that turn the numbers into reviews and refactoring targets. No account, no hosted service, no code leaves your machine.
+
+This is v0 from the intent doc "Code health MCP server and plugin: intent" (December 2026).
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/) on `PATH` and Python 3.12 or newer (uv fetches one if you have none). In a Claude Code session:
+
+```text
+/plugin marketplace add seanreed1111/claude-plugins-for-python-devs
+/plugin install code-health@seanreed1111
+```
+
+Or from a shell:
+
+```bash
+claude plugin marketplace add seanreed1111/claude-plugins-for-python-devs
+claude plugin install code-health@seanreed1111
+```
+
+If you added the marketplace before this plugin existed, run `claude plugin marketplace update seanreed1111` first. The first time the server starts, `uv run` builds its environment inside the installed plugin from the committed `uv.lock` (a few seconds, needs the network once); after that it starts offline. Run `/mcp` to see `plugin:code-health:codehealth` connected.
+
+It installs at user scope, so it works in every repo. It is separate from `python-dev-toolkit` and works without it, but the skills hand test gaps to `python-dev-toolkit`'s `ai-code-test-gaps` skill and `ai-code-validator` agent when that plugin is installed, so install both.
+
+## What you get
+
+| Part | Name in Claude Code | What it does |
+|---|---|---|
+| MCP tool | `code_health_review` | Score (1 to 10, green/yellow/red) and smells per file: function, line, metric, value, threshold |
+| MCP tool | `delta_review` | Changed files scored at the base and the target; smells added, made worse and fixed; functions that got worse; verdict `pass`, `warn` or `fail` |
+| MCP tool | `list_hotspots` | Files ranked by change frequency x (10 - health), with commits, churn and trend over the window |
+| MCP tool | `change_coupling` | File pairs that change together, and source files that changed without their tests |
+| Skill | `/code-health:code-health-review` | Runs the delta before a commit or PR and explains each decline with a fix |
+| Skill | `/code-health:hotspot-triage` | Top three refactoring targets with the reason and payoff |
+| Command | `/code-health:health [staged \| <base-ref>]` | Shortcut for the review skill |
+| Command | `/code-health:hotspots [glob \| since]` | Shortcut for triage |
+
+The tools only read. Their full names are `mcp__plugin_code-health_codehealth__<tool>`; to stop the permission prompts, add `"mcp__plugin_code-health_codehealth__*"` to `permissions.allow` in your settings. The two skills already pre-approve the tools they call.
+
+### Try it on a repo
+
+Open Claude Code in a clone, for example `seanreed1111/credit-risk-simulator`, and ask:
+
+- "Where is my debt?" or `/code-health:hotspots`
+- Make a change, then "is this change OK?" or `/code-health:health`
+- "Which files usually change with this one?" while a file is open
+
+The same analyses run in a terminal without Claude, straight from the plugin folder or a checkout:
+
+```bash
+uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth --help
+codehealth review                      # every included file, worst first
+codehealth review src/pkg --detail     # one folder, every smell
+codehealth delta                       # this branch + uncommitted edits vs merge-base with main
+codehealth delta --staged --gate fail  # before a commit; exits 1 on a failed file
+codehealth hotspots --since "6 months ago"
+codehealth coupling --path src/pkg/core.py
+codehealth --repo ../other-repo review --format json
+```
+
+## How it scores
+
+Each function is parsed with Python's `ast`. The file score starts at 10 and loses a fixed penalty per smell, 1.5x when the smell is red (value at 1.5x its threshold or more), floored at 1. Green is 9 to 10, yellow 4 to 8.9, red below 4. The thresholds are the intent doc's defaults, not CodeScene's, and the scores make no claim to match CodeScene's.
+
+| Smell | Measured as | Default threshold | Penalty |
+|---|---|---|---|
+| Complex method | Cyclomatic complexity | over 9 | 1.0 |
+| Deep nesting | Max depth of if/for/while/with/try/match (an `elif` doesn't nest) | 4 or more | 1.0 |
+| Bumpy road | Separate top-level blocks in one function reaching depth 2 | 2 or more | 0.75 |
+| Complex conditional | `and`/`or` operators in one condition | 3 or more | 0.5 |
+| Large method | Lines in one function | over 70 | 0.75 |
+| Many arguments | Parameters, excluding `self`/`cls` | over 5 | 0.5 |
+| Brain method | Complex, deeply nested and large at once (replaces those three) | all three | 2.0 |
+| Large module | Lines in the file | over 600 | 1.0 |
+| Large assertion block | Consecutive asserts in one test function | over 8 | 0.5 |
+
+**Delta verdicts**, per file and overall: `fail` when the score drops, a new red smell appears or the file stops parsing; `warn` when an existing smell gets worse without changing the score, or a new file has smells; `pass` otherwise. Penalties are steps rather than a slope precisely so "a bit worse" warns and "crossed a line" fails.
+
+**Hotspots**: one `git log --numstat -M` pass over the window; renames are followed; commits touching more than 30 files are skipped as bulk changes. `rank = commits / max commits x (10 - health)`. Trend compares today's health with the last commit before the window.
+
+**Change coupling**: shared commits divided by the mean commit count of the two files, shown at 5 or more shared commits and 30 percent. A source file `x.py` (or `_x.py`) is matched to `test_x.py` or `x_test.py`, preferring the test folder that shares most of its path.
+
+## Configuration
+
+Everything has a default; a repo with no config works. Put overrides in the analysed repo's `pyproject.toml`, or set `CODEHEALTH_*` environment variables (for example `CODEHEALTH_GATE=fail`, `CODEHEALTH_THRESHOLDS__NESTING=5`), which win over the file:
+
+```toml
+[tool.codehealth]
+include = ["src/**/*.py", "tests/**/*.py"]   # default: every .py file
+exclude = ["**/migrations/**"]               # replaces the default list (.venv, venv, build, dist, migrations, ...)
+hotspot_window = "12 months ago"             # any git --since value
+gate = "warn"                                # "fail": codehealth delta exits 1 on a failed file
+bulk_commit_files = 30
+coupling_min_shared = 5
+coupling_min_percent = 30
+base_branches = ["main", "master", "origin/main", "origin/master"]
+cache = true
+
+[tool.codehealth.thresholds]
+cyclomatic = 9
+nesting = 4
+bumps = 2
+bool_ops = 3
+function_lines = 70
+arguments = 5
+module_lines = 600
+asserts = 8
+```
+
+An unknown key fails with error `CH003`, so typos don't pass silently.
+
+**Cache**: one SQLite file per repo under `~/.cache/codehealth/<repo id>/`, keyed by git blob id plus the analyzer version and thresholds, so identical content is never analysed twice, across branches, history and uncommitted files. Nothing is written into the repo. Delete the folder to reset it; set `cache = false` to turn it off.
+
+## Versions
+
+Checked December 2026. The server's dependencies are pinned in `server/uv.lock`.
+
+| Package | Version | Role |
+|---|---|---|
+| Python | 3.12+ (tested on 3.12.3) | Runtime |
+| uv | 0.11.32 | Runs the server from the plugin folder; project management |
+| hatchling | 1.33.0 | Build backend |
+| mcp | 2.3.0 | Official MCP Python SDK (`MCPServer`, stdio) |
+| pydantic | 2.14.4 | Result models and tool schemas |
+| pydantic-settings | 2.16.4 | Config from env and `[tool.codehealth]`; the CLI |
+| structlog | 26.1.0 | Logs, to stderr only |
+| anyio | 4.16.0 | Runs git and parsing off the event loop |
+| pytest | 9.2.0 | Tests |
+| pytest-bdd | 9.0.1 | The delta feature (`tests/features/delta.feature`) |
+| ruff | 0.17.7 | Lint and format |
+| ty | 1.4.0 | Type checking, every rule an error |
+| git | 2.43.0 (any recent git) | History, called as a subprocess |
+| Claude Code | 2.1.346 | `claude plugin validate` |
+
+## Not in v0
+
+From the intent doc's later phases: the GitHub Action and job summary, a pre-commit hook, `function_xray`, `health_trend`, goals, the `refactor-hotspot`, `coupling-check` and `health-gate-setup` skills, and the opt-in PostToolUse edit hook. Also not yet: a history cache (git log is re-read each call; it was well under a second on a 1,500-commit repo), duplication and cohesion smells, and other languages.
+
+## Working on it
+
+```bash
+cd plugins/code-health/server
+uv sync
+uv run pytest -q          # 77 tests: analyzer, git adapter, analyses, MCP server in memory, CLI, BDD feature
+uv run ruff check . && uv run ruff format --check .
+uv run ty check
+uv run codehealth --repo /path/to/repo review
+claude plugin validate ..   # from server/, validates the plugin
+claude --plugin-dir ..      # try this working copy for one session
+```
+
+Layout:
+
+```text
+plugins/code-health/
+  .claude-plugin/plugin.json
+  .mcp.json                     # uv run --project ${CLAUDE_PLUGIN_ROOT}/server codehealth mcp
+  skills/code-health-review/SKILL.md
+  skills/hotspot-triage/SKILL.md
+  commands/health.md, hotspots.md
+  server/                       # the codehealth uv project
+    src/codehealth/
+      analyzer.py   # ast metrics, smells, score (LanguageAnalyzer)
+      git.py        # git subprocess adapter (HistorySource)
+      cache.py      # SQLite by blob id (Cache)
+      protocols.py  # the three seams
+      analysis.py   # review, delta, hotspots, coupling
+      config.py     # pydantic-settings: env + [tool.codehealth]
+      server.py     # MCPServer, four read-only tools
+      cli.py        # pydantic-settings CLI
+      app.py        # composition root
+    tests/
+```
+
+`.mcp.json` uses `uv run --project`, not `--directory`: `--project` leaves the working directory alone, so the server sees the repo Claude Code opened. The server picks the repo from, in order, the tool's `repo` argument, `codehealth mcp --repo`, `CLAUDE_PROJECT_DIR`, then its working directory.

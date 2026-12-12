@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codehealth": {
+      "command": "uv",
+      "args": ["run", "--quiet", "--frozen", "--project", "${CLAUDE_PLUGIN_ROOT}/server", "codehealth", "mcp"]
+    }
+  }
+}
