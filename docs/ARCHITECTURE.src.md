@@ -150,6 +150,7 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | {{skills/structlog-errors/SKILL.md}} | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
 | {{skills/ai-code-test-gaps/SKILL.md}} | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py` | `pytest`, `async-http`, the validator |
 | {{skills/create-investigation/SKILL.md}} | asks for a researched deep-dive or "how to set up X with Y" | none | none |
+| {{skills/postmortem-writing/SKILL.md}} | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
 
 The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example {{skills/python-project-setup/SKILL.md|## 7. CI and repository security}} hands new repos to `ci-checks`):
 
@@ -164,6 +165,7 @@ flowchart TD
     errors["structlog-errors"]
     bdd["gherkin-pytest-bdd"]
     inv["create-investigation"]
+    pm["postmortem-writing"]
     val(["agent: ai-code-validator"])
     hook(["Stop hook"])
 
@@ -185,7 +187,7 @@ flowchart TD
 
 `ai-code-test-gaps` is the hub. It holds the thirteen gaps ({{skills/ai-code-test-gaps/SKILL.md|## 2. The checklist}}), the automated checks, the findings-report format ({{skills/ai-code-test-gaps/SKILL.md|## 4. The findings report}}) and the "gap tests come first" procedure for new code ({{skills/ai-code-test-gaps/SKILL.md|## Writing new code: the gap tests come first}}). The validator agent and the hooks exist to apply that skill without anyone asking.
 
-`gherkin-pytest-bdd` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
+`gherkin-pytest-bdd`, `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
 
 ## 6. Templates
 

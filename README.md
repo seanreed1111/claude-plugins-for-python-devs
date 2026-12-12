@@ -24,6 +24,7 @@ For how the parts load, run and hand work to each other, see the [architecture r
 | `structlog-errors` | add error codes or logging: code, retryable flag, remediation, trace id, replay command, structlog setup |
 | `ai-code-test-gaps` | review or harden code and tests, above all AI-written ones, or start new code: checks 13 gaps a green run hides (weak oracles, mock-only tests, invented APIs, swallowed errors, missing timeouts and idempotency, async, time and money, security, invented packages, edited tests), reports each with a fix and the missing test, and writes gap tests first for new code |
 | `create-investigation` | ask for an investigation, deep-dive or "how to set up X with Y and Z" write-up: researched from current sources, with Mermaid diagrams, tables and cited sources, saved under `investigations/` |
+| `postmortem-writing` | ask for a postmortem, incident review or root cause analysis: blameless write-up with timeline, evidence-backed root cause (or "not yet confirmed"), 5 Whys and owned action items, plus a meeting guide; copied from [wshobson/agents](https://github.com/wshobson/agents) (MIT) |
 
 Claude loads a skill by itself when your request matches its description, or you can call one directly as `/python-dev-toolkit:<skill>`, for example `/python-dev-toolkit:pytest`. Templates live next to the skills that use them (`skills/*/templates/`).
 
