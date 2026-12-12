@@ -54,11 +54,15 @@ def _service(repo: str | None) -> CodeHealth:
     return build(chosen)
 
 
+def _build_and_run[T](repo: str | None, work: Callable[[CodeHealth], T]) -> T:
+    return work(_service(repo))
+
+
 async def _call[T](repo: str | None, work: Callable[[CodeHealth], T]) -> T:
-    """Run blocking git and parsing work off the event loop; known failures reach Claude as tool errors."""
+    """Run the build (git rev-parse, config, cache) and the analysis off the event loop; known failures
+    reach Claude as tool errors."""
     try:
-        service = _service(repo)
-        return await anyio.to_thread.run_sync(partial(work, service))
+        return await anyio.to_thread.run_sync(partial(_build_and_run, repo, work))
     except CodeHealthError as exc:
         raise ToolError(str(exc)) from exc
 

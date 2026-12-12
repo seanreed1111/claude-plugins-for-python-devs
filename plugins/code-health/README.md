@@ -80,7 +80,7 @@ Each function is parsed with Python's `ast`. The file score starts at 10 and los
 
 **Delta verdicts**, per file and overall: `fail` when the score drops, a new red smell appears or the file stops parsing; `warn` when an existing smell gets worse without changing the score, or a new file has smells; `pass` otherwise. Penalties are steps rather than a slope precisely so "a bit worse" warns and "crossed a line" fails.
 
-**Hotspots**: one `git log --numstat -M` pass over the window; renames are followed; commits touching more than 30 files are skipped as bulk changes. `rank = commits / max commits x (10 - health)`. Trend compares today's health with the last commit before the window.
+**Hotspots**: one `git log --numstat -M` pass over the window; renames are followed; commits touching more than 30 analysed Python files are skipped as bulk changes. `rank = commits / max commits x (10 - health)`. Trend compares today's health with the last commit before the window.
 
 **Change coupling**: shared commits divided by the mean commit count of the two files, shown at 5 or more shared commits and 30 percent. A source file `x.py` (or `_x.py`) is matched to `test_x.py` or `x_test.py`, preferring the test folder that shares most of its path.
 
@@ -111,7 +111,7 @@ module_lines = 600
 asserts = 8
 ```
 
-An unknown key fails with error `CH003`, so typos don't pass silently.
+An unknown key fails with error `CH003`, so typos don't pass silently. A `since` or `hotspot_window` git can't read fails with `CH004`.
 
 **Cache**: one SQLite file per repo under `~/.cache/codehealth/<repo id>/`, keyed by git blob id plus the analyzer version and thresholds, so identical content is never analysed twice, across branches, history and uncommitted files. Nothing is written into the repo. Delete the folder to reset it; set `cache = false` to turn it off.
 
@@ -145,12 +145,13 @@ From the intent doc's later phases: the GitHub Action and job summary, a pre-com
 ```bash
 cd plugins/code-health/server
 uv sync
-uv run pytest -q          # 77 tests: analyzer, git adapter, analyses, MCP server in memory, CLI, BDD feature
+uv run pytest -q          # 98 tests: analyzer, git adapter, analyses, MCP server in memory, CLI, BDD feature, regressions
 uv run ruff check . && uv run ruff format --check .
 uv run ty check
 uv run codehealth --repo /path/to/repo review
 claude plugin validate ..   # from server/, validates the plugin
 claude --plugin-dir ..      # try this working copy for one session
+python ../docs/build_architecture.py   # rebuild docs/ARCHITECTURE.md after moving code (CI checks it)
 ```
 
 The [architecture reference](docs/ARCHITECTURE.md) walks through every module, with `path::line` links and diagrams.
@@ -164,7 +165,7 @@ plugins/code-health/
   skills/code-health-review/SKILL.md
   skills/hotspot-triage/SKILL.md
   commands/health.md, hotspots.md
-  docs/ARCHITECTURE.md          # architecture reference
+  docs/ARCHITECTURE.md          # architecture reference (generated from ARCHITECTURE.src.md)
   server/                       # the codehealth uv project
     src/codehealth/
       analyzer.py   # ast metrics, smells, score (LanguageAnalyzer)

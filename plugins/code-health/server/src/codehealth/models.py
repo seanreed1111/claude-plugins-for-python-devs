@@ -45,7 +45,9 @@ def band_for(score: float) -> Band:
 
 class Smell(BaseModel):
     kind: SmellKind
-    function: str | None = Field(description="Qualified name (Class.method, outer.inner); None for module smells.")
+    function: str | None = Field(
+        description="Qualified name (Class.method, outer.inner; a repeated name gets #2, #3); None for module smells."
+    )
     line: int
     metric: str
     value: int
@@ -59,7 +61,7 @@ class Smell(BaseModel):
 
 
 class FunctionMetrics(BaseModel):
-    name: str = Field(description="Qualified name")
+    name: str = Field(description="Qualified name; a repeated name gets #2, #3")
     line: int
     lines: int
     cyclomatic: int

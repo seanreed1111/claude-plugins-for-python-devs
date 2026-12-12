@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import subprocess
+import time
 from pathlib import Path
 
 import structlog
 
-from codehealth.errors import git_failed, not_a_repo
+from codehealth.errors import bad_since, git_failed, not_a_repo
 from codehealth.protocols import Commit, DiffEntry, FileChange
 
 log = structlog.get_logger(__name__)
@@ -142,7 +143,15 @@ class GitHistory:
             entries.extend(DiffEntry("added", p) for p in untracked if p)
         return entries
 
+    def check_since(self, since: str) -> None:
+        """git reads a date it can't parse as now, which silently empties the window; refuse that instead."""
+        out = self._run("rev-parse", f"--since={since}", check=False).decode().strip()
+        stamp = out.removeprefix("--max-age=")
+        if not stamp.isdigit() or int(stamp) >= time.time() - 60:
+            raise bad_since(since)
+
     def log(self, since: str) -> list[Commit]:
+        self.check_since(since)
         raw = self._run(
             "log",
             "--no-merges",

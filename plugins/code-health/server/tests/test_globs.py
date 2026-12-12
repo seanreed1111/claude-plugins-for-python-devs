@@ -16,6 +16,13 @@ from codehealth.globs import matches, selected
         ("app/migrations/0001.py", "**/migrations/**", True),
         ("src/pkg/legacy_x.py", "src/pkg/legacy_*.py", True),
         ("src/a.pyc", "**/*.py", False),
+        ("src/a.py", "src/[ab].py", True),
+        ("src/c.py", "src/[ab].py", False),
+        ("src/c.py", "src/[!ab].py", True),
+        ("src/a.py", "src/[!ab].py", False),
+        ("src/x7.py", "src/x[0-9].py", True),
+        ("src/a/b.py", "src[/]a/b.py", False),
+        ("src/[a.py", "src/[a.py", True),
     ],
 )
 def test_matches(path: str, pattern: str, expected: bool):

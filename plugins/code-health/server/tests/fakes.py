@@ -12,6 +12,7 @@ class FakeCache:
         self.store: dict[tuple[str, str], FileHealth] = {}
         self.gets = 0
         self.hits = 0
+        self.flushes = 0
 
     def get(self, blob_id: str, key: str) -> FileHealth | None:
         self.gets += 1
@@ -21,6 +22,9 @@ class FakeCache:
 
     def put(self, blob_id: str, key: str, health: FileHealth) -> None:
         self.store[(blob_id, key)] = health
+
+    def flush(self) -> None:
+        self.flushes += 1
 
 
 class FakeHistory:

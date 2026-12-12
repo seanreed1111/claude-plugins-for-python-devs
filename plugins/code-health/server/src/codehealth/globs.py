@@ -1,9 +1,30 @@
-"""Glob matching for repo-relative POSIX paths, with ** spanning directories (Python 3.12 safe)."""
+"""Glob matching for repo-relative POSIX paths, with ** spanning directories (Python 3.12 safe).
+
+Supports `**`, `*`, `?` and character classes `[abc]`, `[a-z]`, `[!abc]`; none of them matches `/`
+except `**`. An unclosed `[` is a literal."""
 
 from __future__ import annotations
 
 import re
 from functools import lru_cache
+
+
+def _class_end(pattern: str, start: int) -> int:
+    """Index of the ] closing the class that opens at start, or -1. A ] first in the class is literal."""
+    i = start + 1
+    if i < len(pattern) and pattern[i] == "!":
+        i += 1
+    if i < len(pattern) and pattern[i] == "]":
+        i += 1
+    return pattern.find("]", i)
+
+
+def _class(body: str) -> str:
+    negate = body.startswith("!")
+    if negate:
+        body = body[1:]
+    chars = body.replace("\\", "\\\\").replace("^", "\\^").replace("[", "\\[").replace("]", "\\]")
+    return f"[^/{chars}]" if negate else f"(?!/)[{chars}]"
 
 
 @lru_cache(maxsize=256)
@@ -23,6 +44,9 @@ def _compile(pattern: str) -> re.Pattern[str]:
         elif pattern[i] == "?":
             out.append("[^/]")
             i += 1
+        elif pattern[i] == "[" and (end := _class_end(pattern, i)) != -1:
+            out.append(_class(pattern[i + 1 : end]))
+            i = end + 1
         else:
             out.append(re.escape(pattern[i]))
             i += 1

@@ -15,7 +15,7 @@ from typing import override
 from codehealth.config import Thresholds
 from codehealth.models import FileHealth, FunctionMetrics, Smell, SmellKind, band_for
 
-ANALYZER_VERSION = "1"
+ANALYZER_VERSION = "2"  # 2: repeated qualified names get a #n suffix
 
 WEIGHTS: dict[SmellKind, float] = {
     SmellKind.COMPLEX_METHOD: 1.0,
@@ -129,6 +129,7 @@ def max_consecutive_asserts(body: list[ast.stmt]) -> int:
 class _Collector(ast.NodeVisitor):
     functions: list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef, bool]] = field(default_factory=list)
     scope: list[tuple[str, bool]] = field(default_factory=list)
+    seen: dict[str, int] = field(default_factory=dict)
 
     @override
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
@@ -138,6 +139,11 @@ class _Collector(ast.NodeVisitor):
 
     def _visit_fn(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         qual = ".".join([name for name, _ in self.scope] + [node.name])
+        # A property's getter and setter, @overload stubs or a redefinition share a name; number the
+        # repeats (C.x, C.x#2) so the delta, which matches smells by name, never merges two functions.
+        self.seen[qual] = self.seen.get(qual, 0) + 1
+        if self.seen[qual] > 1:
+            qual = f"{qual}#{self.seen[qual]}"
         in_class = bool(self.scope) and self.scope[-1][1]
         self.functions.append((qual, node, in_class))
         self.scope.append((node.name, False))

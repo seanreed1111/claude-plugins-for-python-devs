@@ -42,6 +42,11 @@ _FUNCTION_METRICS = {
 }
 
 
+def _normalise(path: str) -> str:
+    """A repo-relative path as git prints it: no leading ./ and no trailing /."""
+    return path.removeprefix("./").rstrip("/")
+
+
 def _ref_label(ref: str | None) -> str:
     if ref is None:
         return "worktree"
@@ -76,15 +81,19 @@ class CodeHealth:
             else:
                 missing[path] = blob
         contents = self.history.read_blobs(list(missing.values())) if missing else {}
-        for path, blob in missing.items():
-            data = contents.get(blob)
-            if data is None:
-                data = self.history.read_worktree(path)
-            if data is None:
-                continue
-            health = self.analyzer.analyze(path, data.decode("utf-8", errors="replace"), self.settings.thresholds)
-            self.cache.put(blob, self._cache_key(path), health)
-            results[path] = health
+        try:
+            for path, blob in missing.items():
+                data = contents.get(blob)
+                if data is None:
+                    data = self.history.read_worktree(path)
+                if data is None:
+                    continue
+                health = self.analyzer.analyze(path, data.decode("utf-8", errors="replace"), self.settings.thresholds)
+                self.cache.put(blob, self._cache_key(path), health)
+                results[path] = health
+        finally:
+            if missing:
+                self.cache.flush()  # one commit per batch, not one per file
         log.debug("health_of", files=len(blobs), cache_hits=len(blobs) - len(missing))
         return results
 
@@ -92,12 +101,11 @@ class CodeHealth:
         chosen = {p: b for p, b in all_files.items() if self._selected(p)}
         if paths is None or not paths:
             return chosen
+        # paths narrow the selection; they never bring back a file that include or exclude leaves out.
         wanted: dict[str, str] = {}
         for raw in paths:
-            pattern = raw.removeprefix("./").rstrip("/")
-            for path, blob in all_files.items():
-                if not path.endswith(".py"):
-                    continue
+            pattern = _normalise(raw)
+            for path, blob in chosen.items():
                 hit = matches(path, pattern) if is_glob(pattern) else path == pattern or path.startswith(pattern + "/")
                 if hit:
                     wanted[path] = blob
@@ -203,7 +211,8 @@ class CodeHealth:
     # ---- history --------------------------------------------------------------------------
 
     def _history(self, since: str) -> tuple[list[Commit], int, dict[str, str]]:
-        """Commits in the window with paths renamed to their newest name, minus bulk commits."""
+        """Commits in the window with paths renamed to their newest name, minus commits that touch more
+        than bulk_commit_files analysed files."""
         commits = self.history.log(since)
         alias: dict[str, str] = {}
 
@@ -220,7 +229,8 @@ class CodeHealth:
             for change in commit.changes:
                 if change.old_path is not None:
                     alias[change.old_path] = current(change.path)
-            if len(commit.changes) > self.settings.bulk_commit_files:
+            # Count only analysed files, so docs, data or lockfiles in a commit don't make it "bulk".
+            if sum(1 for c in commit.changes if self._selected(c.path)) > self.settings.bulk_commit_files:
                 skipped += 1
                 continue
             kept.append(commit)
@@ -280,12 +290,16 @@ class CodeHealth:
             for s in spots:
                 s.trend = "new"
             return
-        old_names = {new: old for old, new in renamed.items()}
+        old_names: dict[str, list[str]] = {}
+        for old, new in renamed.items():  # newest rename first, so nearer names are tried first
+            old_names.setdefault(new, []).append(old)
         start_blobs: dict[str, str] = {}
         for s in spots:
-            blob = self.history.blob_at(start, s.path) or self.history.blob_at(start, old_names.get(s.path, s.path))
-            if blob is not None:
-                start_blobs[s.path] = blob
+            for name in [s.path, *old_names.get(s.path, [])]:
+                blob = self.history.blob_at(start, name)
+                if blob is not None:
+                    start_blobs[s.path] = blob
+                    break
         then = self.health_of(start_blobs)
         for s in spots:
             past = then.get(s.path)
@@ -311,6 +325,7 @@ class CodeHealth:
         limit: int = 20,
     ) -> CouplingResult:
         window = since or self.settings.hotspot_window
+        path = _normalise(path) if path is not None else None
         shared_min = min_shared if min_shared is not None else self.settings.coupling_min_shared
         percent_min = min_percent if min_percent is not None else self.settings.coupling_min_percent
         commits, _skipped, renamed = self._history(window)
@@ -396,8 +411,9 @@ def compare_file(
     thresholds: dict[str, int],
     detail: bool,
 ) -> FileDelta:
-    """fail: score dropped or a new red smell; warn: an existing smell got worse or a new smell
-    appeared in a new file; pass otherwise."""
+    """fail: the score dropped, a smell turned red or appeared red, or the file stopped parsing.
+    warn: no fail, but a smell got worse or a new one appeared (a new file has no score to drop, and in
+    an existing file a new smell warns only when a fix elsewhere kept the score up). pass otherwise."""
     before_smells = {s.key: s for s in (before.smells if before else [])}
     after_smells = {s.key: s for s in (after.smells if after else [])}
     added = [s for k, s in after_smells.items() if k not in before_smells]

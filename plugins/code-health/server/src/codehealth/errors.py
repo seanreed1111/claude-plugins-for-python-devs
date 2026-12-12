@@ -33,3 +33,11 @@ def bad_config(detail: str) -> CodeHealthError:
         f"[tool.codehealth] in pyproject.toml is invalid: {detail}",
         "Fix or remove the setting; every key has a default.",
     )
+
+
+def bad_since(since: str) -> CodeHealthError:
+    return CodeHealthError(
+        "CH004",
+        f"git did not understand the date {since!r}: it reads as now, so the window would be empty.",
+        "Use a git date such as '6 months ago', '2 years ago' or '2025-01-31'.",
+    )

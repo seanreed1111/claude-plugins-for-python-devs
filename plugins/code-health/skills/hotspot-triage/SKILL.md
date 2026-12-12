@@ -35,5 +35,5 @@ Suggest; don't refactor unasked. When the user picks a target and python-dev-too
 
 ## Notes
 
-- `rank = commits / max commits x (10 - health)`. Commits touching more than 30 files are skipped as bulk changes, and renames are followed.
+- `rank = commits / max commits x (10 - health)`. Commits touching more than 30 analysed Python files are skipped as bulk changes, and renames are followed.
 - Coupling is shared commits divided by the mean commit count of the two files, shown at 5 or more shared commits and 30 percent by default.
