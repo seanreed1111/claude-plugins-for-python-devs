@@ -24,8 +24,16 @@ def test_review_text_and_json(repo: Repo, capsys):
     assert json.loads(out)["files"][0]["path"] == "a.py"
 
 
+@pytest.mark.parametrize(("gate_is_fail", "expected"), [("false", 0), ("true", 1)])
+def test_delta_exit_code_follows_gate_is_fail(repo: Repo, capsys, gate_is_fail: str, expected: int):
+    repo.commit({"a.py": samples.NESTED})
+    repo.write("a.py", samples.NESTED_WORSE)
+    code, out = run(capsys, "--repo", str(repo.root), "delta", "--gate-is-fail", gate_is_fail)
+    assert code == expected and "**fail**" in out
+
+
 @pytest.mark.parametrize(("gate", "expected"), [("warn", 0), ("fail", 1)])
-def test_delta_exit_code_follows_gate(repo: Repo, capsys, gate: str, expected: int):
+def test_delta_still_takes_the_older_gate_flag(repo: Repo, capsys, gate: str, expected: int):
     repo.commit({"a.py": samples.NESTED})
     repo.write("a.py", samples.NESTED_WORSE)
     code, out = run(capsys, "--repo", str(repo.root), "delta", "--gate", gate)
@@ -35,7 +43,7 @@ def test_delta_exit_code_follows_gate(repo: Repo, capsys, gate: str, expected: i
 def test_delta_staged_flag(repo: Repo, capsys):
     repo.commit({"a.py": samples.NESTED})
     repo.write("a.py", samples.NESTED_WORSE)
-    code, out = run(capsys, "--repo", str(repo.root), "delta", "--staged", "--gate", "fail")
+    code, out = run(capsys, "--repo", str(repo.root), "delta", "--staged", "--gate-is-fail", "true")
     assert code == 0 and "**pass**" in out
 
 

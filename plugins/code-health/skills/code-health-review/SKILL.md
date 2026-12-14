@@ -10,7 +10,7 @@ The question is "did this change make the code worse?", judged against the base 
 
 ## 0. Read the project first
 
-Read the project's `CLAUDE.md` and the `[tool.codehealth]` table in `pyproject.toml` if there is one: it sets thresholds, include and exclude globs and the gate. Every result echoes the thresholds it used, so quote those, never the defaults from memory.
+Read the project's `CLAUDE.md` and the `[tool.codehealth]` table in `pyproject.toml` if there is one: it sets thresholds, include and exclude globs and the gate (`gate_is_fail`). Every result echoes the thresholds it used, so quote those, never the defaults from memory.
 
 ## 1. Run the delta
 
@@ -56,4 +56,4 @@ Offer the fixes; apply them only when the user asks. After a fix, run `delta_rev
 
 - Scores are this tool's, from Python's `ast`: start at 10, lose a fixed penalty per smell (1.5x when red), floor at 1. Green is 9 to 10, yellow 4 to 8.9, red below 4. They are not CodeScene's scores.
 - Only `.py` files that match `include` and not `exclude` are analysed.
-- The same check runs in a terminal: `codehealth delta` (or `--staged`), with `--gate fail` to exit 1 on a failed file.
+- The same check runs in a terminal: `codehealth delta` (or `--staged`), with `--gate-is-fail true` to exit 1 on a failed file.

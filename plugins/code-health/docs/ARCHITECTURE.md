@@ -172,7 +172,7 @@ flowchart TD
 
 Two smaller rules hold the design together:
 
-- **Only `config.py` reads configuration.** Ruff bans `os.environ` and `os.getenv` everywhere else ([`server/pyproject.toml::47`](../server/pyproject.toml#L47)). Even `CLAUDE_PROJECT_DIR` goes through a settings class, [`server/src/codehealth/config.py::107`](../server/src/codehealth/config.py#L107).
+- **Only `config.py` reads configuration.** Ruff bans `os.environ` and `os.getenv` everywhere else ([`server/pyproject.toml::47`](../server/pyproject.toml#L47)). Even `CLAUDE_PROJECT_DIR` goes through a settings class, [`server/src/codehealth/config.py::117`](../server/src/codehealth/config.py#L117).
 - **stdout belongs to MCP.** Logs go to stderr only ([`server/src/codehealth/logging_setup.py::20`](../server/src/codehealth/logging_setup.py#L20)), because one stray `print` on stdout would corrupt the JSON-RPC stream.
 
 ## 4. Startup: from `/plugin install` to a running server
@@ -189,7 +189,7 @@ Each flag is there for a reason:
 - `--frozen` installs exactly what `uv.lock` says and never rewrites it, so every user gets the tested dependency set. The first start builds a virtual environment inside the installed plugin (needs the network once); later starts are offline.
 - `--quiet` keeps uv's own output off the stream.
 
-The `codehealth` entry point is [`server/pyproject.toml::17`](../server/pyproject.toml#L17), which runs the pydantic-settings CLI ([`server/src/codehealth/cli.py::127`](../server/src/codehealth/cli.py#L127)). The `mcp` subcommand imports the server lazily, so the CLI's other commands never load the MCP SDK ([`server/src/codehealth/cli.py::81`](../server/src/codehealth/cli.py#L81)), then calls [`server/src/codehealth/server.py::134`](../server/src/codehealth/server.py#L134), which records an explicit `--repo` if one was given and calls `mcp.run()` (stdio).
+The `codehealth` entry point is [`server/pyproject.toml::17`](../server/pyproject.toml#L17), which runs the pydantic-settings CLI ([`server/src/codehealth/cli.py::139`](../server/src/codehealth/cli.py#L139)). The `mcp` subcommand imports the server lazily, so the CLI's other commands never load the MCP SDK ([`server/src/codehealth/cli.py::84`](../server/src/codehealth/cli.py#L84)), then calls [`server/src/codehealth/server.py::134`](../server/src/codehealth/server.py#L134), which records an explicit `--repo` if one was given and calls `mcp.run()` (stdio).
 
 ```mermaid
 sequenceDiagram
@@ -265,35 +265,35 @@ Every result model ends with a short markdown `summary` written by a helper at t
 
 ## 6. Configuration
 
-Configuration is a pydantic-settings model, [`server/src/codehealth/config.py::50`](../server/src/codehealth/config.py#L50), with every field defaulted, so a repo with no configuration works. Sources, highest priority first, are fixed in [`server/src/codehealth/config.py::77`](../server/src/codehealth/config.py#L77):
+Configuration is a pydantic-settings model, [`server/src/codehealth/config.py::50`](../server/src/codehealth/config.py#L50), with every field defaulted, so a repo with no configuration works. Sources, highest priority first, are fixed in [`server/src/codehealth/config.py::87`](../server/src/codehealth/config.py#L87):
 
 ```mermaid
 flowchart LR
-    I["1. init overrides<br/>(e.g. CLI --gate)"] --> E["2. CODEHEALTH_* env<br/>nested with __"]
+    I["1. init overrides<br/>(e.g. CLI --gate-is-fail)"] --> E["2. CODEHEALTH_* env<br/>nested with __"]
     E --> P["3. [tool.codehealth] in the<br/>analysed repo's pyproject.toml"]
     P --> D["4. field defaults"]
     X["dotenv and secrets files:<br/>not read"]:::off
     classDef off stroke-dasharray: 4 4
 ```
 
-Dotenv and secret-file sources are deliberately left out of the returned tuple ([`server/src/codehealth/config.py::88`](../server/src/codehealth/config.py#L88)).
+Dotenv and secret-file sources are deliberately left out of the returned tuple ([`server/src/codehealth/config.py::98`](../server/src/codehealth/config.py#L98)).
 
-**Reading the right `pyproject.toml`.** pydantic-settings builds sources inside a classmethod, which has no way to receive the repo root as an argument. `load_settings` solves this with a context variable: it sets `_REPO_ROOT` to the analysed repo, constructs `Settings`, and resets it in `finally` ([`server/src/codehealth/config.py::98`](../server/src/codehealth/config.py#L98)). The source factory reads the variable ([`server/src/codehealth/config.py::22`](../server/src/codehealth/config.py#L22)) and falls back to `cwd`. A missing `pyproject.toml` simply reads as empty.
+**Reading the right `pyproject.toml`.** pydantic-settings builds sources inside a classmethod, which has no way to receive the repo root as an argument. `load_settings` solves this with a context variable: it sets `_REPO_ROOT` to the analysed repo, constructs `Settings`, and resets it in `finally` ([`server/src/codehealth/config.py::108`](../server/src/codehealth/config.py#L108)). The source factory reads the variable ([`server/src/codehealth/config.py::22`](../server/src/codehealth/config.py#L22)) and falls back to `cwd`. A missing `pyproject.toml` simply reads as empty.
 
-**Strictness.** `Settings` and `Thresholds` forbid unknown keys ([`server/src/codehealth/config.py::55`](../server/src/codehealth/config.py#L55)), and any validation error becomes `CH003` with the pydantic message folded onto one line ([`server/src/codehealth/config.py::102`](../server/src/codehealth/config.py#L102)). A typo such as `treshold` fails loudly instead of being ignored.
+**Strictness.** `Settings` and `Thresholds` forbid unknown keys ([`server/src/codehealth/config.py::55`](../server/src/codehealth/config.py#L55)), and any validation error becomes `CH003` with the pydantic message folded onto one line ([`server/src/codehealth/config.py::112`](../server/src/codehealth/config.py#L112)). A typo such as `treshold` fails loudly instead of being ignored.
 
 | Setting | Default | Used by |
 |---|---|---|
 | `include` / `exclude` | `**/*.py` / `.venv`, `venv`, `node_modules`, `migrations`, `build`, `dist`, `__pycache__` | file selection ([`server/src/codehealth/analysis.py::70`](../server/src/codehealth/analysis.py#L70)) |
 | `hotspot_window` | `12 months ago` | hotspots, coupling |
-| `gate` | `warn` | CLI exit code for `delta` |
+| `gate_is_fail` | `false` | CLI exit code for `delta`. The older `gate = "warn"\|"fail"` is still read when `gate_is_fail` is not set in any source ([`server/src/codehealth/config.py::79`](../server/src/codehealth/config.py#L79)) |
 | `bulk_commit_files` | 30 | history filter |
 | `coupling_min_shared` / `coupling_min_percent` | 5 / 30.0 | coupling |
 | `base_branches` | `main`, `master`, `origin/main`, `origin/master` | default delta base |
 | `cache` / `cache_dir` | `true` / `~/.cache/codehealth` | [`server/src/codehealth/cache.py::72`](../server/src/codehealth/cache.py#L72) |
 | `thresholds.*` | see [section 7](#7-the-analyzer-from-source-text-to-a-score) | the analyzer |
 
-**The fingerprint.** [`server/src/codehealth/config.py::90`](../server/src/codehealth/config.py#L90) hashes only the thresholds, because they are the only settings that change a single file's score. Include and exclude globs, windows and the gate change which files are looked at, not what a file scores, so they stay out of the cache key and changing them never invalidates the cache.
+**The fingerprint.** [`server/src/codehealth/config.py::100`](../server/src/codehealth/config.py#L100) hashes only the thresholds, because they are the only settings that change a single file's score. Include and exclude globs, windows and the gate change which files are looked at, not what a file scores, so they stay out of the cache key and changing them never invalidates the cache.
 
 ## 7. The analyzer: from source text to a score
 
@@ -521,7 +521,7 @@ Note that a new warn smell in an existing file **fails** rather than warns, beca
 
 **Functions that got worse.** Separately from smells, [`server/src/codehealth/analysis.py::455`](../server/src/codehealth/analysis.py#L455) lists functions whose cyclomatic complexity, nesting, length, arguments, bool ops or bumps went up **and** now sit at 80 percent or more of their threshold ([`server/src/codehealth/analysis.py::468`](../server/src/codehealth/analysis.py#L468)). This catches a function creeping towards a smell before it becomes one. Without `detail`, five are kept per file.
 
-**Verdict and gate are different things.** The verdict describes the change; the gate decides what the CLI does about it. `DeltaResult` carries both, and `codehealth delta` exits 1 only when `gate` is `fail` and the verdict is `fail` ([`server/src/codehealth/cli.py::107`](../server/src/codehealth/cli.py#L107)). The MCP tool never fails a call because of the verdict.
+**Verdict and gate are different things.** The verdict describes the change; the gate decides what the CLI does about it. `DeltaResult` carries both, and `codehealth delta` exits 1 only when the gate is `fail` (`gate_is_fail = true`; the result reports it as `gate: "fail"`) and the verdict is `fail` ([`server/src/codehealth/cli.py::110`](../server/src/codehealth/cli.py#L110)). The MCP tool never fails a call because of the verdict.
 
 ## 12. Reading history: renames and bulk commits
 
@@ -730,16 +730,16 @@ There is one error type, [`server/src/codehealth/errors.py::6`](../server/src/co
 | `CH003` | `[tool.codehealth]` or a `CODEHEALTH_*` variable is invalid | [`server/src/codehealth/errors.py::30`](../server/src/codehealth/errors.py#L30) |
 | `CH004` | A `since` or `hotspot_window` value is not a date git understands | [`server/src/codehealth/errors.py::38`](../server/src/codehealth/errors.py#L38) |
 
-Over MCP a `CodeHealthError` becomes a `ToolError`, so the call returns `isError` with the message instead of crashing the server. In the CLI it prints `codehealth: <message>` to stderr and exits 2 ([`server/src/codehealth/cli.py::93`](../server/src/codehealth/cli.py#L93)). Some git calls run unchecked on purpose (`blob_at`, `try_resolve`, `merge_base`, `commit_before`, `is_shallow`) and return `None` or empty on failure, because "not there" is a normal answer for them. `log` runs unchecked too (a repo with no commits has no history), but only after `check_since` has rejected an unreadable window.
+Over MCP a `CodeHealthError` becomes a `ToolError`, so the call returns `isError` with the message instead of crashing the server. In the CLI it prints `codehealth: <message>` to stderr and exits 2 ([`server/src/codehealth/cli.py::96`](../server/src/codehealth/cli.py#L96)). Some git calls run unchecked on purpose (`blob_at`, `try_resolve`, `merge_base`, `commit_before`, `is_shallow`) and return `None` or empty on failure, because "not there" is a normal answer for them. `log` runs unchecked too (a repo with no commits has no history), but only after `check_since` has rejected an unreadable window.
 
 ## 17. The CLI
 
-[`server/src/codehealth/cli.py::65`](../server/src/codehealth/cli.py#L65) is a pydantic-settings `BaseSettings` with one `CliSubCommand` per analysis plus `mcp`, so every option is a typed flag in kebab case. Global options are `--repo` (default `.`) and `--log-level`. [`server/src/codehealth/cli.py::97`](../server/src/codehealth/cli.py#L97) dispatches on the subcommand type and calls the same `build()` and `CodeHealth` methods as the server; `delta` also accepts `--staged` and `--gate`, which is passed to `build` as an override. [`server/src/codehealth/cli.py::120`](../server/src/codehealth/cli.py#L120) prints the markdown summary, or the whole model with `--format json`.
+[`server/src/codehealth/cli.py::68`](../server/src/codehealth/cli.py#L68) is a pydantic-settings `BaseSettings` with one `CliSubCommand` per analysis plus `mcp`, so every option is a typed flag in kebab case. Global options are `--repo` (default `.`) and `--log-level`. [`server/src/codehealth/cli.py::100`](../server/src/codehealth/cli.py#L100) dispatches on the subcommand type and calls the same `build()` and `CodeHealth` methods as the server; `delta` also accepts `--staged` and `--gate-is-fail true|false` (or the older `--gate warn|fail`), which [`server/src/codehealth/cli.py::123`](../server/src/codehealth/cli.py#L123) passes to `build` as an override. [`server/src/codehealth/cli.py::132`](../server/src/codehealth/cli.py#L132) prints the markdown summary, or the whole model with `--format json`.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Success, including a failed delta under `gate = warn` |
-| 1 | `delta` with `gate = fail` and a failing file |
+| 0 | Success, including a failed delta under `gate_is_fail = false` |
+| 1 | `delta` with `gate_is_fail = true` and a failing file |
 | 2 | A `CodeHealthError` (CH001 to CH004) |
 
 The CLI is also reachable without installing the plugin: `uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth --help`.
@@ -785,6 +785,7 @@ flowchart LR
         TA["test_analyzer.py<br/>metrics, smells, boundaries, bands"]
         TGL["test_globs.py"]
         TPL["test_git.py: parse_log"]
+        TCF["test_config.py: gate_is_fail and the older gate"]
     end
     subgraph Fakes["Core over in-memory fakes"]
         FH["FakeHistory + FakeCache"] --> TAN["test_analysis.py<br/>compare_file, hotspots, coupling"]
@@ -801,7 +802,7 @@ flowchart LR
 ```
 
 - [`server/tests/fakes.py::30`](../server/tests/fakes.py#L30) and [`server/tests/fakes.py::10`](../server/tests/fakes.py#L10) implement the protocols in memory, so hotspot ranking, rename following, bulk skipping, trends and coupling percentages are tested with hand-built commit lists. `FakeCache` counts hits, which is how the cache is tested.
-- [`server/tests/conftest.py::29`](../server/tests/conftest.py#L29) creates throwaway git repos with a deterministic clock and commits. An autouse fixture points `CODEHEALTH_CACHE_DIR` at a temp folder so tests never touch `~/.cache` ([`server/tests/conftest.py::22`](../server/tests/conftest.py#L22)).
+- [`server/tests/conftest.py::71`](../server/tests/conftest.py#L71) creates throwaway git repos with a deterministic clock and commits. An autouse fixture points `CODEHEALTH_CACHE_DIR` at a temp folder so tests never touch `~/.cache` ([`server/tests/conftest.py::24`](../server/tests/conftest.py#L24)).
 - [`server/tests/test_server.py::11`](../server/tests/test_server.py#L11) drives the real `MCPServer` through the SDK's in-memory client and checks that all four tools are read-only and have output schemas.
 - [`server/tests/test_edge_cases.py`](../server/tests/test_edge_cases.py) holds one regression test for each sharp edge fixed in December 2026 (see [section 21](#21-known-limits-and-sharp-edges)).
 - [`server/tests/features/delta.feature::1`](../server/tests/features/delta.feature#L1) states the delta's contract in Gherkin: a deliberately worsened function fails, flattening it passes with the fix listed, and the gate (not the verdict) decides the exit code.

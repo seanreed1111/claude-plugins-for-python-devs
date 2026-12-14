@@ -56,7 +56,7 @@ uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#s
 codehealth review                      # every included file, worst first
 codehealth review src/pkg --detail     # one folder, every smell
 codehealth delta                       # this branch + uncommitted edits vs merge-base with main
-codehealth delta --staged --gate fail  # before a commit; exits 1 on a failed file
+codehealth delta --staged --gate-is-fail true  # before a commit; exits 1 on a failed file
 codehealth hotspots --since "6 months ago"
 codehealth coupling --path src/pkg/core.py
 codehealth --repo ../other-repo review --format json
@@ -86,14 +86,14 @@ Each function is parsed with Python's `ast`. The file score starts at 10 and los
 
 ## Configuration
 
-Everything has a default; a repo with no config works. Put overrides in the analysed repo's `pyproject.toml`, or set `CODEHEALTH_*` environment variables (for example `CODEHEALTH_GATE=fail`, `CODEHEALTH_THRESHOLDS__NESTING=5`), which win over the file:
+Everything has a default; a repo with no config works. Put overrides in the analysed repo's `pyproject.toml`, or set `CODEHEALTH_*` environment variables (for example `CODEHEALTH_GATE_IS_FAIL=true`, `CODEHEALTH_THRESHOLDS__NESTING=5`), which win over the file:
 
 ```toml
 [tool.codehealth]
 include = ["src/**/*.py", "tests/**/*.py"]   # default: every .py file
 exclude = ["**/migrations/**"]               # replaces the default list (.venv, venv, build, dist, migrations, ...)
 hotspot_window = "12 months ago"             # any git --since value
-gate = "warn"                                # "fail": codehealth delta exits 1 on a failed file
+gate_is_fail = false                         # true: codehealth delta exits 1 on a failed file
 bulk_commit_files = 30
 coupling_min_shared = 5
 coupling_min_percent = 30
@@ -110,6 +110,8 @@ arguments = 5
 module_lines = 600
 asserts = 8
 ```
+
+The older `gate = "warn"` or `"fail"` (`CODEHEALTH_GATE`, `delta --gate`) is still read when `gate_is_fail` is not set anywhere.
 
 An unknown key fails with error `CH003`, so typos don't pass silently. A `since` or `hotspot_window` git can't read fails with `CH004`.
 

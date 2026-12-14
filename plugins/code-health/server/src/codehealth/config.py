@@ -7,9 +7,9 @@ import hashlib
 import json
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Literal, override
+from typing import Literal, Self, override
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -58,8 +58,11 @@ class Settings(BaseSettings):
     include: list[str] = Field(default=["**/*.py"], description="Globs of files to analyse, relative to the repo root")
     exclude: list[str] = Field(default=DEFAULT_EXCLUDE, description="Globs to skip")
     hotspot_window: str = Field(default="12 months ago", description="git --since value for history")
-    gate: Literal["warn", "fail"] = Field(
-        default="warn", description="fail makes `codehealth delta` exit 1 on a failed file"
+    gate_is_fail: bool = Field(
+        default=False, description="true makes `codehealth delta` exit 1 on a failed file; false only warns"
+    )
+    gate: Literal["warn", "fail"] | None = Field(
+        default=None, description="Older name for gate_is_fail, read only when gate_is_fail is not set anywhere"
     )
     bulk_commit_files: int = Field(default=30, description="Commits touching more files are skipped as bulk changes")
     coupling_min_shared: int = 5
@@ -71,6 +74,13 @@ class Settings(BaseSettings):
     cache: bool = Field(default=True, description="Keep file results in a SQLite cache under cache_dir")
     cache_dir: Path = Field(default=Path.home() / ".cache" / "codehealth")
     thresholds: Thresholds = Thresholds()
+
+    @model_validator(mode="after")
+    def _read_older_gate(self) -> Self:
+        """CODEHEALTH_GATE / gate = "warn"|"fail" still work; gate_is_fail, set in any source, wins."""
+        if self.gate is not None and "gate_is_fail" not in self.model_fields_set:
+            self.gate_is_fail = self.gate == "fail"
+        return self
 
     @classmethod
     @override

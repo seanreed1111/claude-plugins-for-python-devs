@@ -202,7 +202,7 @@ class CodeHealth:
             base_label=base_label,
             target=target,
             verdict=verdict,
-            gate=self.settings.gate,
+            gate="fail" if self.settings.gate_is_fail else "warn",
             files=files,
             thresholds=self.settings.thresholds.model_dump(),
             summary=_delta_summary(files, verdict, base_label, target),

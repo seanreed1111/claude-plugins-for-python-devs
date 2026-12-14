@@ -2,7 +2,7 @@
 and subagent, checks after each Python edit, and a review before Claude stops.
 
 `gate.py context` runs on SessionStart and SubagentStart. It adds `standing-rules.md` (next to this
-file) to Claude's context. Turn it off in one repo with `PYTHON_DEV_TOOLKIT_RULES=off`.
+file) to Claude's context. Turn it off in one repo with `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false`.
 
 `gate.py edit` runs on PostToolUse for Edit and Write. For a `.py` file it runs ruff, ty and the
 file's tests with the project's own tools, and feeds any failure back to Claude. It also records
@@ -18,8 +18,10 @@ validator. While one is running, the Stop hook does not block (Claude starts it 
 ends its turn, so a block would only cost a turn), and the review is recorded when the validator stops.
 
 Both are on by default and return at once when there is nothing to check. Turn them off in one
-repo with `PYTHON_DEV_TOOLKIT_HOOKS=off`. Each switch is read from the environment or from the `env`
-block of the repo's `.claude/settings.json` or `.claude/settings.local.json`.
+repo with `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`. Each switch is read from the environment or from the
+`env` block of the repo's `.claude/settings.json` or `.claude/settings.local.json`. On/off switches
+take `true` or `false`; the older names without `_IS_ON` (`PYTHON_DEV_TOOLKIT_HOOKS=off`,
+`PYTHON_DEV_TOOLKIT_RULES=off`, `PYTHON_DEV_TOOLKIT_MUTMUT=1`) are still read when the new one is unset.
 
 Standard library only; Python 3.11+.
 """
@@ -84,14 +86,27 @@ def setting(project: Path, name: str) -> str | None:
     return None
 
 
-def is_off(project: Path, name: str = "PYTHON_DEV_TOOLKIT_HOOKS") -> bool:
-    value = setting(project, name)
-    return value is not None and value.strip().lower() in OFF_VALUES
+def is_on(project: Path, name: str, *, default: bool) -> bool:
+    """An on/off switch. `<name>_IS_ON` set to `true` or `false` decides; any other value is ignored.
+
+    Unset, the older `<name>` still counts, as it did before the switches were booleans: for a switch
+    that is on by default (HOOKS, RULES), one of OFF_VALUES turns it off; for one that is off by
+    default (MUTMUT), `1` turns it on.
+    """
+    new = setting(project, f"{name}_IS_ON")
+    if new is not None and new.strip().lower() in ("true", "false"):
+        return new.strip().lower() == "true"
+    old = setting(project, name)
+    if old is None:
+        return default
+    if default:
+        return old.strip().lower() not in OFF_VALUES
+    return old.strip() == "1"
 
 
 def context(payload: dict, project: Path) -> int:
     """Add the user's standing rules to the context of a new session or subagent."""
-    if is_off(project, "PYTHON_DEV_TOOLKIT_RULES"):
+    if not is_on(project, "PYTHON_DEV_TOOLKIT_RULES", default=True):
         return 0
     event = payload.get("hook_event_name")
     if event not in ("SessionStart", "SubagentStart"):
@@ -514,7 +529,7 @@ def stop(payload: dict, project: Path) -> int:
     names = ", ".join(relative_names(pending, project))
     reviewed = [p for p in files if p not in pending]
     first, rechecks = split_by_review(folder, pending)
-    mutmut = setting(project, "PYTHON_DEV_TOOLKIT_MUTMUT") == "1"
+    mutmut = is_on(project, "PYTHON_DEV_TOOLKIT_MUTMUT", default=False)
     if not rechecks:
         since = " and their changes since HEAD" if in_git else ""
         kind = ""
@@ -918,7 +933,7 @@ def main() -> int:
     # The rules have their own switch, so turning the checks off keeps them.
     if mode == "context":
         return context(payload, project)
-    if is_off(project):
+    if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):
         return 0
     if mode == "edit":
         return edit(payload, project)

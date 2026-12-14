@@ -1,5 +1,5 @@
 {
-  "description": "python-dev-toolkit: the user's standing rules (hooks/standing-rules.md) at the start of each session and subagent; ruff, ty and the module's tests after each Python edit; an ai-code-validator review before Claude stops when Python files changed (no block while that review is running). Off in a repo with PYTHON_DEV_TOOLKIT_RULES=off (rules) or PYTHON_DEV_TOOLKIT_HOOKS=off (checks and review).",
+  "description": "python-dev-toolkit: the user's standing rules (hooks/standing-rules.md) at the start of each session and subagent; ruff, ty and the module's tests after each Python edit; an ai-code-validator review before Claude stops when Python files changed (no block while that review is running). Off in a repo with PYTHON_DEV_TOOLKIT_RULES_IS_ON=false (rules) or PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false (checks and review).",
   "hooks": {
     "SessionStart": [
       {

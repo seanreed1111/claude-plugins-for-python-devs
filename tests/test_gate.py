@@ -205,6 +205,7 @@ class StopCase(unittest.TestCase):
         for name in (
             "PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES",
             "PYTHON_DEV_TOOLKIT_MUTMUT",
+            "PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON",
         ):
             os.environ.pop(name, None)
         git(self.project, "init", "-q", "-b", "main")
@@ -547,7 +548,11 @@ class ReviewInFlight(StopCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout
 
-        run_hook("review-start", PYTHON_DEV_TOOLKIT_HOOKS="off")
+        run_hook("review-start", PYTHON_DEV_TOOLKIT_HOOKS_IS_ON="false")
+        self.assertFalse((self.folder / "inflight").exists())
+        run_hook(
+            "review-start", PYTHON_DEV_TOOLKIT_HOOKS="off"
+        )  # the older name still works
         self.assertFalse((self.folder / "inflight").exists())
         run_hook("review-start")
         self.assertTrue((self.folder / "inflight" / "a1").is_dir())
@@ -555,6 +560,111 @@ class ReviewInFlight(StopCase):
         run_hook("review-stop")
         self.assertEqual(self.snapshots(), 1)
         self.assertFalse((self.folder / "inflight" / "a1").exists())
+
+
+class Switches(unittest.TestCase):
+    """On/off switches are true/false `<NAME>_IS_ON` variables; the older names still count."""
+
+    NAMES = (
+        "PYTHON_DEV_TOOLKIT_HOOKS",
+        "PYTHON_DEV_TOOLKIT_RULES",
+        "PYTHON_DEV_TOOLKIT_MUTMUT",
+    )
+
+    def setUp(self) -> None:
+        self.gate = load_gate()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.project = Path(tmp.name)
+        saved = {
+            name: os.environ.pop(name, None)
+            for base in self.NAMES
+            for name in (base, f"{base}_IS_ON")
+        }
+        self.addCleanup(
+            lambda: os.environ.update({k: v for k, v in saved.items() if v is not None})
+        )
+
+    def is_on(self, name: str, default: bool, **env: str) -> bool:
+        with mock.patch.dict(os.environ, env):
+            return self.gate.is_on(self.project, name, default=default)
+
+    def test_unset_switches_keep_their_defaults(self) -> None:
+        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_HOOKS", True))
+        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_RULES", True))
+        self.assertFalse(self.is_on("PYTHON_DEV_TOOLKIT_MUTMUT", False))
+
+    def test_the_is_on_name_takes_true_or_false(self) -> None:
+        for name, default in (
+            ("PYTHON_DEV_TOOLKIT_HOOKS", True),
+            ("PYTHON_DEV_TOOLKIT_RULES", True),
+            ("PYTHON_DEV_TOOLKIT_MUTMUT", False),
+        ):
+            for value, expected in (("true", True), ("false", False), (" TRUE ", True)):
+                with self.subTest(name=name, value=value):
+                    self.assertEqual(
+                        self.is_on(name, default, **{f"{name}_IS_ON": value}), expected
+                    )
+
+    def test_the_older_names_still_work(self) -> None:
+        self.assertFalse(
+            self.is_on("PYTHON_DEV_TOOLKIT_HOOKS", True, PYTHON_DEV_TOOLKIT_HOOKS="off")
+        )
+        self.assertFalse(
+            self.is_on("PYTHON_DEV_TOOLKIT_RULES", True, PYTHON_DEV_TOOLKIT_RULES="0")
+        )
+        self.assertTrue(
+            self.is_on(
+                "PYTHON_DEV_TOOLKIT_MUTMUT", False, PYTHON_DEV_TOOLKIT_MUTMUT="1"
+            )
+        )
+
+    def test_the_is_on_name_wins_over_the_older_name(self) -> None:
+        env = {
+            "PYTHON_DEV_TOOLKIT_HOOKS": "off",
+            "PYTHON_DEV_TOOLKIT_HOOKS_IS_ON": "true",
+        }
+        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_HOOKS", True, **env))
+
+    def test_a_value_other_than_true_or_false_is_ignored(self) -> None:
+        for value in ("1", "yes", "off", ""):
+            with self.subTest(value=value):
+                self.assertTrue(
+                    self.is_on(
+                        "PYTHON_DEV_TOOLKIT_HOOKS",
+                        True,
+                        PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=value,
+                    )
+                )
+                self.assertFalse(
+                    self.is_on(
+                        "PYTHON_DEV_TOOLKIT_MUTMUT",
+                        False,
+                        PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=value,
+                    )
+                )
+
+    def test_a_switch_can_come_from_the_repos_settings_file(self) -> None:
+        settings = self.project / ".claude"
+        settings.mkdir()
+        (settings / "settings.local.json").write_text(
+            json.dumps({"env": {"PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON": "true"}}),
+            encoding="utf-8",
+        )
+        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_MUTMUT", False))
+
+    def test_rules_off_adds_nothing_to_the_context(self) -> None:
+        payload = {"hook_event_name": "SessionStart"}
+        out = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"PYTHON_DEV_TOOLKIT_RULES_IS_ON": "false"}),
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(self.gate.context(payload, self.project), 0)
+        self.assertEqual(out.getvalue(), "")
+        with contextlib.redirect_stdout(out):
+            self.gate.context(payload, self.project)
+        self.assertIn("Two-way environment variables are booleans", out.getvalue())
 
 
 class PluginFiles(unittest.TestCase):
@@ -876,7 +986,7 @@ class ValidateReport(unittest.TestCase):
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            env={**os.environ, "PYTHON_DEV_TOOLKIT_HOOKS": "off"},
+            env={**os.environ, "PYTHON_DEV_TOOLKIT_HOOKS_IS_ON": "false"},
             check=False,
             timeout=120,
         )

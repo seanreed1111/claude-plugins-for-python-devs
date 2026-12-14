@@ -46,10 +46,12 @@ The hooks are on in every repo where the plugin is installed. The edit and Stop 
 **Turn the edit and Stop hooks off in one repo** (skills, agent and standing rules stay on) with this in the repo's `.claude/settings.json` (everyone) or `.claude/settings.local.json` (just you), or by exporting the variable in your shell:
 
 ```json
-{ "env": { "PYTHON_DEV_TOOLKIT_HOOKS": "off" } }
+{ "env": { "PYTHON_DEV_TOOLKIT_HOOKS_IS_ON": "false" } }
 ```
 
-Set `PYTHON_DEV_TOOLKIT_RULES` to `off` the same way to leave out the standing rules in that repo. Set `PYTHON_DEV_TOOLKIT_MUTMUT` to `1` the same way to have the Stop hook also ask for mutation testing of the changed modules. Set `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` the same way to the number of changed lines (added plus removed, since the last review or `HEAD`) below which the Stop hook does not ask for a review; the default is `5`, and `0` reviews every change. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit).
+Set `PYTHON_DEV_TOOLKIT_RULES_IS_ON` to `false` the same way to leave out the standing rules in that repo. Set `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` to `true` the same way to have the Stop hook also ask for mutation testing of the changed modules. Set `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` the same way to the number of changed lines (added plus removed, since the last review or `HEAD`) below which the Stop hook does not ask for a review; the default is `5`, and `0` reviews every change. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit).
+
+The on/off switches take `true` or `false`; any other value is ignored. The older names still work when the `_IS_ON` name is unset: `PYTHON_DEV_TOOLKIT_HOOKS=off`, `PYTHON_DEV_TOOLKIT_RULES=off` and `PYTHON_DEV_TOOLKIT_MUTMUT=1`.
 
 ## Install
 

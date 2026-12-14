@@ -295,16 +295,16 @@ sequenceDiagram
 The dispatch order is the design:
 
 1. {{hooks/gate.py|if mode == "context":}} goes first, before the checks' off switch, so turning the checks off keeps the rules.
-2. {{hooks/gate.py|if is_off(project):}} then returns 0 for `edit`, `stop`, `review-start` and `review-stop` when `PYTHON_DEV_TOOLKIT_HOOKS` is off.
+2. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start` and `review-stop` when the hooks are off.
 3. Unknown modes return 0.
 
-**Reading a switch.** {{hooks/gate.py|def setting(}} looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. {{hooks/gate.py|def is_off(}} treats {{hooks/gate.py|OFF_VALUES = }} (`0`, `off`, `false`, `no`, any case) as off.
+**Reading a switch.** {{hooks/gate.py|def setting(}} looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. {{hooks/gate.py|def is_on(}} reads an on/off switch: `<NAME>_IS_ON` set to `true` or `false` (any case) decides, and any other value is ignored. When it is unset, the older `<NAME>` still counts as it did before the switches were booleans: for HOOKS and RULES, one of {{hooks/gate.py|OFF_VALUES = }} (`0`, `off`, `false`, `no`) turns them off; for MUTMUT, `1` turns it on. So the new name wins over the old one wherever each is set.
 
 | Switch | Default | Effect when set |
 |---|---|---|
-| `PYTHON_DEV_TOOLKIT_HOOKS=off` | on | `edit`, `stop`, `review-start` and `review-stop` return at once |
-| `PYTHON_DEV_TOOLKIT_RULES=off` | on | `context` adds nothing |
-| `PYTHON_DEV_TOOLKIT_MUTMUT=1` | unset | The Stop hook's request also asks for mutmut on the changed modules |
+| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_HOOKS=off`) | true | `edit`, `stop`, `review-start` and `review-stop` return at once |
+| `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_RULES=off`) | true | `context` adds nothing |
+| `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` (older: `PYTHON_DEV_TOOLKIT_MUTMUT=1`) | false | The Stop hook's request also asks for mutmut on the changed modules |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
 
 ## 10. Standing rules: the context hook
@@ -320,7 +320,7 @@ Why a hook rather than another mechanism, given what a plugin can ship:
 | An output style forced by the plugin | Replaces the user's own output style and drops Claude Code's coding instructions |
 | **A SessionStart and SubagentStart hook** | Runs on every session start, resume, `/clear` and compaction, and on every subagent. Chosen |
 
-The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 300 words today, well under the 10,000-character cap on added context. Today it holds three rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a `bool` named `<NAME>_IS_<VALUE>` for what `true` means, while a choice that can grow past two (an adapter name) stays a `Literal[...]`. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`, the third into `python-project-setup`, its {{skills/python-project-setup/templates/settings.py}} template and `protocol-adapter`), so it holds even with `PYTHON_DEV_TOOLKIT_RULES=off`.
+The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 300 words today, well under the 10,000-character cap on added context. Today it holds three rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a `bool` named `<NAME>_IS_<VALUE>` for what `true` means, while a choice that can grow past two (an adapter name) stays a `Literal[...]`. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`, the third into `python-project-setup`, its {{skills/python-project-setup/templates/settings.py}} template and `protocol-adapter`), so it holds even with `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false`.
 
 ## 11. The edit hook: checks after every Python edit
 
@@ -472,7 +472,7 @@ The `codehealth` job covers the other plugin only. The `hooks` job runs `gate.py
 
 **Add an edit check.** Add a step in {{hooks/gate.py|def edit(}} after the ty step: find the tool with `tool()`, run it with `run()`, append to `failures` on a non-zero exit. Keep the rules the existing steps follow: the project's own copy or `PATH`, skip silently when missing, no shell, output through `tail()`. If the step can be slow, check that the steps' worst case stays under the hook timeout in {{hooks/hooks.json|"timeout": 300}}. Add a test to {{tests/test_gate.py}} with a stand-in tool on `PATH`, as the existing tests do with {{tests/test_gate.py|def fake_tool(}}.
 
-**Add a hook event.** Add the event to `hooks.json` with `gate.py <mode>`, add the mode to `main()`, and decide whether `PYTHON_DEV_TOOLKIT_HOOKS` turns it off (place it after {{hooks/gate.py|if is_off(project):}}) or it gets its own switch (place it before, as `context` does).
+**Add a hook event.** Add the event to `hooks.json` with `gate.py <mode>`, add the mode to `main()`, and decide whether `PYTHON_DEV_TOOLKIT_HOOKS` turns it off (place it after {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}}) or it gets its own switch (place it before, as `context` does).
 
 **Change what the validator does.** Change the checklist in `ai-code-test-gaps` when the change is about what a review looks for, since the agent, the skill's users and `code-health` all read it. Change {{agents/ai-code-validator.md}} only for how it runs as a reviewer: inputs, commands, return format.
 
@@ -489,7 +489,7 @@ Options for where a new piece of behaviour goes, and the recommendation:
 
 ## 18. Known limits and sharp edges
 
-Found while writing this document. The first is fixed; the rest are documented with a recommendation.
+Found while writing this document. The first and seventh are fixed; the rest are documented with a recommendation.
 
 **1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ({{hooks/gate.py|python = tool(project, "python") or tool(project, "python3")|1}}), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: {{tests/test_gate.py|def test_failing_tests_are_reported_when_only_python3_is_on_path(}}.
 
@@ -512,15 +512,7 @@ Found while writing this document. The first is fixed; the rest are documented w
 
 **6. Small doc drift.** The README's layout block lists `hooks.json` as "PostToolUse (Edit, Write) and Stop hooks" and leaves out `standing-rules.md`, and the `ai-code-test-gaps` skill speaks of "two hooks" (it means the two that run its checks). Updated in the README with this document; the skill's wording is accurate for its scope.
 
-**7. The plugin's own switches predate the two-way env var rule.** `PYTHON_DEV_TOOLKIT_HOOKS` and `PYTHON_DEV_TOOLKIT_RULES` take `off` (or `0`, `false`, `no`) and `PYTHON_DEV_TOOLKIT_MUTMUT` takes `1`, read by {{hooks/gate.py|def is_off(}} and {{hooks/gate.py|mutmut = setting(project, "PYTHON_DEV_TOOLKIT_MUTMUT") == "1"}}. Each has only two values, so under the standing rule each would be a `true`/`false` variable named for what `true` means. They were left as they are when the rule was added, because users already set them in their repos' `.claude/settings*.json`.
-
-| Option | Fits because | Trade-off |
-|---|---|---|
-| Keep the names and values as they are | Nothing changes for repos that set them | The plugin breaks the rule it adds to every session |
-| Add `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, `PYTHON_DEV_TOOLKIT_RULES_IS_ON` and `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` (`true`/`false`), and keep reading the old names when the new one is unset | One small reader beside {{hooks/gate.py|def setting(}}; old settings keep working | Two names per switch until the old ones are dropped |
-| Rename with no fallback | The least code | Repos that turned the hooks off with the old name get them back on, silently |
-
-**Recommendation:** the second. It brings the plugin in line with its own rule without turning anything back on in a repo that set the old names; the README would list the new names and mark the old ones as still read.
+**7. Fixed: the plugin's own switches predated the two-way env var rule.** `PYTHON_DEV_TOOLKIT_HOOKS` and `PYTHON_DEV_TOOLKIT_RULES` took `off` and `PYTHON_DEV_TOOLKIT_MUTMUT` took `1`, though each has only two values. The user chose, on 2026-12-14, to add true/false names and keep reading the old ones: `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, `PYTHON_DEV_TOOLKIT_RULES_IS_ON` and `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON`, read by {{hooks/gate.py|def is_on(}} (section 9), with the old names used only when the new one is unset, so no repo that set them changes behaviour. Tested in {{tests/test_gate.py|class Switches(}}. The `code-health` plugin's `CODEHEALTH_GATE=warn|fail` got the same treatment as `CODEHEALTH_GATE_IS_FAIL`.
 
 ## 19. Quick index for agents
 
@@ -533,7 +525,7 @@ Found while writing this document. The first is fixed; the rest are documented w
 | Change how architecture references are written or built | {{skills/architecture-reference/SKILL.md}}, {{skills/architecture-reference/templates/build_architecture.py}} |
 | Add or change a standing rule | {{hooks/standing-rules.md}} |
 | Change which events run the hooks, or their timeouts | {{hooks/hooks.json}} |
-| Change an off switch or how it is read | {{hooks/gate.py|def setting(}}, {{hooks/gate.py|def is_off(}} |
+| Change an off switch or how it is read | {{hooks/gate.py|def setting(}}, {{hooks/gate.py|def is_on(}} |
 | Change the checks after an edit | {{hooks/gate.py|def edit(}} |
 | Change which tests run for a module | {{hooks/gate.py|def tests_for(}} |
 | Change how tools are found | {{hooks/gate.py|def tool(}} |

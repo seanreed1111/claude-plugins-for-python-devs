@@ -77,7 +77,7 @@ uv build            # proves hatchling finds the package and the version; list t
 uv run <project-name> --help
 ```
 
-While you work, the plugin's hooks run `ruff`, `ty` and the edited module's tests after each Python edit, and ask for an `ai-code-validator` review before finishing when Python files changed (`ai-code-test-gaps` skill, "The plugin's hooks"). They use the tools installed in the project's `.venv`, so `uv sync` first. They are on by default; to turn them off in one repo, add `{"env": {"PYTHON_DEV_TOOLKIT_HOOKS": "off"}}` to its `.claude/settings.json` or `.claude/settings.local.json`.
+While you work, the plugin's hooks run `ruff`, `ty` and the edited module's tests after each Python edit, and ask for an `ai-code-validator` review before finishing when Python files changed (`ai-code-test-gaps` skill, "The plugin's hooks"). They use the tools installed in the project's `.venv`, so `uv sync` first. They are on by default; to turn them off in one repo, add `{"env": {"PYTHON_DEV_TOOLKIT_HOOKS_IS_ON": "false"}}` to its `.claude/settings.json` or `.claude/settings.local.json`.
 
 ## 7. CI and repository security
 

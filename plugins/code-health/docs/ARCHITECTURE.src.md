@@ -266,7 +266,7 @@ Configuration is a pydantic-settings model, {{server/src/codehealth/config.py|cl
 
 ```mermaid
 flowchart LR
-    I["1. init overrides<br/>(e.g. CLI --gate)"] --> E["2. CODEHEALTH_* env<br/>nested with __"]
+    I["1. init overrides<br/>(e.g. CLI --gate-is-fail)"] --> E["2. CODEHEALTH_* env<br/>nested with __"]
     E --> P["3. [tool.codehealth] in the<br/>analysed repo's pyproject.toml"]
     P --> D["4. field defaults"]
     X["dotenv and secrets files:<br/>not read"]:::off
@@ -283,7 +283,7 @@ Dotenv and secret-file sources are deliberately left out of the returned tuple (
 |---|---|---|
 | `include` / `exclude` | `**/*.py` / `.venv`, `venv`, `node_modules`, `migrations`, `build`, `dist`, `__pycache__` | file selection ({{server/src/codehealth/analysis.py|def _selected(}}) |
 | `hotspot_window` | `12 months ago` | hotspots, coupling |
-| `gate` | `warn` | CLI exit code for `delta` |
+| `gate_is_fail` | `false` | CLI exit code for `delta`. The older `gate = "warn"\|"fail"` is still read when `gate_is_fail` is not set in any source ({{server/src/codehealth/config.py|def _read_older_gate(}}) |
 | `bulk_commit_files` | 30 | history filter |
 | `coupling_min_shared` / `coupling_min_percent` | 5 / 30.0 | coupling |
 | `base_branches` | `main`, `master`, `origin/main`, `origin/master` | default delta base |
@@ -518,7 +518,7 @@ Note that a new warn smell in an existing file **fails** rather than warns, beca
 
 **Functions that got worse.** Separately from smells, {{server/src/codehealth/analysis.py|def _functions_worse(}} lists functions whose cyclomatic complexity, nesting, length, arguments, bool ops or bumps went up **and** now sit at 80 percent or more of their threshold ({{server/src/codehealth/analysis.py|near_limit = value >= limit * 0.8}}). This catches a function creeping towards a smell before it becomes one. Without `detail`, five are kept per file.
 
-**Verdict and gate are different things.** The verdict describes the change; the gate decides what the CLI does about it. `DeltaResult` carries both, and `codehealth delta` exits 1 only when `gate` is `fail` and the verdict is `fail` ({{server/src/codehealth/cli.py|return 1 if delta.gate == "fail"}}). The MCP tool never fails a call because of the verdict.
+**Verdict and gate are different things.** The verdict describes the change; the gate decides what the CLI does about it. `DeltaResult` carries both, and `codehealth delta` exits 1 only when the gate is `fail` (`gate_is_fail = true`; the result reports it as `gate: "fail"`) and the verdict is `fail` ({{server/src/codehealth/cli.py|return 1 if delta.gate == "fail"}}). The MCP tool never fails a call because of the verdict.
 
 ## 12. Reading history: renames and bulk commits
 
@@ -731,12 +731,12 @@ Over MCP a `CodeHealthError` becomes a `ToolError`, so the call returns `isError
 
 ## 17. The CLI
 
-{{server/src/codehealth/cli.py|class Cli(}} is a pydantic-settings `BaseSettings` with one `CliSubCommand` per analysis plus `mcp`, so every option is a typed flag in kebab case. Global options are `--repo` (default `.`) and `--log-level`. {{server/src/codehealth/cli.py|def _run(}} dispatches on the subcommand type and calls the same `build()` and `CodeHealth` methods as the server; `delta` also accepts `--staged` and `--gate`, which is passed to `build` as an override. {{server/src/codehealth/cli.py|def _emit(}} prints the markdown summary, or the whole model with `--format json`.
+{{server/src/codehealth/cli.py|class Cli(}} is a pydantic-settings `BaseSettings` with one `CliSubCommand` per analysis plus `mcp`, so every option is a typed flag in kebab case. Global options are `--repo` (default `.`) and `--log-level`. {{server/src/codehealth/cli.py|def _run(}} dispatches on the subcommand type and calls the same `build()` and `CodeHealth` methods as the server; `delta` also accepts `--staged` and `--gate-is-fail true|false` (or the older `--gate warn|fail`), which {{server/src/codehealth/cli.py|def _gate_override(}} passes to `build` as an override. {{server/src/codehealth/cli.py|def _emit(}} prints the markdown summary, or the whole model with `--format json`.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Success, including a failed delta under `gate = warn` |
-| 1 | `delta` with `gate = fail` and a failing file |
+| 0 | Success, including a failed delta under `gate_is_fail = false` |
+| 1 | `delta` with `gate_is_fail = true` and a failing file |
 | 2 | A `CodeHealthError` (CH001 to CH004) |
 
 The CLI is also reachable without installing the plugin: `uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth --help`.
@@ -782,6 +782,7 @@ flowchart LR
         TA["test_analyzer.py<br/>metrics, smells, boundaries, bands"]
         TGL["test_globs.py"]
         TPL["test_git.py: parse_log"]
+        TCF["test_config.py: gate_is_fail and the older gate"]
     end
     subgraph Fakes["Core over in-memory fakes"]
         FH["FakeHistory + FakeCache"] --> TAN["test_analysis.py<br/>compare_file, hotspots, coupling"]
