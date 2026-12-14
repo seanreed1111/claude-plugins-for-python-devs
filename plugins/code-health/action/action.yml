@@ -1,0 +1,68 @@
+# code-health delta for CI: scores the Python files a pull request or push changed, before and after,
+# and reports what got worse in the job summary and as annotations on the changed lines.
+#
+# Use it after actions/checkout with fetch-depth: 0, pinned to a commit of this repository:
+#
+#   - uses: actions/checkout@<sha>
+#     with:
+#       fetch-depth: 0
+#       persist-credentials: false
+#   - uses: seanreed1111/claude-plugins-for-python-devs/plugins/code-health/action@<sha>
+#
+# The action runs the codehealth server in ../server from the same commit as this file, so one SHA
+# pins both. It reads the gate like `codehealth delta` does locally: CODEHEALTH_GATE_IS_FAIL, then
+# gate_is_fail under [tool.codehealth] in the repo's pyproject.toml, else warn mode, which never
+# fails the job. An error in codehealth itself (exit code 2) always fails it.
+name: code-health delta
+description: Report the code health change of each push and pull request; warns by default, fails on request.
+
+runs:
+  using: composite
+  steps:
+    - name: Install uv 0.13.15
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.13.15"
+        enable-cache: false
+
+    - name: codehealth delta
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PUSH_BEFORE: ${{ github.event.before }}
+        SERVER: ${{ github.action_path }}/../server
+        REPORT: ${{ github.action_path }}/report.py
+        # Keeps the server's environment out of the checked-out repository.
+        UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/codehealth-venv
+      run: |
+        set -euo pipefail
+        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+          echo "::error title=code-health::Needs the full history: set fetch-depth: 0 on actions/checkout."
+          exit 2
+        fi
+
+        # What changed: a pull request's merge commit against its first parent (the base branch as merged),
+        # a push against the commit it replaced. Otherwise codehealth's own default: the merge-base with main.
+        base=""
+        note=""
+        case "$EVENT_NAME" in
+          pull_request)
+            if [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -ge 3 ]; then base="HEAD^1"; fi
+            ;;
+          push)
+            if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] \
+              && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              base="$PUSH_BEFORE"
+            else
+              note="This push has no earlier commit to compare with (a new branch or a rewritten history), so the base is the merge-base with main."
+            fi
+            ;;
+        esac
+        args=(delta --target HEAD --format json)
+        if [ -n "$base" ]; then args+=(--base "$base"); fi
+
+        out="$RUNNER_TEMP/codehealth-delta.json"
+        code=0
+        uv run --frozen --no-dev --quiet --project "$SERVER" codehealth --repo "$GITHUB_WORKSPACE" "${args[@]}" > "$out" || code=$?
+        python3 -I "$REPORT" "$out" "$GITHUB_STEP_SUMMARY" "$code" "$note"
+        exit "$code"

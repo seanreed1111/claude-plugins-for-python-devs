@@ -1,4 +1,4 @@
-# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
+# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows, the code-health CI action on this repo's own changes, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
 # Same workflow as skills/ci-checks/templates/checks.yml, with ruff pinned here because this repo has no uv.lock.
 name: checks
 
@@ -80,6 +80,21 @@ jobs:
         run: uv run --frozen ty check
       - name: ARCHITECTURE.md is current
         run: uv run --frozen python ../docs/build_architecture.py --check
+
+  # code-health's CI action (plugins/code-health/action) on this repo's own changes, run from the commit being
+  # tested, so every change to the action is tried here first; other repos pin it to a commit (ci-checks template).
+  # Warn mode: findings go to the job summary and the changed lines, and never fail the job.
+  code-health:
+    runs-on: ubuntu-latest
+    env:
+      CODEHEALTH_GATE_IS_FAIL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the delta compares with an earlier commit
+          persist-credentials: false
+      - name: code-health delta
+        uses: $/plugins/code-health/action
 
   # python-dev-toolkit's hook script, tested with the standard library only, like the script itself.
   hooks:
