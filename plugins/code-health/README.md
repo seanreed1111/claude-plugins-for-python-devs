@@ -4,7 +4,20 @@ A Claude Code plugin that brings three CodeScene ideas to your Python repos, loc
 
 This is v0 from the intent doc "Code health MCP server and plugin: intent" (December 2026).
 
-For how it works inside, with diagrams and links into the code, see the [architecture reference](docs/ARCHITECTURE.md).
+For how it works inside, with diagrams and links into the code, see the [architecture reference](docs/ARCHITECTURE.md). It is one of two plugins in the `seanreed1111` marketplace; the [repository README](../../README.md) covers both.
+
+## Contents
+
+- [Install](#install)
+- [What you get](#what-you-get)
+  - [Try it on a repo](#try-it-on-a-repo)
+- [Run it in CI](#run-it-in-ci)
+- [How it scores](#how-it-scores)
+- [Configuration](#configuration)
+- [Troubleshooting](#troubleshooting)
+- [Versions](#versions)
+- [Not in v0](#not-in-v0)
+- [Working on it](#working-on-it)
 
 ## Install
 
@@ -24,7 +37,7 @@ claude plugin install code-health@seanreed1111
 
 If you added the marketplace before this plugin existed, run `claude plugin marketplace update seanreed1111` first. The first time the server starts, `uv run` builds its environment inside the installed plugin from the committed `uv.lock` (a few seconds, needs the network once); after that it starts offline. Run `/mcp` to see `plugin:code-health:codehealth` connected.
 
-It installs at user scope, so it works in every repo. It is separate from `python-dev-toolkit` and works without it, but the skills hand test gaps to `python-dev-toolkit`'s `ai-code-test-gaps` skill and `ai-code-validator` agent when that plugin is installed, so install both.
+It installs at user scope, so it works in every repo. Like `python-dev-toolkit`, it pins no version: each install tracks the latest commit on `main`, and `claude plugin update code-health@seanreed1111` (or the marketplace's auto-update) picks up new pushes. It is separate from `python-dev-toolkit` and works without it, but the skills hand test gaps to `python-dev-toolkit`'s `ai-code-test-gaps` skill and `ai-code-validator` agent when that plugin is installed, so install both.
 
 ## What you get
 
@@ -143,7 +156,7 @@ The older `gate = "warn"` or `"fail"` (`CODEHEALTH_GATE`, `delta --gate`) is sti
 
 An unknown key fails with error `CH003`, so typos don't pass silently. A `since` or `hotspot_window` git can't read fails with `CH004`.
 
-**Cache**: one SQLite file per repo under `~/.cache/codehealth/<repo id>/`, keyed by git blob id plus the analyzer version and thresholds, so identical content is never analysed twice, across branches, history and uncommitted files. Nothing is written into the repo. Delete the folder to reset it; set `cache = false` to turn it off.
+**Cache**: one SQLite file per repo under `~/.cache/codehealth/<repo id>/`, keyed by git blob id plus the analyzer version and thresholds, so identical content is never analysed twice, across branches, history and uncommitted files. Nothing is written into the repo. Delete the folder to reset it; set `cache = false` to turn it off, or `cache_dir` (`CODEHEALTH_CACHE_DIR`) to keep it somewhere else.
 
 ## Troubleshooting
 
@@ -195,14 +208,14 @@ Checked December 2026. The server's dependencies are pinned in `server/uv.lock`.
 
 ## Not in v0
 
-From the intent doc's later phases: the GitHub Action and job summary, a pre-commit hook, `function_xray`, `health_trend`, goals, the `refactor-hotspot`, `coupling-check` and `health-gate-setup` skills, and the opt-in PostToolUse edit hook. Also not yet: a history cache (git log is re-read each call; it was well under a second on a 1,500-commit repo), duplication and cohesion smells, and other languages.
+From the intent doc's later phases: a pre-commit hook, `function_xray`, `health_trend`, goals, the `refactor-hotspot`, `coupling-check` and `health-gate-setup` skills, and the opt-in PostToolUse edit hook. Also not yet: a history cache (git log is re-read each call; it was well under a second on a 1,500-commit repo), cohesion smells, duplication as a scored smell (copied blocks only warn in the delta today), and other languages. The GitHub Actions action and job summary, once on this list, now ship in [`action/`](action/action.yml).
 
 ## Working on it
 
 ```bash
 cd plugins/code-health/server
 uv sync
-uv run pytest -q          # 98 tests: analyzer, git adapter, analyses, MCP server in memory, CLI, BDD feature, regressions
+uv run pytest -q          # 118 tests: analyzer, git adapter, analyses, MCP server in memory, CLI, BDD feature, regressions
 uv run ruff check . && uv run ruff format --check .
 uv run ty check
 uv run codehealth --repo /path/to/repo review
@@ -222,6 +235,7 @@ plugins/code-health/
   skills/code-health-review/SKILL.md
   skills/hotspot-triage/SKILL.md
   commands/health.md, hotspots.md
+  action/action.yml, report.py  # the CI action: delta on each push and PR, job summary, annotations
   docs/ARCHITECTURE.md          # architecture reference (generated from ARCHITECTURE.src.md)
   server/                       # the codehealth uv project
     src/codehealth/

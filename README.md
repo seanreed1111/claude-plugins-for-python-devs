@@ -1,17 +1,102 @@
-# python-dev-toolkit
+# Claude Code plugins for Python developers
 
-A [Claude Code plugin](https://code.claude.com/docs/en/plugins/create.md) of reusable skills for Python projects. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, async APIs and HTTP calls, CI and error handling, plus a skill and hooks that check AI-written code for the gaps its tests miss, skills for researched technical write-ups and for architecture references of your own code, and standing rules that options in docs always come with a recommendation, that architecture references are deep dives, and that an env var with only two possible values is a boolean named for what `true` means. Each project's own `CLAUDE.md` and skills still decide the details.
+This repository is a [Claude Code plugin marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md) named `seanreed1111` with two plugins for Python work. Install either or both straight from GitHub.
 
-This repository is both the plugin and a [marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md) named `seanreed1111`, so it installs straight from GitHub. The marketplace also carries a second, separate plugin:
+| Plugin | What it gives you | Install | Needs |
+|---|---|---|---|
+| [`python-dev-toolkit`](#python-dev-toolkit) | 11 skills for tests, Gherkin, adapters, project setup, async APIs and HTTP, CI, errors, AI-code review, investigations, architecture references and postmortems; a validator agent; hooks that lint, type-check and test each Python edit and ask for a review before Claude stops; and standing rules added to every session | `/plugin install python-dev-toolkit@seanreed1111` | `python3` on `PATH` for the hooks |
+| [`code-health`](#code-health) | Local, CodeScene-style code health: an offline MCP server that scores Python files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills, two commands and a GitHub Actions action | `/plugin install code-health@seanreed1111` | [`uv`](https://docs.astral.sh/uv/) and Python 3.12+ |
 
-| Plugin | What it is |
-|---|---|
-| `python-dev-toolkit` | This one: skills, the validator agent and hooks, from the repository root |
-| [`code-health`](plugins/code-health/README.md) | Local, CodeScene-style code health: an offline MCP server that scores Python files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills. Install it with `/plugin install code-health@seanreed1111`; it needs `uv`. Its skills hand test gaps to this toolkit's `ai-code-test-gaps` skill and `ai-code-validator` agent. |
+The two work on their own and together: code-health's skills hand test gaps to the toolkit's `ai-code-test-gaps` skill and `ai-code-validator` agent when both are installed.
 
-For how the parts load, run and hand work to each other, see the [architecture reference](docs/ARCHITECTURE.md).
+## Contents
 
-## Skills
+- [Install](#install)
+  - [Turn it on for one repository](#turn-it-on-for-one-repository)
+  - [Cloud sessions](#cloud-sessions)
+- [Updating](#updating)
+- [python-dev-toolkit](#python-dev-toolkit)
+  - [Skills](#skills)
+  - [Hooks and the validator agent](#hooks-and-the-validator-agent)
+  - [Settings](#settings)
+  - [How projects override the toolkit](#how-projects-override-the-toolkit)
+  - [Package versions the skills cite](#package-versions-the-skills-cite)
+- [code-health](#code-health)
+- [Use code-health in your own CI](#use-code-health-in-your-own-ci)
+- [Working on the skills](#working-on-the-skills)
+  - [CI checks](#ci-checks)
+- [Layout](#layout)
+- [Architecture references](#architecture-references)
+- [References](#references)
+
+## Install
+
+In a Claude Code session, add the marketplace once, then install the plugins you want:
+
+```text
+/plugin marketplace add seanreed1111/claude-plugins-for-python-devs
+/plugin install python-dev-toolkit@seanreed1111
+/plugin install code-health@seanreed1111
+```
+
+Or from a shell:
+
+```bash
+claude plugin marketplace add seanreed1111/claude-plugins-for-python-devs
+claude plugin install python-dev-toolkit@seanreed1111
+claude plugin install code-health@seanreed1111
+```
+
+That installs at user scope, so each plugin is on in every project on that machine. `seanreed1111` is the marketplace name from `.claude-plugin/marketplace.json`. If the repository is private, the add uses your existing git credentials (`gh auth login` or an SSH key). If you added the marketplace before a plugin existed, run `claude plugin marketplace update seanreed1111` first.
+
+code-health builds its server's environment from the committed `uv.lock` the first time it starts (a few seconds, needs the network once). Run `/mcp` to see `plugin:code-health:codehealth` connected; its [README](plugins/code-health/README.md#install) has the details and a Windows fix.
+
+### Turn it on for one repository
+
+To have a repository ask for the plugins wherever it's cloned, commit this to its `.claude/settings.json` (drop the line for a plugin you don't want):
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "seanreed1111": {
+      "source": { "source": "github", "repo": "seanreed1111/claude-plugins-for-python-devs" }
+    }
+  },
+  "enabledPlugins": {
+    "python-dev-toolkit@seanreed1111": true,
+    "code-health@seanreed1111": true
+  }
+}
+```
+
+Each clone still installs them once, for example with `claude plugin install python-dev-toolkit@seanreed1111 --scope project` ([details](https://code.claude.com/docs/en/plugins/install.md#choose-an-install-scope)).
+
+### Cloud sessions
+
+Plugins installed on your computer don't reach cloud sessions on claude.ai/code, and cloud sessions don't install from a repository's `extraKnownMarketplaces`. Add the marketplace to your claude.ai account at [claude.ai/customize/plugins](https://claude.ai/customize/plugins) instead ([details](https://code.claude.com/docs/en/plugins/install.md)).
+
+## Updating
+
+Neither plugin pins a version. No `plugin.json` and no entry in `marketplace.json` sets `version`, so Claude Code versions each plugin by the commit it installed (for example `2208066eb203` in `claude plugin list`), and every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). CI fails if any manifest gains a `version`, because a pinned version would stop updates from reaching anyone.
+
+To get each push automatically, turn on auto-update once per machine: run `/plugin`, open **Marketplaces**, select `seanreed1111` and turn on auto-update. Auto-update is off by default for marketplaces outside Anthropic's, and `marketplace.json` has no field to turn it on ([details](https://code.claude.com/docs/en/plugins/host-marketplace.md#turn-on-auto-update)). With it on, Claude Code checks for a new commit after each session starts. When it shows `Plugin updated`, run `/reload-plugins`, or just start the next session.
+
+To update by hand instead:
+
+```bash
+claude plugin update python-dev-toolkit@seanreed1111
+claude plugin update code-health@seanreed1111
+```
+
+If you'd rather release on purpose later, add `"version": "1.0.0"` to the plugin's `plugin.json`, drop the `version-follows-commit` CI job, and change the string on each release.
+
+code-health's GitHub Actions action is the one exception: other repositories pin it to a commit SHA, so a push here never changes their CI (see [Use code-health in your own CI](#use-code-health-in-your-own-ci)).
+
+## python-dev-toolkit
+
+A plugin of reusable skills for Python projects, from the repository root. Install it once and every project gets the same conventions for tests, Gherkin features, adapters, project setup, async APIs and HTTP calls, CI and error handling, plus a skill and hooks that check AI-written code for the gaps its tests miss, skills for researched technical write-ups, architecture references and postmortems, and standing rules that apply in every session. Each project's own `CLAUDE.md` and skills still decide the details.
+
+### Skills
 
 | Skill | Claude uses it when you... |
 |---|---|
@@ -29,76 +114,40 @@ For how the parts load, run and hand work to each other, see the [architecture r
 
 Claude loads a skill by itself when your request matches its description, or you can call one directly as `/python-dev-toolkit:<skill>`, for example `/python-dev-toolkit:pytest`. Templates live next to the skills that use them (`skills/*/templates/`).
 
-## Use code-health in your own CI
+### Hooks and the validator agent
 
-[`templates/github-actions/python-checks.yml`](templates/github-actions/python-checks.yml) is a ready-to-copy GitHub Actions workflow for any Python repository, no Claude Code needed: code-health in warn mode (each change's health score, reported in the job summary and on the changed lines), ruff and zizmor. Copy it to `.github/workflows/` in your repo; its comments say what to change. Every action is pinned by SHA, the token is read-only and it uses no `pull_request_target`. The `ci-checks` skill installs the fuller set, with a git-secrets scan, from `skills/ci-checks/templates/checks.yml`.
-
-## Hooks and the validator agent
-
-The plugin also ships a subagent and hooks that put the `ai-code-test-gaps` checks and a standing rule into every session:
+The plugin also ships a subagent and hooks that put the `ai-code-test-gaps` checks and the standing rules into every session:
 
 | Part | What it does |
 |---|---|
 | `python-dev-toolkit:ai-code-validator` (agent) | A fresh-context reviewer: give it changed files and the request, and it returns `PASS` or a table of gaps with fixes and missing tests. Read-only. Pinned to `model: sonnet` and `effort: medium`, so a session on a larger model or a higher effort level does not slow it down. A file it reviewed earlier in the session gets a shorter re-check of what changed. Call it yourself with `@agent-python-dev-toolkit:ai-code-validator`, or let the Stop hook ask for it. |
-| SessionStart and SubagentStart hooks | Add the standing rules in [`hooks/standing-rules.md`](hooks/standing-rules.md) to the context of every session (on start, resume, `/clear` and after compaction) and every subagent. Today there are three rules: when a doc gives options, including possible code additions, deletions or updates, they're only ones that are architecturally sound and fit the current codebase, and every set ends with a recommendation and its reason; and an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a boolean named for what `true` means, with whichever verb reads true (`LAYOUT_IS_HORIZONTAL`, not `LAYOUT=horizontal`; `CACHE_USES_REDIS`; `LOGIN_REQUIRES_MFA`), so only `true` or `false` reaches the app's config. A plugin can't ship a `CLAUDE.md`, and a skill only loads when a request matches it, so a hook is the way to have the rules apply everywhere. They add about 400 words. |
+| SessionStart and SubagentStart hooks | Add the standing rules in [`hooks/standing-rules.md`](hooks/standing-rules.md) to the context of every session (on start, resume, `/clear` and after compaction) and every subagent. Today there are three rules: when a doc gives options, including possible code additions, deletions or updates, they're only ones that are architecturally sound and fit the current codebase, and every set ends with a recommendation and its reason; and an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a boolean named for what `true` means, with whichever verb reads true (`LAYOUT_IS_HORIZONTAL`, not `LAYOUT=horizontal`; `CACHE_USES_REDIS`; `LOGIN_REQUIRES_MFA`), so only `true` or `false` reaches the app's config. A plugin can't ship a `CLAUDE.md`, and a skill only loads when a request matches it, so a hook is the way to have the rules apply everywhere. They add about 370 words. |
 | PostToolUse hook (Edit, Write) | After each `.py` edit, runs `ruff check`, `ruff format --check`, `ty check` and that module's tests with the project's own tools (`.venv` or `PATH`; it never installs anything) and hands failures back to Claude. |
 | Stop hook | When Python files edited in the session still differ from `HEAD`, blocks the first stop once and asks Claude to run the validator on them and fix what it finds. It honours `stop_hook_active`, so it can't loop, and it re-asks only when those files change again, as a re-check of what changed. |
 | SubagentStart and SubagentStop hooks (validator only) | While the validator is running, the Stop hook does not block (Claude starts it in the background and ends its turn, so a block only cost a turn). The review is recorded when the validator stops. |
 
-The hooks are on in every repo where the plugin is installed. The edit and Stop hooks return at once when no Python file was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`.
+The hooks are on in every repo where the plugin is installed. The edit and Stop hooks return at once when no Python file was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`. Only edits made with the Edit and Write tools are tracked; files changed by shell commands or notebook edits are not checked or reviewed.
 
-**Turn the edit and Stop hooks off in one repo** (skills, agent and standing rules stay on) with this in the repo's `.claude/settings.json` (everyone) or `.claude/settings.local.json` (just you), or by exporting the variable in your shell:
+### Settings
+
+Each setting is read from the environment, or from the `env` block of the repo's `.claude/settings.json` (everyone) or `.claude/settings.local.json` (just you). The on/off switches take `true` or `false`; any other value is ignored.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` | `true` | `false` turns off the edit checks and the Stop review in this repo. Skills, agent and standing rules stay on. |
+| `PYTHON_DEV_TOOLKIT_RULES_IS_ON` | `true` | `false` leaves out the standing rules in this repo. |
+| `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` | `false` | `true` has the Stop hook also ask for mutation testing of the changed modules. |
+| `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` | `5` | Changed lines (added plus removed, since the last review or `HEAD`) below which the Stop hook does not ask for a review. `0` reviews every change. |
+
+For example, to turn the edit and Stop hooks off in one repo:
 
 ```json
 { "env": { "PYTHON_DEV_TOOLKIT_HOOKS_IS_ON": "false" } }
 ```
 
-Set `PYTHON_DEV_TOOLKIT_RULES_IS_ON` to `false` the same way to leave out the standing rules in that repo. Set `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` to `true` the same way to have the Stop hook also ask for mutation testing of the changed modules. Set `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` the same way to the number of changed lines (added plus removed, since the last review or `HEAD`) below which the Stop hook does not ask for a review; the default is `5`, and `0` reviews every change. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit).
+The older names still work when the `_IS_ON` name is unset: `PYTHON_DEV_TOOLKIT_HOOKS=off`, `PYTHON_DEV_TOOLKIT_RULES=off` and `PYTHON_DEV_TOOLKIT_MUTMUT=1`. To turn off the whole plugin in a repo instead, see [How projects override the toolkit](#how-projects-override-the-toolkit). code-health has its own settings, such as `CODEHEALTH_GATE_IS_FAIL`; see its [configuration](plugins/code-health/README.md#configuration).
 
-The on/off switches take `true` or `false`; any other value is ignored. The older names still work when the `_IS_ON` name is unset: `PYTHON_DEV_TOOLKIT_HOOKS=off`, `PYTHON_DEV_TOOLKIT_RULES=off` and `PYTHON_DEV_TOOLKIT_MUTMUT=1`.
-
-## Install
-
-In a Claude Code session:
-
-```text
-/plugin marketplace add seanreed1111/claude-plugins-for-python-devs
-/plugin install python-dev-toolkit@seanreed1111
-```
-
-Or from a shell:
-
-```bash
-claude plugin marketplace add seanreed1111/claude-plugins-for-python-devs
-claude plugin install python-dev-toolkit@seanreed1111
-```
-
-That installs at user scope, so it's on in every project on that machine. `seanreed1111` is the marketplace name from `.claude-plugin/marketplace.json`. If the repository is private, the add uses your existing git credentials (`gh auth login` or an SSH key).
-
-### Turn it on for one repository
-
-To have a repository ask for the plugin wherever it's cloned, commit this to its `.claude/settings.json`:
-
-```json
-{
-  "extraKnownMarketplaces": {
-    "seanreed1111": {
-      "source": { "source": "github", "repo": "seanreed1111/claude-plugins-for-python-devs" }
-    }
-  },
-  "enabledPlugins": {
-    "python-dev-toolkit@seanreed1111": true
-  }
-}
-```
-
-Each clone still installs it once, with `claude plugin install python-dev-toolkit@seanreed1111 --scope project` ([details](https://code.claude.com/docs/en/plugins/install.md#choose-an-install-scope)).
-
-### Cloud sessions
-
-Plugins installed on your computer don't reach cloud sessions on claude.ai/code. Add the marketplace to your claude.ai account at [claude.ai/customize/plugins](https://claude.ai/customize/plugins) instead ([details](https://code.claude.com/docs/en/plugins/install.md)).
-
-## How projects override the toolkit
+### How projects override the toolkit
 
 The skills are written generically: each one starts by reading the project's `pyproject.toml`, `CLAUDE.md` and existing code for names, paths and commands, and says that the project's own rules win. So:
 
@@ -106,19 +155,43 @@ The skills are written generically: each one starts by reading the project's `py
 2. **Put project-only procedures in the project's `.claude/skills/`**, and have them build on these rather than repeat them ("follow `/python-dev-toolkit:protocol-adapter`, plus: ..."). Plugin skills are namespaced, so a project skill with the same short name doesn't clash.
 3. **To turn the toolkit off in one repository**, set `"python-dev-toolkit@seanreed1111": false` under `enabledPlugins` in that repository's `.claude/settings.local.json` (just you) or `.claude/settings.json` (everyone).
 
-## Updating
+### Package versions the skills cite
 
-The plugin's version is the commit SHA (the same holds for `code-health`). Neither `plugin.json` nor `marketplace.json` sets `version`, so Claude Code versions the plugin by the commit it installed (for example `2208066eb203` in `claude plugin list`), and every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). CI fails if either file gains a `version`, because a pinned version would stop updates from reaching anyone.
+The skills cite the versions they were checked against, and each skill's own table is the source. The main ones, checked December 2026:
 
-To get each push automatically, turn on auto-update once per machine: run `/plugin`, open **Marketplaces**, select `seanreed1111` and turn on auto-update. Auto-update is off by default for marketplaces outside Anthropic's, and `marketplace.json` has no field to turn it on ([details](https://code.claude.com/docs/en/plugins/host-marketplace.md#turn-on-auto-update)). With it on, Claude Code checks for a new commit after each session starts. When it shows `Plugin updated`, run `/reload-plugins`, or just start the next session.
+| Package or tool | Version | Cited by |
+|---|---|---|
+| `fastapi` | 0.167.0 | `async-http` |
+| `httpx2` | 2.18.1 | `async-http`, `ai-code-test-gaps` |
+| `anyio` | 4.16.0 | `async-http`, `ai-code-test-gaps` |
+| `pytest` | 9.2.0 | `async-http`, `ai-code-test-gaps` |
+| `hypothesis` | 6.173.0 | `ai-code-test-gaps` |
+| `mutmut` | 3.10.0 | `ai-code-test-gaps` |
+| `ruff` | 0.17.7 | `ai-code-test-gaps`, this repo's CI and `templates/github-actions/python-checks.yml` |
+| `zizmor` | 1.33.1 (`zizmor-action` v0.9.2) | `ci-checks` template, this repo's CI |
+| `git-secrets` | 1.3.0 | `ci-checks` template, this repo's CI |
+| `actions/checkout` | v7.0.1 | every workflow and template, pinned by SHA |
+| Mermaid | 12.4.1 | `architecture-reference` |
 
-To update by hand instead:
+## code-health
 
-```bash
-claude plugin update python-dev-toolkit@seanreed1111
-```
+A separate plugin in [`plugins/code-health`](plugins/code-health/README.md) that brings three CodeScene ideas to your Python repos, locally and offline: a per-file health score, hotspots from git history and a delta check that flags when a change makes code worse, plus change coupling. No account, no hosted service, no code leaves your machine.
 
-If you'd rather release on purpose later, add `"version": "1.0.0"` to `.claude-plugin/plugin.json`, drop the CI check below, and change the string on each release.
+| Part | Name |
+|---|---|
+| MCP tools (read-only) | `code_health_review`, `delta_review`, `list_hotspots`, `change_coupling` |
+| Skills | `/code-health:code-health-review`, `/code-health:hotspot-triage` |
+| Commands | `/code-health:health [staged \| <base-ref>]`, `/code-health:hotspots [glob \| since]` |
+| CLI | `codehealth review \| delta \| hotspots \| coupling`, the same analyses in a terminal |
+| CI action | `plugins/code-health/action`, the delta check on every pull request and push |
+
+Settings go in the analysed repo's `[tool.codehealth]` table or in `CODEHEALTH_*` environment variables, for example `CODEHEALTH_GATE_IS_FAIL=true` to make `codehealth delta` exit 1 on a failed file. Its [README](plugins/code-health/README.md) covers install, scoring, configuration and troubleshooting, and its [architecture reference](plugins/code-health/docs/ARCHITECTURE.md) walks through every module.
+
+## Use code-health in your own CI
+
+[`templates/github-actions/python-checks.yml`](templates/github-actions/python-checks.yml) is a ready-to-copy GitHub Actions workflow for any Python repository, no Claude Code needed: code-health in warn mode (each change's health score, reported in the job summary and on the changed lines), ruff and zizmor. Copy it to `.github/workflows/` in your repo; its comments say what to change. Every action is pinned by SHA, the token is read-only and it uses no `pull_request_target`. The `ci-checks` skill installs the fuller set, with a git-secrets scan, from `skills/ci-checks/templates/checks.yml`.
+
+To fail the job when a file's health drops, set `CODEHEALTH_GATE_IS_FAIL: "true"` in the job's `env`. Both templates pin the action to the same commit, and a test fails if they drift apart; move the pin by hand. code-health's README has the job on its own in [Run it in CI](plugins/code-health/README.md#run-it-in-ci).
 
 ## Working on the skills
 
@@ -128,26 +201,40 @@ claude --plugin-dir .                             # try your local copy for one 
 claude plugin marketplace add ./ && claude plugin install python-dev-toolkit@seanreed1111   # or install from the working tree
 ```
 
-With the marketplace added from a local path, edits take effect at the next session or `/reload-plugins`, with no version bump.
+With the marketplace added from a local path, edits take effect at the next session or `/reload-plugins`, with no version bump. code-health has its own commands in its [README](plugins/code-health/README.md#working-on-it).
 
 Writing guidelines for a skill here:
 
 - The `description` says *when* to use the skill; Claude decides from it alone, so lead with the trigger.
 - Start with "read the project first" and let the project's `CLAUDE.md` win. Never hard-code a project's package name or paths.
 - Keep `SKILL.md` short; put copyable files in `templates/` and reference them with `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/templates/...`.
-- Check tool behaviour against the tool's current docs before stating it.
+- Check tool behaviour against the tool's current docs before stating it, and cite the version you checked.
+- When you add a skill, add it to the skill table above, the descriptions in `plugin.json` and `marketplace.json`, and `docs/ARCHITECTURE.src.md`.
 
 Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, and run `python3 -m unittest discover -s tests -v` before pushing: hooks run in every repo that has the plugin.
 
-CI (`.github/workflows/checks.yml`) runs ruff over the templates, the hook script and the codehealth server, git-secrets over the repository, zizmor over the workflows and the ci-checks template, code-health's CI action on the repo's own changes (warn mode), the codehealth server's tests and `ty check`, the tests in `tests/` (hooks, the architecture builder template and the code-health CI action), a check that each plugin's architecture reference is current, and a check that no manifest sets `version`, on every pull request and push to `main`.
+`docs/ARCHITECTURE.md` is generated: edit `docs/ARCHITECTURE.src.md` and run `python3 docs/build_architecture.py`. CI fails when a code reference in it no longer resolves or the generated file is stale. The same holds for `plugins/code-health/docs/ARCHITECTURE.md`.
 
-`docs/ARCHITECTURE.md` is generated: edit `docs/ARCHITECTURE.src.md` and run `python3 docs/build_architecture.py`. CI fails when a code reference in it no longer resolves or the generated file is stale.
+### CI checks
+
+`.github/workflows/checks.yml` runs on every pull request and push to `main`:
+
+| Job | What it checks |
+|---|---|
+| `ruff` | `ruff check` and `ruff format --check` (ruff 0.17.7) over the templates, the hook script and the codehealth server |
+| `git-secrets` | No secrets in tracked files or history (git-secrets 1.3.0) |
+| `zizmor` | Workflow security audit (zizmor 1.33.1) of `.github/workflows/`, the `ci-checks` template and `templates/github-actions/python-checks.yml` |
+| `codehealth` | The codehealth server's tests, `ty check`, and that `plugins/code-health/docs/ARCHITECTURE.md` is current (uv 0.11.32) |
+| `code-health` | code-health's CI action on this repo's own changes, from the commit under test, in warn mode |
+| `hooks` | The tests in `tests/`: the hooks, the architecture builder template, the code-health CI action and the templates' pins |
+| `toolkit-architecture` | That `docs/ARCHITECTURE.md` is current |
+| `version-follows-commit` | That no `plugin.json` or `marketplace.json` entry sets `version` |
 
 ## Layout
 
 ```text
 .claude-plugin/
-  plugin.json          # the plugin manifest
+  plugin.json          # the python-dev-toolkit manifest
   marketplace.json     # this repo as a marketplace: python-dev-toolkit (source "./") and code-health
 skills/
   <skill>/SKILL.md
@@ -166,9 +253,15 @@ templates/
   github-actions/python-checks.yml  # a workflow anyone can copy: code-health, ruff, zizmor
 docs/
   ARCHITECTURE.md      # architecture reference, generated from ARCHITECTURE.src.md by build_architecture.py
+investigations/        # researched write-ups made with the create-investigation skill
 plugins/
-  code-health/         # the separate code-health plugin and its codehealth MCP server (see its README)
+  code-health/         # the separate code-health plugin: MCP server, skills, commands, CI action (see its README)
 ```
+
+## Architecture references
+
+- [python-dev-toolkit architecture](docs/ARCHITECTURE.md): how the skills, agent, hooks and standing rules load, run and hand work to each other.
+- [code-health architecture](plugins/code-health/docs/ARCHITECTURE.md): every module of the codehealth server, with `path::line` links and diagrams.
 
 ## References
 
