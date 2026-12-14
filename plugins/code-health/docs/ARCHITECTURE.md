@@ -99,6 +99,8 @@ The four analyses, and what each one costs:
 plugins/code-health/
   .claude-plugin/plugin.json     plugin manifest (no "version": CI forbids it)
   .mcp.json                      how Claude Code starts the server
+  action/action.yml              the CI action: codehealth delta on each pull request and push
+  action/report.py               turns the delta's JSON into a job summary and annotations
   commands/health.md             /code-health:health, a shortcut into the review skill
   commands/hotspots.md           /code-health:hotspots, a shortcut into the triage skill
   skills/code-health-review/     "is this change OK?" playbook
@@ -772,6 +774,32 @@ Over MCP a `CodeHealthError` becomes a `ToolError`, so the call returns `isError
 
 The CLI is also reachable without installing the plugin: `uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth --help`.
 
+### In CI: the composite action
+
+Cloud coding sessions can't install plugins, so the delta also runs in GitHub Actions, where it checks every push whoever wrote it. [`action/action.yml::20`](../action/action.yml#L20) is a composite action with two steps: it installs a pinned uv ([`action/action.yml::23`](../action/action.yml#L23)), then runs the CLI from the `server/` folder next to it ([`action/action.yml::66`](../action/action.yml#L66)) with `--format json`, and hands the result to [`action/report.py`](../action/report.py).
+
+```mermaid
+flowchart LR
+    EV["pull_request or push"] --> CO["actions/checkout<br/>fetch-depth: 0"]
+    CO --> BASE{"event"}
+    BASE -- "pull_request" --> PR["base = HEAD^1<br/>(the merge commit's base side)"]
+    BASE -- "push" --> PU["base = github.event.before"]
+    BASE -- "other, or no earlier commit" --> DEF["no --base: merge-base with main"]
+    PR & PU & DEF --> D["codehealth delta --target HEAD --format json"]
+    D --> R["report.py"]
+    R --> SUM["job summary: mode, base, verdict, table"]
+    R --> ANN["::warning / ::error on changed lines"]
+    D --> EXIT["exit code: 0 pass or warn mode,<br/>1 fail mode and a failed file, 2 error"]
+```
+
+- **One pin for both.** The action runs the server from `../server` relative to the action's own folder ([`action/action.yml::33`](../action/action.yml#L33)), so from the same commit as the action, so a caller's single SHA fixes the steps and the analysis together. The plugin itself tracks the latest commit; CI deliberately does not, so a push here can't change another repo's checks.
+- **The base.** [`action/action.yml::48`](../action/action.yml#L48) picks it: a pull request's checkout is a merge commit, and its first parent is the base branch as merged, so the diff is exactly the pull request; a push compares with the commit it replaced, unless that is all zeros (a new branch) or missing from the history, in which case the CLI's own default applies. A shallow clone stops the step with an error, since the base would be missing.
+- **The gate is the CLI's.** The action passes no gate flag. `codehealth delta` reads `CODEHEALTH_GATE_IS_FAIL`, then `[tool.codehealth] gate_is_fail` ([section 6](#6-configuration)), so CI and a local run agree, and the step's exit code is the CLI's ([the table above](#17-the-cli)).
+- **Report.** [`action/report.py::107`](../action/report.py#L107) appends the mode, the base, the CLI's summary and a table of changed files to `$GITHUB_STEP_SUMMARY`. [`action/report.py::88`](../action/report.py#L88) prints one workflow command per new smell, worse smell, copied block and unparsable file, as an error only for a failed file in fail mode. [`action/report.py::28`](../action/report.py#L28) and [`action/report.py::23`](../action/report.py#L23) encode the values, so a path or name can't end a command early. It uses only the standard library and runs on the runner's `python3 -I`.
+- **Its own environment.** `UV_PROJECT_ENVIRONMENT` puts the server's venv under `$RUNNER_TEMP`, out of the checked-out repo.
+
+The marketplace repo runs the action on its own changes from the commit under test (`uses: $/plugins/code-health/action`, the `code-health` job in `.github/workflows/checks.yml`), and `python-dev-toolkit`'s `ci-checks` template adds it, pinned, to other repos.
+
 ## 18. The plugin surface: skills, commands and python-dev-toolkit
 
 The server only measures. The plugin's markdown files decide **when** Claude measures and **how** it explains the numbers.
@@ -833,6 +861,7 @@ flowchart LR
 - [`server/tests/conftest.py::71`](../server/tests/conftest.py#L71) creates throwaway git repos with a deterministic clock and commits. An autouse fixture points `CODEHEALTH_CACHE_DIR` at a temp folder so tests never touch `~/.cache` ([`server/tests/conftest.py::24`](../server/tests/conftest.py#L24)).
 - [`server/tests/test_server.py::11`](../server/tests/test_server.py#L11) drives the real `MCPServer` through the SDK's in-memory client and checks that all four tools are read-only and have output schemas.
 - [`server/tests/test_edge_cases.py`](../server/tests/test_edge_cases.py) holds one regression test for each sharp edge fixed in December 2026 (see [section 21](#21-known-limits-and-sharp-edges)).
+- [`../../tests/test_code_health_action.py`](../../../tests/test_code_health_action.py) covers the CI action, with the standard library only: escaping, which findings become warnings or errors, the summary, and, when uv is on `PATH`, the action's script itself on a scratch repo for a push in warn and fail mode. It runs in the `hooks` job; the `code-health` job then runs the real action on every push.
 - [`server/tests/features/delta.feature::1`](../server/tests/features/delta.feature#L1) states the delta's contract in Gherkin: a deliberately worsened function fails, flattening it passes with the fix listed, and the gate (not the verdict) decides the exit code.
 
 ## 20. Extending codehealth
@@ -873,6 +902,8 @@ Two of these change behaviour a user can see: naming an excluded file in `paths`
 - **Ranks are relative.** A hotspot's rank is scaled by the busiest file in the same result, so it compares files within one call, not across calls with a different `since` or `path_glob`.
 - **Numbered names follow source order.** If two same-named functions swap places, their `#n` suffixes swap too, and the delta reports that as one smell fixed and one added.
 - **Duplicates are syntactic.** The duplicate check matches statements with the same shape after renaming variables. It misses a copy that was reordered, partly rewritten or shorter than `duplicate_statements`, and it can match two pieces of boilerplate that happen to line up. That is why it only warns.
+- **CI updates only when the pin moves.** Repos run the action at the commit their workflow names, so a fix here reaches them only when someone updates the SHA (`ci-checks`, "Updating a pinned action").
+- **Annotations are capped.** [`action/report.py::20`](../action/report.py#L20), and GitHub keeps at most 10 warnings and 10 errors per step as annotations, so a large change shows its first findings on the lines; the job summary always lists every changed file up to [`action/report.py::19`](../action/report.py#L19).
 - **"now" is not a window.** Any `since` that git resolves to the current time, including `now` and `0 days ago`, is refused as `CH004`.
 
 ## 22. Quick index for agents
@@ -891,8 +922,9 @@ Two of these change behaviour a user can see: naming an excluded file in `paths`
 | Change a tool's schema or description | [`server/src/codehealth/server.py::71`](../server/src/codehealth/server.py#L71) and its siblings, plus `models.py` |
 | Change what Claude does with the results | [`skills/code-health-review/SKILL.md`](../skills/code-health-review/SKILL.md), [`skills/hotspot-triage/SKILL.md`](../skills/hotspot-triage/SKILL.md) |
 | Change how the server starts | [`.mcp.json`](../.mcp.json) |
+| Change the CI check | [`action/action.yml`](../action/action.yml), [`action/report.py`](../action/report.py) |
 
-When you change behaviour, keep these in step: the plugin README's scoring and configuration tables, the skills' notes, the tool docstrings in `server.py` (Claude reads them), `ANALYZER_VERSION` for any scoring change, and this document's line references.
+When you change behaviour, keep these in step: the plugin README's scoring and configuration tables and its CI section, the skills' notes, the tool docstrings in `server.py` (Claude reads them), `ANALYZER_VERSION` for any scoring change, and this document's line references.
 
 ## 23. Keeping this document accurate
 

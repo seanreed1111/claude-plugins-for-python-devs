@@ -19,7 +19,7 @@ For how the parts load, run and hand work to each other, see the [architecture r
 | `gherkin-pytest-bdd` | write `.feature` files and pytest-bdd steps: features vs plain tests, Scenario Outlines, tags as markers, step reuse |
 | `protocol-adapter` | add a `typing.Protocol` implementation end to end: Protocol, adapter, fake, tests, composition-root wiring |
 | `python-project-setup` | start or align a project: uv, hatchling, hatch versioning, src layout, ruff, ty (every rule an error), pydantic-settings for config and CLI |
-| `ci-checks` | add GitHub Actions for ruff, git-secrets and zizmor (workflow security audit) on every PR and push to main, with pinned actions, and set a new repo's Actions security settings |
+| `ci-checks` | add GitHub Actions for ruff, git-secrets, zizmor (workflow security audit) and code-health (did this change make the code worse, warn-only by default) on every PR and push to main, with pinned actions, and set a new repo's Actions security settings |
 | `async-http` | build an API or make HTTP calls: async FastAPI with lifespan dependencies, one shared `httpx2.AsyncClient` (Pydantic's continuation of httpx) with timeouts, never `requests`, and async tests with `ASGITransport` and `MockTransport`, with the package versions it was checked against |
 | `structlog-errors` | add error codes or logging: code, retryable flag, remediation, trace id, replay command, structlog setup |
 | `ai-code-test-gaps` | review or harden code and tests, above all AI-written ones, or start new code: checks 14 gaps a green run hides (weak oracles, mock-only tests, invented APIs, swallowed errors, missing timeouts and idempotency, async, time and money, security, invented packages, edited tests, logic that duplicates an existing helper), reports each with a fix and the missing test, and writes gap tests first for new code |
@@ -135,7 +135,7 @@ Writing guidelines for a skill here:
 
 Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, and run `python3 -m unittest discover -s tests -v` before pushing: hooks run in every repo that has the plugin.
 
-CI (`.github/workflows/checks.yml`) runs ruff over the templates, the hook script and the codehealth server, git-secrets over the repository, zizmor over the workflows and the ci-checks template, the codehealth server's tests and `ty check`, the hook tests in `tests/`, a check that each plugin's architecture reference is current, and a check that no manifest sets `version`, on every pull request and push to `main`.
+CI (`.github/workflows/checks.yml`) runs ruff over the templates, the hook script and the codehealth server, git-secrets over the repository, zizmor over the workflows and the ci-checks template, code-health's CI action on the repo's own changes (warn mode), the codehealth server's tests and `ty check`, the tests in `tests/` (hooks, the architecture builder template and the code-health CI action), a check that each plugin's architecture reference is current, and a check that no manifest sets `version`, on every pull request and push to `main`.
 
 `docs/ARCHITECTURE.md` is generated: edit `docs/ARCHITECTURE.src.md` and run `python3 docs/build_architecture.py`. CI fails when a code reference in it no longer resolves or the generated file is stale.
 

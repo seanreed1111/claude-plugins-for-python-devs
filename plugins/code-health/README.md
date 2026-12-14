@@ -38,6 +38,7 @@ It installs at user scope, so it works in every repo. It is separate from `pytho
 | Skill | `/code-health:hotspot-triage` | Top three refactoring targets with the reason and payoff |
 | Command | `/code-health:health [staged \| <base-ref>]` | Shortcut for the review skill |
 | Command | `/code-health:hotspots [glob \| since]` | Shortcut for triage |
+| CI action | `plugins/code-health/action` | The delta check on every pull request and push, in warn or fail mode ([Run it in CI](#run-it-in-ci)) |
 
 The tools only read. Their full names are `mcp__plugin_code-health_codehealth__<tool>`; to stop the permission prompts, add `"mcp__plugin_code-health_codehealth__*"` to `permissions.allow` in your settings. The two skills already pre-approve the tools they call.
 
@@ -61,6 +62,30 @@ codehealth hotspots --since "6 months ago"
 codehealth coupling --path src/pkg/core.py
 codehealth --repo ../other-repo review --format json
 ```
+
+## Run it in CI
+
+The same delta check runs in GitHub Actions through the composite action in [`action/`](action/action.yml), for repos and sessions where the plugin isn't installed. It scores the Python files each pull request or push changed, before and after, writes a table to the job summary and puts each new or worse smell, and each copied block, on the changed line as an annotation:
+
+```yaml
+  code-health:
+    runs-on: ubuntu-latest
+    env:
+      CODEHEALTH_GATE_IS_FAIL: "false" # "true": fail the job when a file's health drops
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the delta compares with an earlier commit
+          persist-credentials: false
+      - name: code-health delta
+        uses: seanreed1111/claude-plugins-for-python-devs/plugins/code-health/action@5ea14b244230a7e666479d549eaa1e4d76030d7d
+```
+
+- **What it compares:** a pull request with its base branch as merged, a push with the commit it replaced; otherwise the merge-base with `main`.
+- **Warn or fail:** the gate is the [configuration](#configuration) setting `gate_is_fail`, so `CODEHEALTH_GATE_IS_FAIL` in the job, then `[tool.codehealth]`, then warn. Warn mode never fails the job. Fail mode fails it on a `fail` verdict. An error in codehealth itself always fails it.
+- **Pinned by SHA:** the action runs the server in `server/` from its own commit, so one SHA pins both, and a later push here can't change another repo's CI. That is the opposite of the plugin itself, which tracks the latest commit; update the pin on purpose.
+
+The `ci-checks` skill in `python-dev-toolkit` adds this job to every repo it sets up, in warn mode, and says how to switch it to fail mode and update the pin. This repository runs the action on its own changes from the commit under test (`uses: $/plugins/code-health/action` in `.github/workflows/checks.yml`).
 
 ## How it scores
 

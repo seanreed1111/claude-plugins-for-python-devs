@@ -149,7 +149,7 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | [`skills/gherkin-pytest-bdd/SKILL.md`](../skills/gherkin-pytest-bdd/SKILL.md) | writes `.feature` files and pytest-bdd steps | none | none |
 | [`skills/protocol-adapter/SKILL.md`](../skills/protocol-adapter/SKILL.md) | adds a `typing.Protocol` or an implementation of one | none | `structlog-errors`, `pytest` |
 | [`skills/python-project-setup/SKILL.md`](../skills/python-project-setup/SKILL.md) | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings | `pyproject-template.toml`, `settings.py`, `cli.py` | `async-http`, `ai-code-test-gaps`, `ci-checks` |
-| [`skills/ci-checks/SKILL.md`](../skills/ci-checks/SKILL.md) | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `git-secrets-setup.sh` | none |
+| [`skills/ci-checks/SKILL.md`](../skills/ci-checks/SKILL.md) | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `git-secrets-setup.sh` | none (its template runs `code-health`'s CI action) |
 | [`skills/async-http/SKILL.md`](../skills/async-http/SKILL.md) | builds an API or makes HTTP calls | `api.py`, `test_api.py` | `pytest` |
 | [`skills/structlog-errors/SKILL.md`](../skills/structlog-errors/SKILL.md) | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
 | [`skills/ai-code-test-gaps/SKILL.md`](../skills/ai-code-test-gaps/SKILL.md) | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py` | `pytest`, `async-http`, the validator |
@@ -205,7 +205,7 @@ flowchart TD
 Templates are real files a skill copies into a project, not snippets in prose: a `pyproject.toml`, a pydantic-settings module, a FastAPI app with a shared `httpx2.AsyncClient`, a CI workflow, a structlog setup. Keeping them as files means:
 
 - **They are linted.** CI runs ruff over the whole repository with [`ruff.toml`](../ruff.toml), which targets Python 3.12 and treats the placeholder package `yourpkg` as first-party ([`ruff.toml::9`](../ruff.toml#L9)). The one deliberately broken example is exempt from one rule ([`ruff.toml::13`](../ruff.toml#L13)).
-- **The CI template is audited.** The repo's zizmor job also audits [`skills/ci-checks/templates/checks.yml`](../skills/ci-checks/templates/checks.yml), so a risky workflow pattern can't ship in the template ([section 16](#16-ci)).
+- **The CI template is audited.** The repo's zizmor job also audits [`skills/ci-checks/templates/checks.yml`](../skills/ci-checks/templates/checks.yml), so a risky workflow pattern can't ship in the template ([section 16](#16-ci)). Its last job, [`skills/ci-checks/templates/checks.yml::71`](../skills/ci-checks/templates/checks.yml#L71), runs `code-health`'s CI action pinned to a commit of this repo, in warn mode ([section 15](#15-how-it-works-with-code-health)).
 - **The worked example runs.** `ai-code-test-gaps` ships a "before" file with the gaps marked by number, the fixed file and the tests that catch the gaps. The skill states that 19 of the 20 tests fail on the "before" file and all pass on the fixed one ([`skills/ai-code-test-gaps/SKILL.md::14`](../skills/ai-code-test-gaps/SKILL.md#L14)).
 
 - **The builder template is tested.** [`tests/test_architecture_builder.py`](../tests/test_architecture_builder.py) copies `architecture-reference`'s `build_architecture.py` into a temporary repository and runs it as a project would: links follow moved code, broken references and contents links fail, `--check` writes nothing.
@@ -450,6 +450,8 @@ The layers are independent: layer 2 and 3 run without the skill being loaded, an
 - [`plugins/code-health/skills/code-health-review/SKILL.md::42`](../plugins/code-health/skills/code-health-review/SKILL.md#L42) tells Claude to follow `/python-dev-toolkit:ai-code-test-gaps` for a function that got more complex, and to ask the `ai-code-validator` agent for a review, noting that the Stop hook may already have asked.
 - [`plugins/code-health/skills/hotspot-triage/SKILL.md::34`](../plugins/code-health/skills/hotspot-triage/SKILL.md#L34) does the same for hotspot refactors.
 
+In CI the link runs the other way, and as a pinned commit rather than prose: the `ci-checks` template's [`skills/ci-checks/templates/checks.yml::71`](../skills/ci-checks/templates/checks.yml#L71) job runs `code-health`'s composite action, [`plugins/code-health/action/action.yml`](../plugins/code-health/action/action.yml), at the SHA in [`skills/ci-checks/templates/checks.yml::81`](../skills/ci-checks/templates/checks.yml#L81). [`skills/ci-checks/SKILL.md::56`](../skills/ci-checks/SKILL.md#L56) explains warn and fail mode and why the pin is a SHA while the plugins track the latest commit. Moving the pin is a deliberate edit to the template; nothing updates it automatically.
+
 So `code-health` measures structure, and `python-dev-toolkit` judges tests. Either works without the other.
 
 ## 16. CI
@@ -461,11 +463,11 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | [`.github/workflows/checks.yml::14`](../.github/workflows/checks.yml#L14) | `ruff check` and `ruff format --check` over the repo: templates, `gate.py`, this document's builder |
 | [`.github/workflows/checks.yml::31`](../.github/workflows/checks.yml#L31) | No secrets in tracked files or history, using the ci-checks template's patterns |
 | [`.github/workflows/checks.yml::51`](../.github/workflows/checks.yml#L51) | The repo's workflows and the ci-checks template workflow |
-| [`.github/workflows/checks.yml::107`](../.github/workflows/checks.yml#L107) | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
-| [`.github/workflows/checks.yml::85`](../.github/workflows/checks.yml#L85) | The tests in `tests/` (`gate.py` and the `architecture-reference` builder template), run with `unittest` so they need nothing installed |
-| [`.github/workflows/checks.yml::96`](../.github/workflows/checks.yml#L96) | This document is current and every code reference resolves |
+| [`.github/workflows/checks.yml::122`](../.github/workflows/checks.yml#L122) | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
+| [`.github/workflows/checks.yml::100`](../.github/workflows/checks.yml#L100) | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template and `code-health`'s CI action report), run with `unittest` so they need nothing installed |
+| [`.github/workflows/checks.yml::111`](../.github/workflows/checks.yml#L111) | This document is current and every code reference resolves |
 
-The `codehealth` job covers the other plugin only. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
+The `codehealth` job covers the other plugin only. The [`.github/workflows/checks.yml::87`](../.github/workflows/checks.yml#L87) job runs `code-health`'s CI action on this repo's own changes, from the commit under test ([`.github/workflows/checks.yml::97`](../.github/workflows/checks.yml#L97)), in warn mode: it reports in the job summary and never fails the run. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
 
 ## 17. Extending the toolkit
 
