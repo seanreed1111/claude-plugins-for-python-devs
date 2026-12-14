@@ -2,6 +2,8 @@
 
 This repository is a [Claude Code plugin marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md) named `seanreed1111` with three plugins: two for Python work and one for writing a developer blog. Install any of them straight from GitHub.
 
+**Blog post:** [A Claude Code plugin that checks the Python it writes](https://seanreed1111.github.io/blog/python-dev-toolkit/) explains what python-dev-toolkit does, why I built it and how to use it.
+
 | Plugin | What it gives you | Install | Needs |
 |---|---|---|---|
 | [`python-dev-toolkit`](#python-dev-toolkit) | 11 skills for tests, Gherkin, adapters, project setup, async APIs and HTTP, CI, errors, AI-code review, investigations, architecture references and postmortems; a validator agent; hooks that lint, type-check and test each Python edit and ask for a review before Claude stops; and standing rules added to every session | `/plugin install python-dev-toolkit@seanreed1111` | `python3` on `PATH` for the hooks |
