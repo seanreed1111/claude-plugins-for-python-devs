@@ -956,7 +956,9 @@ class ValidateReport(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "stand-in tools are POSIX shell scripts")
     def test_a_whole_suite_over_the_time_limit_is_reported_not_passed(self) -> None:
-        script = self.bin / "python3"
+        # The stand-in is `python`, the name the gate looks for first: /usr/bin stays on PATH
+        # for sh and sleep, and a real /usr/bin/python there would otherwise be picked over it.
+        script = self.bin / "python"
         script.write_text(
             '#!/bin/sh\ncase "$*" in *test_mod.py*) exit 0;; esac\nsleep 3\n',
             encoding="utf-8",

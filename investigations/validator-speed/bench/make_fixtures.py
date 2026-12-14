@@ -90,7 +90,7 @@ def line_total(unit_price: Decimal, quantity: int) -> Decimal:
 def order_total(lines: list[tuple[Decimal, int]]) -> Decimal:
     return sum((line_total(price, qty) for price, qty in lines), Decimal("0"))
 ''',
-    "src/shop/tests/test_pricing.py": '''\
+    "src/shop/tests/test_pricing.py": """\
 from decimal import Decimal
 
 import pytest
@@ -109,20 +109,20 @@ def test_negative_quantity_is_rejected() -> None:
 
 def test_order_total_adds_the_lines() -> None:
     assert order_total([(Decimal("2.50"), 2), (Decimal("1.00"), 1)]) == Decimal("6.00")
-''',
+""",
 }
 
-A_PRICING = '''
+A_PRICING = """
 
 def apply_discount(total: Decimal, percent: Decimal) -> Decimal:
     return total - total * percent / 100
-'''
+"""
 
-A_TEST = '''
+A_TEST = """
 
 def test_discount_reduces_the_total() -> None:
     assert apply_discount(Decimal("200"), Decimal("10")) == Decimal("180")
-'''
+"""
 
 B_ORDERS = '''\
 """Orders: lines, tax and a due date."""
@@ -164,7 +164,7 @@ def summarize(orders: list[Order]) -> dict[str, float]:
     return totals
 '''
 
-B_TEST = '''\
+B_TEST = """\
 from decimal import Decimal
 
 from shop.orders import Order, summarize
@@ -185,7 +185,7 @@ def test_tax_is_charged() -> None:
     order = Order()
     order.add_line(Decimal("10"), 1)
     assert order.tax()
-'''
+"""
 
 C_REPORT = '''\
 """A text report of an order."""
@@ -202,7 +202,7 @@ def order_report(lines: list[tuple[str, Decimal, int]]) -> str:
     return tabulate(rows, headers=["item", "price", "qty", "total"])
 '''
 
-C_TEST = '''\
+C_TEST = """\
 from decimal import Decimal
 
 from shop.report import order_report
@@ -212,7 +212,7 @@ def test_report_has_a_header_and_a_row() -> None:
     text = order_report([("pen", Decimal("1.50"), 2)])
     assert "item" in text
     assert "3.00" in text
-'''
+"""
 
 
 def run(args: list[str], cwd: Path) -> None:
@@ -258,7 +258,11 @@ def build(out: Path, variant: str) -> Path:
         write(root, "src/shop/tests/test_orders.py", B_TEST)
     elif variant == "c":
         text = (root / "pyproject.toml").read_text(encoding="utf-8")
-        write(root, "pyproject.toml", text.replace("dependencies = []", 'dependencies = ["tabulate"]'))
+        write(
+            root,
+            "pyproject.toml",
+            text.replace("dependencies = []", 'dependencies = ["tabulate"]'),
+        )
         write(root, "src/shop/report.py", C_REPORT)
         write(root, "src/shop/tests/test_report.py", C_TEST)
         run(["uv", "pip", "install", "tabulate"], root)  # installed, but not in uv.lock
