@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "dev-blog",
+  "displayName": "Dev Blog",
+  "description": "Write and check software blog posts and project pages for an Astro site from real repo evidence: a writing skill that opens every project post with a plain-language project brief a hiring manager can follow, then adds developer depth with commit-pinned links; an editing skill that strips AI-sounding phrasing without touching quotes, numbers or claims; a read-only reader subagent that tests a post as a hiring manager and as an engineer; and a hook that checks each post on save.",
+  "author": {
+    "name": "seanreed1111",
+    "url": "https://github.com/seanreed1111"
+  },
+  "homepage": "https://github.com/seanreed1111/claude-plugins-for-python-devs/tree/main/plugins/dev-blog",
+  "repository": "https://github.com/seanreed1111/claude-plugins-for-python-devs",
+  "keywords": ["blog", "writing", "technical-writing", "astro", "markdown", "portfolio", "editing", "hooks"]
+}

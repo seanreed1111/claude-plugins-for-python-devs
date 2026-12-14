@@ -1,0 +1,18 @@
+{
+  "description": "dev-blog: after each Edit or Write of a Markdown or MDX file under src/content/, scripts/check_post.py checks frontmatter, the plain-prose opening, code-fence languages and internal links (problems go back to Claude) and flags tell phrases (warnings only). Off in a repo with DEV_BLOG_SKIPS_HOOKS=true.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/check_post.py", "hook"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,13 +1,14 @@
 # Claude Code plugins for Python developers
 
-This repository is a [Claude Code plugin marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md) named `seanreed1111` with two plugins for Python work. Install either or both straight from GitHub.
+This repository is a [Claude Code plugin marketplace](https://code.claude.com/docs/en/plugins/create-marketplace.md) named `seanreed1111` with three plugins: two for Python work and one for writing a developer blog. Install any of them straight from GitHub.
 
 | Plugin | What it gives you | Install | Needs |
 |---|---|---|---|
 | [`python-dev-toolkit`](#python-dev-toolkit) | 11 skills for tests, Gherkin, adapters, project setup, async APIs and HTTP, CI, errors, AI-code review, investigations, architecture references and postmortems; a validator agent; hooks that lint, type-check and test each Python edit and ask for a review before Claude stops; and standing rules added to every session | `/plugin install python-dev-toolkit@seanreed1111` | `python3` on `PATH` for the hooks |
 | [`code-health`](#code-health) | Local, CodeScene-style code health: an offline MCP server that scores Python files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills, two commands and a GitHub Actions action | `/plugin install code-health@seanreed1111` | [`uv`](https://docs.astral.sh/uv/) and Python 3.12+ |
+| [`dev-blog`](#dev-blog) | Write and check software blog posts and project pages for an Astro site: a writing skill that opens each project post with a plain-language brief a hiring manager can follow and drafts the rest from repo evidence, a plain-prose editing skill, a read-only reader subagent, and a hook that checks each post on save | `/plugin install dev-blog@seanreed1111` | `python3` 3.11+ on `PATH` for the hook |
 
-The two work on their own and together: code-health's skills hand test gaps to the toolkit's `ai-code-test-gaps` skill and `ai-code-validator` agent when both are installed.
+The two Python plugins work on their own and together: code-health's skills hand test gaps to the toolkit's `ai-code-test-gaps` skill and `ai-code-validator` agent when both are installed.
 
 ## Contents
 
@@ -22,6 +23,7 @@ The two work on their own and together: code-health's skills hand test gaps to t
   - [How projects override the toolkit](#how-projects-override-the-toolkit)
   - [Package versions the skills cite](#package-versions-the-skills-cite)
 - [code-health](#code-health)
+- [dev-blog](#dev-blog)
 - [Use code-health in your own CI](#use-code-health-in-your-own-ci)
 - [Working on the skills](#working-on-the-skills)
   - [CI checks](#ci-checks)
@@ -37,6 +39,7 @@ In a Claude Code session, add the marketplace once, then install the plugins you
 /plugin marketplace add seanreed1111/claude-plugins-for-python-devs
 /plugin install python-dev-toolkit@seanreed1111
 /plugin install code-health@seanreed1111
+/plugin install dev-blog@seanreed1111
 ```
 
 Or from a shell:
@@ -45,6 +48,7 @@ Or from a shell:
 claude plugin marketplace add seanreed1111/claude-plugins-for-python-devs
 claude plugin install python-dev-toolkit@seanreed1111
 claude plugin install code-health@seanreed1111
+claude plugin install dev-blog@seanreed1111
 ```
 
 That installs at user scope, so each plugin is on in every project on that machine. `seanreed1111` is the marketplace name from `.claude-plugin/marketplace.json`. If the repository is private, the add uses your existing git credentials (`gh auth login` or an SSH key). If you added the marketplace before a plugin existed, run `claude plugin marketplace update seanreed1111` first.
@@ -64,7 +68,8 @@ To have a repository ask for the plugins wherever it's cloned, commit this to it
   },
   "enabledPlugins": {
     "python-dev-toolkit@seanreed1111": true,
-    "code-health@seanreed1111": true
+    "code-health@seanreed1111": true,
+    "dev-blog@seanreed1111": true
   }
 }
 ```
@@ -77,7 +82,7 @@ Plugins installed on your computer don't reach cloud sessions on claude.ai/code,
 
 ## Updating
 
-Neither plugin pins a version. No `plugin.json` and no entry in `marketplace.json` sets `version`, so Claude Code versions each plugin by the commit it installed (for example `2208066eb203` in `claude plugin list`), and every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). CI fails if any manifest gains a `version`, because a pinned version would stop updates from reaching anyone.
+No plugin here pins a version. No `plugin.json` and no entry in `marketplace.json` sets `version`, so Claude Code versions each plugin by the commit it installed (for example `2208066eb203` in `claude plugin list`), and every push to `main` is a new version ([how versions work](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)). CI fails if any manifest gains a `version`, because a pinned version would stop updates from reaching anyone.
 
 To get each push automatically, turn on auto-update once per machine: run `/plugin`, open **Marketplaces**, select `seanreed1111` and turn on auto-update. Auto-update is off by default for marketplaces outside Anthropic's, and `marketplace.json` has no field to turn it on ([details](https://code.claude.com/docs/en/plugins/host-marketplace.md#turn-on-auto-update)). With it on, Claude Code checks for a new commit after each session starts. When it shows `Plugin updated`, run `/reload-plugins`, or just start the next session.
 
@@ -86,6 +91,7 @@ To update by hand instead:
 ```bash
 claude plugin update python-dev-toolkit@seanreed1111
 claude plugin update code-health@seanreed1111
+claude plugin update dev-blog@seanreed1111
 ```
 
 If you'd rather release on purpose later, add `"version": "1.0.0"` to the plugin's `plugin.json`, drop the `version-follows-commit` CI job, and change the string on each release.
@@ -187,6 +193,18 @@ A separate plugin in [`plugins/code-health`](plugins/code-health/README.md) that
 
 Settings go in the analysed repo's `[tool.codehealth]` table or in `CODEHEALTH_*` environment variables, for example `CODEHEALTH_GATE_IS_FAIL=true` to make `codehealth delta` exit 1 on a failed file. Its [README](plugins/code-health/README.md) covers install, scoring, configuration and troubleshooting, and its [architecture reference](plugins/code-health/docs/ARCHITECTURE.md) walks through every module.
 
+## dev-blog
+
+A separate plugin in [`plugins/dev-blog`](plugins/dev-blog/README.md) for writing a software blog that developers find worth reading and that hiring managers understand from each project post's first few paragraphs. It is built for an Astro site with posts in `src/content/`, and reads the blog repo's own `CLAUDE.md` and content config for paths and frontmatter.
+
+| Part | Name |
+|---|---|
+| Skills | `/dev-blog:writing-tech-posts` (intake, project brief, evidence, draft, checks, hand-off as a draft on a branch), `/dev-blog:plain-prose-pass` (strips AI-sounding phrasing, never touches quotes, numbers or claims) |
+| Subagent | `blog-reader`: a read-only reader test as a hiring manager and as a developer |
+| Hook | `PostToolUse` on `Edit` and `Write`: `scripts/check_post.py` checks frontmatter, the plain-prose opening, code-fence languages and internal links of each post under `src/content/`, and warns on tell phrases |
+
+Turn the hook off in one repo with `DEV_BLOG_SKIPS_HOOKS=true` in its `.claude/settings.json` `env`. Its [README](plugins/dev-blog/README.md) covers the workflow, the project brief, the hook's checks and running the script in CI.
+
 ## Use code-health in your own CI
 
 [`templates/github-actions/python-checks.yml`](templates/github-actions/python-checks.yml) is a ready-to-copy GitHub Actions workflow for any Python repository, no Claude Code needed: code-health in warn mode (each change's health score, reported in the job summary and on the changed lines), ruff and zizmor. Copy it to `.github/workflows/` in your repo; its comments say what to change. Every action is pinned by SHA, the token is read-only and it uses no `pull_request_target`. The `ci-checks` skill installs the fuller set, with a git-secrets scan, from `skills/ci-checks/templates/checks.yml`.
@@ -221,12 +239,12 @@ Test a hook change by piping sample hook input into it, for example `echo '{"ses
 
 | Job | What it checks |
 |---|---|
-| `ruff` | `ruff check` and `ruff format --check` (ruff 0.17.7) over the templates, the hook script and the codehealth server |
+| `ruff` | `ruff check` and `ruff format --check` (ruff 0.17.7) over the templates, both hook scripts and the codehealth server |
 | `git-secrets` | No secrets in tracked files or history (git-secrets 1.3.0) |
 | `zizmor` | Workflow security audit (zizmor 1.33.1) of `.github/workflows/`, the `ci-checks` template and `templates/github-actions/python-checks.yml` |
 | `codehealth` | The codehealth server's tests, `ty check`, and that `plugins/code-health/docs/ARCHITECTURE.md` is current (uv 0.11.32) |
 | `code-health` | code-health's CI action on this repo's own changes, from the commit under test, in warn mode |
-| `hooks` | The tests in `tests/`: the hooks, the architecture builder template, the code-health CI action and the templates' pins |
+| `hooks` | The tests in `tests/`: the toolkit's hooks, dev-blog's save hook, the architecture builder template, the code-health CI action and the templates' pins |
 | `toolkit-architecture` | That `docs/ARCHITECTURE.md` is current |
 | `version-follows-commit` | That no `plugin.json` or `marketplace.json` entry sets `version` |
 
@@ -235,7 +253,7 @@ Test a hook change by piping sample hook input into it, for example `echo '{"ses
 ```text
 .claude-plugin/
   plugin.json          # the python-dev-toolkit manifest
-  marketplace.json     # this repo as a marketplace: python-dev-toolkit (source "./") and code-health
+  marketplace.json     # this repo as a marketplace: python-dev-toolkit (source "./"), code-health and dev-blog
 skills/
   <skill>/SKILL.md
   <skill>/templates/   # files a skill copies into a project
@@ -249,6 +267,7 @@ tests/
   test_gate.py         # hook tests, standard library only
   test_architecture_builder.py  # tests for the architecture-reference skill's builder template
   test_code_health_action.py    # tests for code-health's CI action and the templates' pins
+  test_dev_blog_check_post.py   # tests for dev-blog's save hook script
 templates/
   github-actions/python-checks.yml  # a workflow anyone can copy: code-health, ruff, zizmor
 docs/
@@ -256,12 +275,14 @@ docs/
 investigations/        # researched write-ups made with the create-investigation skill
 plugins/
   code-health/         # the separate code-health plugin: MCP server, skills, commands, CI action (see its README)
+  dev-blog/            # the separate dev-blog plugin: writing and editing skills, reader subagent, save hook (see its README)
 ```
 
 ## Architecture references
 
 - [python-dev-toolkit architecture](docs/ARCHITECTURE.md): how the skills, agent, hooks and standing rules load, run and hand work to each other.
 - [code-health architecture](plugins/code-health/docs/ARCHITECTURE.md): every module of the codehealth server, with `path::line` links and diagrams.
+- [dev-blog: how the pieces fit](plugins/dev-blog/README.md#how-the-pieces-fit): a small plugin, so its README holds the diagram and the split between skills, subagent and hook.
 
 ## References
 

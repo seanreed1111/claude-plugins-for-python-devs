@@ -82,7 +82,7 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | Path | What it is | Kind |
 |---|---|---|
 | {{.claude-plugin/plugin.json}} | Plugin manifest: name, description, keywords. No `version`, on purpose | Manifest |
-| {{.claude-plugin/marketplace.json}} | This repo as the `seanreed1111` marketplace, listing `python-dev-toolkit` (source `./`) and `code-health` | Manifest |
+| {{.claude-plugin/marketplace.json}} | This repo as the `seanreed1111` marketplace, listing `python-dev-toolkit` (source `./`), `code-health` and `dev-blog` | Manifest |
 | `skills/<name>/SKILL.md` | Nine skills; see [section 5](#5-the-skill-map) | Pull |
 | `skills/<name>/templates/` | Files a skill copies into a project | Pull |
 | {{agents/ai-code-validator.md}} | Fresh-context, read-only reviewer | Subagent |
@@ -92,15 +92,17 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | {{tests/test_gate.py}} | Tests for `gate.py`, standard library only | Repo tooling |
 | {{tests/test_architecture_builder.py}} | Tests for the `architecture-reference` skill's builder template, standard library only | Repo tooling |
 | {{tests/test_code_health_action.py}} | Tests for `code-health`'s CI action and for the two workflow templates sharing one pin | Repo tooling |
+| {{tests/test_dev_blog_check_post.py}} | Tests for `dev-blog`'s save hook script, standard library only | Repo tooling |
 | {{templates/github-actions/python-checks.yml}} | A workflow anyone can copy into their own repo: code-health in warn mode, ruff, zizmor | Template |
 | {{ruff.toml}} | Ruff settings for the templates and scripts in this repo | Repo tooling |
-| {{.github/workflows/checks.yml}} | CI for the whole repository, both plugins | Repo tooling |
+| {{.github/workflows/checks.yml}} | CI for the whole repository, all three plugins | Repo tooling |
 | {{docs/ARCHITECTURE.src.md}}, {{docs/build_architecture.py}} | This document's source and its builder | Docs |
 | `plugins/code-health/` | The separate `code-health` plugin; see [section 15](#15-how-it-works-with-code-health) | Other plugin |
+| `plugins/dev-blog/` | The separate `dev-blog` plugin for writing blog posts; shares no code or hooks with this one, and its [README](../plugins/dev-blog/README.md) explains it | Other plugin |
 
 ## 3. How Claude Code loads the plugin
 
-The repository is both a marketplace and a plugin. {{.claude-plugin/marketplace.json|"source": "./",}} makes the repository root the `python-dev-toolkit` plugin, and {{.claude-plugin/marketplace.json|"source": "./plugins/code-health"}} makes a subfolder the second plugin. Claude Code finds the plugin's parts by convention, from the root: `skills/`, `agents/` and `hooks/hooks.json`. The manifest only names and describes it ({{.claude-plugin/plugin.json|"name": "python-dev-toolkit"}}).
+The repository is both a marketplace and a plugin. {{.claude-plugin/marketplace.json|"source": "./",}} makes the repository root the `python-dev-toolkit` plugin, and {{.claude-plugin/marketplace.json|"source": "./plugins/code-health"}} and {{.claude-plugin/marketplace.json|"source": "./plugins/dev-blog"}} make subfolders the second and third plugins. Claude Code finds the plugin's parts by convention, from the root: `skills/`, `agents/` and `hooks/hooks.json`. The manifest only names and describes it ({{.claude-plugin/plugin.json|"name": "python-dev-toolkit"}}).
 
 ```mermaid
 sequenceDiagram
@@ -124,7 +126,7 @@ Three consequences matter for the rest of this document:
 - **Paths go through `${CLAUDE_PLUGIN_ROOT}`.** The plugin runs from a cache folder whose path changes with each version, so skills name their templates as `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/templates/...` and `hooks.json` runs `${CLAUDE_PLUGIN_ROOT}/hooks/gate.py`. Claude Code substitutes the variable.
 - **State goes in `CLAUDE_PLUGIN_DATA`.** Claude Code gives each plugin a data folder that survives updates and exports it to hook commands. `gate.py` keeps its per-session state there ([section 13](#13-session-state-on-disk)).
 
-Because the plugin root is the repository root, the cached copy can also contain `plugins/code-health/`, `docs/` and the CI files. Claude Code ignores them for this plugin: only the conventional folders are read.
+Because the plugin root is the repository root, the cached copy can also contain `plugins/code-health/`, `plugins/dev-blog/`, `docs/` and the CI files. Claude Code ignores them for this plugin: only the conventional folders are read.
 
 ## 4. Skills: how they trigger and the shape they share
 
@@ -463,7 +465,7 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | {{.github/workflows/checks.yml|  git-secrets:}} | No secrets in tracked files or history, using the ci-checks template's patterns |
 | {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows, the ci-checks template workflow and {{templates/github-actions/python-checks.yml}} |
 | {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
-| {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template, `code-health`'s CI action report, and the two workflow templates pinning the same commit), run with `unittest` so they need nothing installed |
+| {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
 | {{.github/workflows/checks.yml|  toolkit-architecture:}} | This document is current and every code reference resolves |
 
 The `codehealth` job covers the other plugin only. The {{.github/workflows/checks.yml|  code-health:}} job runs `code-health`'s CI action on this repo's own changes, from the commit under test ({{.github/workflows/checks.yml|uses: $/plugins/code-health/action}}), in warn mode: it reports in the job summary and never fails the run. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.

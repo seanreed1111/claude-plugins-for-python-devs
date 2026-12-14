@@ -1,4 +1,4 @@
-# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows and both workflow templates, the code-health CI action on this repo's own changes, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
+# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows and both workflow templates, the code-health CI action on this repo's own changes, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's and dev-blog's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
 # Same workflow as skills/ci-checks/templates/checks.yml, with ruff pinned here because this repo has no uv.lock.
 name: checks
 
@@ -96,7 +96,8 @@ jobs:
       - name: code-health delta
         uses: $/plugins/code-health/action
 
-  # python-dev-toolkit's hook script, tested with the standard library only, like the script itself.
+  # The tests in tests/: python-dev-toolkit's hook script and dev-blog's save hook script, tested with the
+  # standard library only, like the scripts themselves, plus the repo's other tooling.
   hooks:
     runs-on: ubuntu-latest
     steps:

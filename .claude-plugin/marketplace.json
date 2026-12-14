@@ -1,6 +1,6 @@
 {
   "name": "seanreed1111",
-  "description": "Claude Code plugins by seanreed1111: Python dev skills and local code health.",
+  "description": "Claude Code plugins by seanreed1111: Python dev skills, local code health and writing a developer blog.",
   "owner": {
     "name": "seanreed1111",
     "url": "https://github.com/seanreed1111"
@@ -19,6 +19,13 @@
       "description": "Local, CodeScene-style code health for Python repos: an offline MCP server that scores files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills. Needs uv.",
       "category": "development",
       "tags": ["python", "code-health", "hotspots", "refactoring", "mcp", "code-review"]
+    },
+    {
+      "name": "dev-blog",
+      "source": "./plugins/dev-blog",
+      "description": "Write and check software blog posts and project pages for an Astro site: a writing skill that opens each project post with a plain-language brief a hiring manager can follow and drafts the rest from repo evidence, a plain-prose editing skill, a read-only reader subagent and a hook that checks each post on save. Needs python3 for the hook.",
+      "category": "productivity",
+      "tags": ["blog", "writing", "astro", "markdown", "portfolio"]
     }
   ]
 }
