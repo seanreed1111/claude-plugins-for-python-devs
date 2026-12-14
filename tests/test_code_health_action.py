@@ -28,7 +28,57 @@ report = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(report)
 
 
+METRICS = {
+    "deep_nesting": "nesting",
+    "complex_method": "cyclomatic",
+    "many_arguments": "arguments",
+}
+
+
+def _smell(
+    kind: str, function: str | None, line: int, value: int, threshold: int
+) -> dict:
+    return {
+        "kind": kind,
+        "function": function,
+        "line": line,
+        "metric": METRICS[kind],
+        "value": value,
+        "threshold": threshold,
+        "severity": "warn",
+        "penalty": 1.0,
+    }
+
+
+def _file(
+    path: str, before: float | None, after: float | None, verdict: str, **found: list
+) -> dict:
+    return {
+        "path": path,
+        "status": "deleted"
+        if after is None
+        else "added"
+        if before is None
+        else "modified",
+        "score_before": before,
+        "score_after": after,
+        "smells_added": found.get("added", []),
+        "smells_worse": found.get("worse", []),
+        "smells_fixed": [],
+        "functions_worse": [],
+        "duplicates_added": found.get("duplicates", []),
+        "verdict": verdict,
+    }
+
+
 def _result(gate: str = "warn") -> dict:
+    copied = {
+        "line": 20,
+        "end_line": 27,
+        "function": "f",
+        "other_path": "src/c.py",
+        "other_line": 5,
+    }
     return {
         "repo": "/repo",
         "base": "0123456789abcdef0123",
@@ -37,69 +87,31 @@ def _result(gate: str = "warn") -> dict:
         "verdict": "fail",
         "gate": gate,
         "thresholds": {},
-        "summary": "**fail**: 2 Python files changed between HEAD^1 and HEAD.",
+        "summary": "**fail**: 4 Python files changed between HEAD^1 and HEAD.",
         "files": [
-            {
-                "path": "src/a,b.py",
-                "status": "modified",
-                "score_before": 10.0,
-                "score_after": 8.5,
-                "smells_added": [
-                    {
-                        "kind": "deep_nesting",
-                        "function": "load",
-                        "line": 12,
-                        "metric": "nesting",
-                        "value": 6,
-                        "threshold": 4,
-                        "severity": "red",
-                        "penalty": 1.5,
-                    }
-                ],
-                "smells_worse": [],
-                "smells_fixed": [],
-                "functions_worse": [],
-                "duplicates_added": [],
-                "verdict": "fail",
-            },
-            {
-                "path": "src/b.py",
-                "status": "modified",
-                "score_before": 9.0,
-                "score_after": 9.0,
-                "smells_added": [],
-                "smells_worse": [
-                    {
-                        "kind": "complex_method",
-                        "function": None,
-                        "line": 3,
-                        "metric": "cyclomatic",
-                        "value": 12,
-                        "threshold": 9,
-                        "severity": "warn",
-                        "penalty": 1.0,
-                    }
-                ],
-                "smells_fixed": [],
-                "functions_worse": [],
-                "duplicates_added": [
-                    {
-                        "line": 20,
-                        "end_line": 27,
-                        "function": "f",
-                        "other_path": "src/c.py",
-                        "other_line": 5,
-                    }
-                ],
-                "verdict": "warn",
-            },
-            {
-                "path": "src/gone.py",
-                "status": "deleted",
-                "score_before": 7.0,
-                "score_after": None,
-                "verdict": "pass",
-            },
+            _file(
+                "src/a,b.py",
+                10.0,
+                8.5,
+                "fail",
+                added=[_smell("deep_nesting", "load", 12, 6, 4)],
+            ),
+            _file(
+                "src/b.py",
+                9.0,
+                9.0,
+                "warn",
+                worse=[_smell("complex_method", None, 3, 12, 9)],
+                duplicates=[copied],
+            ),
+            _file(
+                "src/new.py",
+                None,
+                9.5,
+                "warn",
+                added=[_smell("many_arguments", "make", 1, 6, 5)],
+            ),
+            _file("src/gone.py", 7.0, None, "pass"),
         ],
     }
 
@@ -115,7 +127,7 @@ class EscapeTest(unittest.TestCase):
 class AnnotationsTest(unittest.TestCase):
     def test_warn_mode_reports_every_finding_as_a_warning(self):
         lines = report.annotations(_result("warn"))
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(len(lines), 4)
         self.assertTrue(all(line.startswith("::warning ") for line in lines))
         self.assertIn(
             "file=src/a%2Cb.py,line=12,title=code-health%3A new deep_nesting::",
@@ -125,6 +137,9 @@ class AnnotationsTest(unittest.TestCase):
         self.assertIn("module level: cyclomatic is now 12", lines[1])
         self.assertIn("line=20,endLine=27,", lines[2])
         self.assertIn("repeat src/c.py:5", lines[2])
+        self.assertIn(
+            "`make`: arguments 6 (threshold 5). New file, score 9.5.", lines[3]
+        )
 
     def test_fail_mode_makes_only_failed_files_errors(self):
         lines = report.annotations(_result("fail"))
@@ -180,7 +195,7 @@ class MainTest(unittest.TestCase):
                     "earlier step\n## code-health delta"
                 )
             )
-            self.assertEqual(proc.stdout.count("::warning "), 3)
+            self.assertEqual(proc.stdout.count("::warning "), 4)
 
     def test_unreadable_json_still_writes_a_summary(self):
         with tempfile.TemporaryDirectory() as tmp:

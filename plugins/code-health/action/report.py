@@ -45,8 +45,11 @@ def findings(result: dict[str, Any]) -> list[tuple[str, dict[str, int], str, str
         if f.get("status") == "deleted":
             continue
         path = f["path"]
+        before, after = _score(f.get("score_before")), _score(f.get("score_after"))
         scores = (
-            f"Score {_score(f.get('score_before'))} -> {_score(f.get('score_after'))}."
+            f"New file, score {after}."
+            if f.get("score_before") is None
+            else f"Score {before} -> {after}."
         )
         for s in f.get("smells_added", []):
             out.append(
