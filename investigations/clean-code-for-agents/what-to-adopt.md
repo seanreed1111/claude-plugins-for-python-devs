@@ -1,6 +1,6 @@
 # Investigation: Clean Code ideas worth adding to python-dev-toolkit
 
-*Date: 2026-12-14. Angle: which ideas from Robert C. Martin's* Clean Code *help a coding agent write, review or keep Python readable, and which of those fit `python-dev-toolkit` without making it heavy (more context in every session, slower hooks, more findings to wade through).*
+*Date: 2026-12-14. Status: on 2026-12-14 Sean chose all three additions in section 8; they are in the toolkit as described in section 9, with the duplicate check built straight away rather than after two weeks of use. Angle: which ideas from Robert C. Martin's* Clean Code *help a coding agent write, review or keep Python readable, and which of those fit `python-dev-toolkit` without making it heavy (more context in every session, slower hooks, more findings to wade through).*
 
 ## Contents
 
@@ -31,7 +31,7 @@ Most of *Clean Code* is either already enforced by this toolkit (function size, 
 
 **Rule of thumb for the split:** ruff decides what a parser can see with almost no false alarms, the validator judges what needs the rest of the codebase (is there already a helper for this?), `code-health` measures structure across a change, and the standing rules stay Sean's own words.
 
-**Recommendation:** adopt those three, in that form, and nothing else from the book for now. That adds no hook run time worth measuring (under 20 ms of ruff), no words to the context of every session, and about 120 words to a skill that loads only when code is written or reviewed. Section 8 has the options and the reasons.
+**Recommendation:** adopt those three, in that form, and nothing else from the book for now. That adds no hook run time worth measuring (ruff with the two rule groups runs in well under a second), no words to the context of every session, and about 120 words to a skill that loads only when code is written or reviewed. Section 8 has the options and the reasons.
 
 ```mermaid
 flowchart LR
@@ -172,19 +172,19 @@ Boundary rules:
 
 ## 7. Measured: candidate ruff rules on this repository
 
-Run on 2026-12-14 with ruff 0.17.7 over this repository's Python (`hooks/`, `plugins/code-health/server/src`, `skills/*/templates`, `tests/`, `docs/build_architecture.py`: 5,001 lines), with the candidate rules only:
+Run on 2026-12-14 with ruff 0.17.7 over this repository's Python as of commit 4b7b1db (`hooks/`, `plugins/code-health/server/src`, `skills/*/templates`, `tests/`, `docs/build_architecture.py`: about 5,100 lines), with the candidate rules only:
 
 | Rule | Hits | Real problems among them |
 |---|---|---|
 | `PLR2004` magic value | 13 | None: HTTP 404 and 200, `split` indices, health-band limits that are already named in docs |
-| `FBT001` bool positional parameter | 9 | Most: e.g. `detail: bool = False` in the middle of `codehealth` signatures |
+| `FBT001` bool positional parameter | 10 | Most: e.g. `detail: bool = False` in the middle of `codehealth` signatures |
 | `FBT002` bool default positional | 5 | Same signatures as above |
-| `FBT003` bool positional in a call | 4 | All four: `ErrorSpec(Category.CONFIG, False, "...")` in the `structlog-errors` template, where `False` means "not retryable" and nothing at the call site says so |
+| `FBT003` bool positional in a call | 14 | All of them: four are `ErrorSpec(Category.CONFIG, False, "...")` in the `structlog-errors` template, where `False` means "not retryable" and nothing at the call site says so; ten are `is_on(name, True)` calls in `tests/test_gate.py` |
 | `ARG001`, `ARG002`, `ARG005` | 10 | None: a `NullCache` that implements a protocol, test stand-ins, an ASGI handler signature |
 | `C901`, `PLR0913`, `PLR0917` | 10 | Duplicates of `code-health` smells |
 | `ERA001` commented-out code | 0 | (clean repo; this rule's value is in agent diffs) |
 
-The whole run took 18 ms. pylint 4.2.0's `duplicate-code` check (minimum 6 similar lines) found nothing in `hooks/` and the `codehealth` source and took 3.2 s, plus a new dependency.
+The whole run took 57 ms, most of it the `uvx` launcher. pylint 4.2.0's `duplicate-code` check (minimum 6 similar lines) found nothing in `hooks/` and the `codehealth` source and took 3.2 s, plus a new dependency.
 
 > This repository is small and hand-reviewed, so it is a check of noise, not of value. The FBT findings in the `structlog-errors` template matter more than their count: every project that copies the template copies the positional booleans.
 
@@ -255,10 +255,12 @@ And step 0 of "Writing new code": *"Before you write a helper, search the projec
 [tool.ruff.lint]
 extend-select = ["I", "B", "UP", "TID251", "TID252", "FBT", "ERA001"]
 
-[tool.ruff.lint.flake8-boolean-trap]
-# Calls into libraries whose signatures you don't control.
-extend-allowed-calls = []
+[tool.ruff.lint.per-file-ignores]
+# pytest passes parametrized and fixture values by keyword, so a bool test parameter is no trap.
+"**/test_*.py" = ["FBT001", "FBT002"]
 ```
+
+A project whose code calls a third-party function with a positional `bool` can list it under `[tool.ruff.lint.flake8-boolean-trap] extend-allowed-calls`.
 
 ### Validator extra rules in `hooks/gate.py`
 
@@ -329,8 +331,8 @@ gantt
 | Addition | Context cost | Run-time cost | Noise risk | Upkeep |
 |---|---|---|---|---|
 | Gap 14 + reuse step | About 120 words in a skill loaded on demand; 0 in every session | One or two `rg` calls per review | Low: the validator judges, and must name the other copy | None |
-| `FBT`, `ERA001` in template | 0 | Under 20 ms per check | Low; `FBT003` allow-list for third-party calls | Per project, in its own config |
-| `FBT001`, `FBT002`, `ERA001` in validator | A few words in the agent's command line | Under 20 ms | Low; changed files only | Keep in step with the skill's command |
+| `FBT`, `ERA001` in template | 0 | Well under a second per check | Low; `FBT003` allow-list for third-party calls | Per project, in its own config |
+| `FBT001`, `FBT002`, `ERA001` in validator | A few words in the agent's command line | Well under a second | Low; changed files only | Keep in step with the skill's command |
 | Duplicate-block smell | 0 | Cached per blob; first run hashes the repo once | Medium until tuned, so `warn` only | A new analyser, tests, config key |
 | Option B standing rule (not recommended) | About 100 words in every session and subagent | 0 | Not checkable | Drifts from the checks |
 

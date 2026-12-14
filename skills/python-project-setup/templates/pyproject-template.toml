@@ -44,7 +44,7 @@ include = ["pyproject.toml", "src/**/*.py"]
 extend-exclude = ["*.md"]             # code blocks in docs are sketches, not source
 
 [tool.ruff.lint]
-extend-select = ["I", "B", "UP", "TID251", "TID252"]
+extend-select = ["I", "B", "UP", "TID251", "TID252", "FBT", "ERA001"]
 
 # Every import is absolute and names the installed package.
 [tool.ruff.lint.flake8-tidy-imports]
@@ -60,6 +60,8 @@ known-first-party = ["yourpkg"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/yourpkg/settings.py" = ["TID251"]
+# pytest passes parametrized and fixture values by keyword, so a bool test parameter is no trap.
+"**/test_*.py" = ["FBT001", "FBT002"]
 
 # ty, as strict as it goes: every rule is an error. It reads the Python version from
 # requires-python and finds .venv by itself (`uv run ty check` points it at uv's venv).

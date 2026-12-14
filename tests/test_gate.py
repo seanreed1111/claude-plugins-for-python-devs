@@ -221,7 +221,7 @@ class StopCase(unittest.TestCase):
         self.gate.record_edit(self.folder, path)
         return path
 
-    def stop(self, active: bool = False) -> dict | None:
+    def stop(self, *, active: bool = False) -> dict | None:
         payload = {"session_id": "s1", "stop_hook_active": active}
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -585,14 +585,14 @@ class Switches(unittest.TestCase):
             lambda: os.environ.update({k: v for k, v in saved.items() if v is not None})
         )
 
-    def is_on(self, name: str, default: bool, **env: str) -> bool:
+    def is_on(self, name: str, *, default: bool, **env: str) -> bool:
         with mock.patch.dict(os.environ, env):
             return self.gate.is_on(self.project, name, default=default)
 
     def test_unset_switches_keep_their_defaults(self) -> None:
-        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_HOOKS", True))
-        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_RULES", True))
-        self.assertFalse(self.is_on("PYTHON_DEV_TOOLKIT_MUTMUT", False))
+        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_HOOKS", default=True))
+        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_RULES", default=True))
+        self.assertFalse(self.is_on("PYTHON_DEV_TOOLKIT_MUTMUT", default=False))
 
     def test_the_is_on_name_takes_true_or_false(self) -> None:
         for name, default in (
@@ -603,19 +603,26 @@ class Switches(unittest.TestCase):
             for value, expected in (("true", True), ("false", False), (" TRUE ", True)):
                 with self.subTest(name=name, value=value):
                     self.assertEqual(
-                        self.is_on(name, default, **{f"{name}_IS_ON": value}), expected
+                        self.is_on(name, default=default, **{f"{name}_IS_ON": value}),
+                        expected,
                     )
 
     def test_the_older_names_still_work(self) -> None:
         self.assertFalse(
-            self.is_on("PYTHON_DEV_TOOLKIT_HOOKS", True, PYTHON_DEV_TOOLKIT_HOOKS="off")
+            self.is_on(
+                "PYTHON_DEV_TOOLKIT_HOOKS", default=True, PYTHON_DEV_TOOLKIT_HOOKS="off"
+            )
         )
         self.assertFalse(
-            self.is_on("PYTHON_DEV_TOOLKIT_RULES", True, PYTHON_DEV_TOOLKIT_RULES="0")
+            self.is_on(
+                "PYTHON_DEV_TOOLKIT_RULES", default=True, PYTHON_DEV_TOOLKIT_RULES="0"
+            )
         )
         self.assertTrue(
             self.is_on(
-                "PYTHON_DEV_TOOLKIT_MUTMUT", False, PYTHON_DEV_TOOLKIT_MUTMUT="1"
+                "PYTHON_DEV_TOOLKIT_MUTMUT",
+                default=False,
+                PYTHON_DEV_TOOLKIT_MUTMUT="1",
             )
         )
 
@@ -624,7 +631,7 @@ class Switches(unittest.TestCase):
             "PYTHON_DEV_TOOLKIT_HOOKS": "off",
             "PYTHON_DEV_TOOLKIT_HOOKS_IS_ON": "true",
         }
-        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_HOOKS", True, **env))
+        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_HOOKS", default=True, **env))
 
     def test_a_value_other_than_true_or_false_is_ignored(self) -> None:
         for value in ("1", "yes", "off", ""):
@@ -632,14 +639,14 @@ class Switches(unittest.TestCase):
                 self.assertTrue(
                     self.is_on(
                         "PYTHON_DEV_TOOLKIT_HOOKS",
-                        True,
+                        default=True,
                         PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=value,
                     )
                 )
                 self.assertFalse(
                     self.is_on(
                         "PYTHON_DEV_TOOLKIT_MUTMUT",
-                        False,
+                        default=False,
                         PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=value,
                     )
                 )
@@ -651,7 +658,7 @@ class Switches(unittest.TestCase):
             json.dumps({"env": {"PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON": "true"}}),
             encoding="utf-8",
         )
-        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_MUTMUT", False))
+        self.assertTrue(self.is_on("PYTHON_DEV_TOOLKIT_MUTMUT", default=False))
 
     def test_rules_off_adds_nothing_to_the_context(self) -> None:
         payload = {"hook_event_name": "SessionStart"}

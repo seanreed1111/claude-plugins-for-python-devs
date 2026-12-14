@@ -31,7 +31,7 @@ It installs at user scope, so it works in every repo. It is separate from `pytho
 | Part | Name in Claude Code | What it does |
 |---|---|---|
 | MCP tool | `code_health_review` | Score (1 to 10, green/yellow/red) and smells per file: function, line, metric, value, threshold |
-| MCP tool | `delta_review` | Changed files scored at the base and the target; smells added, made worse and fixed; functions that got worse; verdict `pass`, `warn` or `fail` |
+| MCP tool | `delta_review` | Changed files scored at the base and the target; smells added, made worse and fixed; functions that got worse; blocks that copy code found elsewhere; verdict `pass`, `warn` or `fail` |
 | MCP tool | `list_hotspots` | Files ranked by change frequency x (10 - health), with commits, churn and trend over the window |
 | MCP tool | `change_coupling` | File pairs that change together, and source files that changed without their tests |
 | Skill | `/code-health:code-health-review` | Runs the delta before a commit or PR and explains each decline with a fix |
@@ -78,7 +78,9 @@ Each function is parsed with Python's `ast`. The file score starts at 10 and los
 | Large module | Lines in the file | over 600 | 1.0 |
 | Large assertion block | Consecutive asserts in one test function | over 8 | 0.5 |
 
-**Delta verdicts**, per file and overall: `fail` when the score drops, a new red smell appears or the file stops parsing; `warn` when an existing smell gets worse without changing the score, or a new file has smells; `pass` otherwise. Penalties are steps rather than a slope precisely so "a bit worse" warns and "crossed a line" fails.
+**Delta verdicts**, per file and overall: `fail` when the score drops, a new red smell appears or the file stops parsing; `warn` when an existing smell gets worse without changing the score, a new file has smells, or the change adds a block that copies code found elsewhere; `pass` otherwise. Penalties are steps rather than a slope precisely so "a bit worse" warns and "crossed a line" fails.
+
+**Duplicate blocks**: the delta also warns when a change adds 6 or more statements in a row (`duplicate_statements`) that match code elsewhere in the repo, after renaming variables, and names the other copy so you can call it instead. Imports, docstrings, runs of plain fields or constants, and test files don't count. Moving code or keeping an existing copy is not reported, only new copies. It never changes a score. The first delta in a repo reads every file once to collect the windows; after that they come from the cache.
 
 **Hotspots**: one `git log --numstat -M` pass over the window; renames are followed; commits touching more than 30 analysed Python files are skipped as bulk changes. `rank = commits / max commits x (10 - health)`. Trend compares today's health with the last commit before the window.
 
@@ -109,6 +111,7 @@ function_lines = 70
 arguments = 5
 module_lines = 600
 asserts = 8
+duplicate_statements = 6   # 0 turns the duplicate check off
 ```
 
 The older `gate = "warn"` or `"fail"` (`CODEHEALTH_GATE`, `delta --gate`) is still read when `gate_is_fail` is not set anywhere.

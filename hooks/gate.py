@@ -66,7 +66,7 @@ INFLIGHT_MAX_AGE = 15 * 60
 VALIDATOR_AGENT = "ai-code-validator"
 DIFF_LIMIT = 20000
 REPORT_VERSION = "gate validate report v1"
-EXTRA_RUFF_RULES = "S,DTZ,ASYNC,BLE,PT,RUF006"
+EXTRA_RUFF_RULES = "S,DTZ,ASYNC,BLE,PT,RUF006,FBT001,FBT002,ERA001"
 
 
 def setting(project: Path, name: str) -> str | None:

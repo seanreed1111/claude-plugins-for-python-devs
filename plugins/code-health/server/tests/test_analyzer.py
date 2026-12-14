@@ -134,3 +134,59 @@ def test_bands(score: float, band: Band):
 )
 def test_is_test_file(path: str, expected: bool):
     assert is_test_file(path) is expected
+
+
+# ---- statement windows for the duplicate check ----------------------------------------------
+
+TOTAL = """
+def {name}({a}, {b}):
+    {t} = 0
+    for {i} in {a}:
+        {t} += {i}
+    {t} = {t} * {b}
+    print({t})
+    record({t})
+    return {t}
+"""
+
+
+def window_hashes(source: str, path: str = "pkg/mod.py") -> list[str]:
+    return [b.hash for b in analyze(source, path).blocks]
+
+
+def test_renamed_copy_has_the_same_window():
+    first = TOTAL.format(name="a", a="x", b="y", t="total", i="n")
+    copy = TOTAL.format(name="b", a="items", b="factor", t="acc", i="item")
+    assert window_hashes(first) == window_hashes(copy) != []
+    (block,) = analyze(first).blocks
+    assert (block.line, block.end_line, block.function) == (3, 9, "a")
+
+
+def test_renaming_must_be_consistent():
+    first = TOTAL.format(name="a", a="x", b="y", t="total", i="n")
+    mixed = first.replace("record(total)", "record(other)")
+    assert window_hashes(first) != window_hashes(mixed)
+
+
+def test_called_names_and_constants_are_kept():
+    first = TOTAL.format(name="a", a="x", b="y", t="total", i="n")
+    assert window_hashes(first) != window_hashes(first.replace("record(", "audit("))
+    assert window_hashes(first) != window_hashes(first.replace("= 0", "= 1"))
+
+
+def test_imports_and_docstrings_do_not_count():
+    imports = '"""Module."""\nimport a\nimport b\nimport c\nfrom d import e\nfrom f import g\nimport h\n'
+    assert window_hashes(imports) == []
+
+
+def test_short_lists_and_test_files_have_no_windows():
+    assert window_hashes("def f(x):\n    y = x\n    return y\n") == []
+    source = TOTAL.format(name="a", a="x", b="y", t="total", i="n")
+    assert window_hashes(source, "tests/test_mod.py") == []
+    assert PythonAnalyzer().analyze("pkg/mod.py", source, Thresholds(duplicate_statements=0)).blocks == []
+
+
+def test_a_run_of_fields_or_constants_has_no_window():
+    fields = "class M:\n" + "".join(f"    f{n}: int = Field(default={n})\n" for n in range(8))
+    assert window_hashes(fields) == []
+    assert window_hashes("".join(f"C{n} = other.c{n}\n" for n in range(8))) == []

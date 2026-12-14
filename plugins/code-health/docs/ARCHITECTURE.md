@@ -7,7 +7,7 @@
 
 **Covers:** codehealth `0.1.0`, the plugin's v0, including the December 2026 fixes listed in [section 21](#21-known-limits-and-sharp-edges).
 
-**How to read the code references.** A reference looks like `path::line`, for example [`server/src/codehealth/analysis.py::116`](../server/src/codehealth/analysis.py#L116). The path is relative to the plugin folder, `plugins/code-health/`. Each one is a relative link, so it opens the file at that line on GitHub on the branch you are viewing, and it resolves in a local checkout too. Agents can turn `path::line` into a read of `plugins/code-health/<path>` starting at `line`.
+**How to read the code references.** A reference looks like `path::line`, for example [`server/src/codehealth/analysis.py::118`](../server/src/codehealth/analysis.py#L118). The path is relative to the plugin folder, `plugins/code-health/`. Each one is a relative link, so it opens the file at that line on GitHub on the branch you are viewing, and it resolves in a local checkout too. Agents can turn `path::line` into a read of `plugins/code-health/<path>` starting at `line`.
 
 **Why the line numbers are right.** This file is generated. Its source, `ARCHITECTURE.src.md`, names each reference by a piece of code rather than a number, and `build_architecture.py` finds the current line for each one; CI fails when this file is out of date. [Section 23](#23-keeping-this-document-accurate) explains how to edit it.
 
@@ -88,10 +88,10 @@ The four analyses, and what each one costs:
 
 | Tool | Question | Reads | Main code |
 |---|---|---|---|
-| `code_health_review` | How healthy is each file now (or at a ref)? | Every selected file's content | [`server/src/codehealth/analysis.py::116`](../server/src/codehealth/analysis.py#L116) |
-| `delta_review` | Did this change make code worse? | Only the changed files, at two points | [`server/src/codehealth/analysis.py::158`](../server/src/codehealth/analysis.py#L158) |
-| `list_hotspots` | Which often-changed files are unhealthy? | One `git log` pass, then the touched files | [`server/src/codehealth/analysis.py::244`](../server/src/codehealth/analysis.py#L244) |
-| `change_coupling` | Which files change together, and which change without their tests? | One `git log` pass | [`server/src/codehealth/analysis.py::319`](../server/src/codehealth/analysis.py#L319) |
+| `code_health_review` | How healthy is each file now (or at a ref)? | Every selected file's content | [`server/src/codehealth/analysis.py::118`](../server/src/codehealth/analysis.py#L118) |
+| `delta_review` | Did this change make code worse? | Only the changed files, at two points | [`server/src/codehealth/analysis.py::160`](../server/src/codehealth/analysis.py#L160) |
+| `list_hotspots` | Which often-changed files are unhealthy? | One `git log` pass, then the touched files | [`server/src/codehealth/analysis.py::288`](../server/src/codehealth/analysis.py#L288) |
+| `change_coupling` | Which files change together, and which change without their tests? | One `git log` pass | [`server/src/codehealth/analysis.py::363`](../server/src/codehealth/analysis.py#L363) |
 
 ## 2. Where things live
 
@@ -172,7 +172,7 @@ flowchart TD
 
 Two smaller rules hold the design together:
 
-- **Only `config.py` reads configuration.** Ruff bans `os.environ` and `os.getenv` everywhere else ([`server/pyproject.toml::47`](../server/pyproject.toml#L47)). Even `CLAUDE_PROJECT_DIR` goes through a settings class, [`server/src/codehealth/config.py::117`](../server/src/codehealth/config.py#L117).
+- **Only `config.py` reads configuration.** Ruff bans `os.environ` and `os.getenv` everywhere else ([`server/pyproject.toml::47`](../server/pyproject.toml#L47)). Even `CLAUDE_PROJECT_DIR` goes through a settings class, [`server/src/codehealth/config.py::122`](../server/src/codehealth/config.py#L122).
 - **stdout belongs to MCP.** Logs go to stderr only ([`server/src/codehealth/logging_setup.py::20`](../server/src/codehealth/logging_setup.py#L20)), because one stray `print` on stdout would corrupt the JSON-RPC stream.
 
 ## 4. Startup: from `/plugin install` to a running server
@@ -189,7 +189,7 @@ Each flag is there for a reason:
 - `--frozen` installs exactly what `uv.lock` says and never rewrites it, so every user gets the tested dependency set. The first start builds a virtual environment inside the installed plugin (needs the network once); later starts are offline.
 - `--quiet` keeps uv's own output off the stream.
 
-The `codehealth` entry point is [`server/pyproject.toml::17`](../server/pyproject.toml#L17), which runs the pydantic-settings CLI ([`server/src/codehealth/cli.py::139`](../server/src/codehealth/cli.py#L139)). The `mcp` subcommand imports the server lazily, so the CLI's other commands never load the MCP SDK ([`server/src/codehealth/cli.py::84`](../server/src/codehealth/cli.py#L84)), then calls [`server/src/codehealth/server.py::134`](../server/src/codehealth/server.py#L134), which records an explicit `--repo` if one was given and calls `mcp.run()` (stdio).
+The `codehealth` entry point is [`server/pyproject.toml::17`](../server/pyproject.toml#L17), which runs the pydantic-settings CLI ([`server/src/codehealth/cli.py::139`](../server/src/codehealth/cli.py#L139)). The `mcp` subcommand imports the server lazily, so the CLI's other commands never load the MCP SDK ([`server/src/codehealth/cli.py::84`](../server/src/codehealth/cli.py#L84)), then calls [`server/src/codehealth/server.py::136`](../server/src/codehealth/server.py#L136), which records an explicit `--repo` if one was given and calls `mcp.run()` (stdio).
 
 ```mermaid
 sequenceDiagram
@@ -261,11 +261,11 @@ sequenceDiagram
     Note over W,C: CodeHealthError becomes ToolError(code, message, fix)
 ```
 
-Every result model ends with a short markdown `summary` written by a helper at the bottom of `analysis.py` ([`server/src/codehealth/analysis.py::478`](../server/src/codehealth/analysis.py#L478), [`server/src/codehealth/analysis.py::495`](../server/src/codehealth/analysis.py#L495), [`server/src/codehealth/analysis.py::512`](../server/src/codehealth/analysis.py#L512), [`server/src/codehealth/analysis.py::521`](../server/src/codehealth/analysis.py#L521)). Claude can quote the summary as is and reason over the structured fields for anything deeper; the CLI prints the summary in text mode.
+Every result model ends with a short markdown `summary` written by a helper at the bottom of `analysis.py` ([`server/src/codehealth/analysis.py::575`](../server/src/codehealth/analysis.py#L575), [`server/src/codehealth/analysis.py::592`](../server/src/codehealth/analysis.py#L592), [`server/src/codehealth/analysis.py::613`](../server/src/codehealth/analysis.py#L613), [`server/src/codehealth/analysis.py::622`](../server/src/codehealth/analysis.py#L622)). Claude can quote the summary as is and reason over the structured fields for anything deeper; the CLI prints the summary in text mode.
 
 ## 6. Configuration
 
-Configuration is a pydantic-settings model, [`server/src/codehealth/config.py::50`](../server/src/codehealth/config.py#L50), with every field defaulted, so a repo with no configuration works. Sources, highest priority first, are fixed in [`server/src/codehealth/config.py::87`](../server/src/codehealth/config.py#L87):
+Configuration is a pydantic-settings model, [`server/src/codehealth/config.py::55`](../server/src/codehealth/config.py#L55), with every field defaulted, so a repo with no configuration works. Sources, highest priority first, are fixed in [`server/src/codehealth/config.py::92`](../server/src/codehealth/config.py#L92):
 
 ```mermaid
 flowchart LR
@@ -276,28 +276,28 @@ flowchart LR
     classDef off stroke-dasharray: 4 4
 ```
 
-Dotenv and secret-file sources are deliberately left out of the returned tuple ([`server/src/codehealth/config.py::98`](../server/src/codehealth/config.py#L98)).
+Dotenv and secret-file sources are deliberately left out of the returned tuple ([`server/src/codehealth/config.py::103`](../server/src/codehealth/config.py#L103)).
 
-**Reading the right `pyproject.toml`.** pydantic-settings builds sources inside a classmethod, which has no way to receive the repo root as an argument. `load_settings` solves this with a context variable: it sets `_REPO_ROOT` to the analysed repo, constructs `Settings`, and resets it in `finally` ([`server/src/codehealth/config.py::108`](../server/src/codehealth/config.py#L108)). The source factory reads the variable ([`server/src/codehealth/config.py::22`](../server/src/codehealth/config.py#L22)) and falls back to `cwd`. A missing `pyproject.toml` simply reads as empty.
+**Reading the right `pyproject.toml`.** pydantic-settings builds sources inside a classmethod, which has no way to receive the repo root as an argument. `load_settings` solves this with a context variable: it sets `_REPO_ROOT` to the analysed repo, constructs `Settings`, and resets it in `finally` ([`server/src/codehealth/config.py::113`](../server/src/codehealth/config.py#L113)). The source factory reads the variable ([`server/src/codehealth/config.py::22`](../server/src/codehealth/config.py#L22)) and falls back to `cwd`. A missing `pyproject.toml` simply reads as empty.
 
-**Strictness.** `Settings` and `Thresholds` forbid unknown keys ([`server/src/codehealth/config.py::55`](../server/src/codehealth/config.py#L55)), and any validation error becomes `CH003` with the pydantic message folded onto one line ([`server/src/codehealth/config.py::112`](../server/src/codehealth/config.py#L112)). A typo such as `treshold` fails loudly instead of being ignored.
+**Strictness.** `Settings` and `Thresholds` forbid unknown keys ([`server/src/codehealth/config.py::60`](../server/src/codehealth/config.py#L60)), and any validation error becomes `CH003` with the pydantic message folded onto one line ([`server/src/codehealth/config.py::117`](../server/src/codehealth/config.py#L117)). A typo such as `treshold` fails loudly instead of being ignored.
 
 | Setting | Default | Used by |
 |---|---|---|
-| `include` / `exclude` | `**/*.py` / `.venv`, `venv`, `node_modules`, `migrations`, `build`, `dist`, `__pycache__` | file selection ([`server/src/codehealth/analysis.py::70`](../server/src/codehealth/analysis.py#L70)) |
+| `include` / `exclude` | `**/*.py` / `.venv`, `venv`, `node_modules`, `migrations`, `build`, `dist`, `__pycache__` | file selection ([`server/src/codehealth/analysis.py::72`](../server/src/codehealth/analysis.py#L72)) |
 | `hotspot_window` | `12 months ago` | hotspots, coupling |
-| `gate_is_fail` | `false` | CLI exit code for `delta`. The older `gate = "warn"\|"fail"` is still read when `gate_is_fail` is not set in any source ([`server/src/codehealth/config.py::79`](../server/src/codehealth/config.py#L79)) |
+| `gate_is_fail` | `false` | CLI exit code for `delta`. The older `gate = "warn"\|"fail"` is still read when `gate_is_fail` is not set in any source ([`server/src/codehealth/config.py::84`](../server/src/codehealth/config.py#L84)) |
 | `bulk_commit_files` | 30 | history filter |
 | `coupling_min_shared` / `coupling_min_percent` | 5 / 30.0 | coupling |
 | `base_branches` | `main`, `master`, `origin/main`, `origin/master` | default delta base |
 | `cache` / `cache_dir` | `true` / `~/.cache/codehealth` | [`server/src/codehealth/cache.py::72`](../server/src/codehealth/cache.py#L72) |
 | `thresholds.*` | see [section 7](#7-the-analyzer-from-source-text-to-a-score) | the analyzer |
 
-**The fingerprint.** [`server/src/codehealth/config.py::100`](../server/src/codehealth/config.py#L100) hashes only the thresholds, because they are the only settings that change a single file's score. Include and exclude globs, windows and the gate change which files are looked at, not what a file scores, so they stay out of the cache key and changing them never invalidates the cache.
+**The fingerprint.** [`server/src/codehealth/config.py::105`](../server/src/codehealth/config.py#L105) hashes only the thresholds, because they are the only settings that change a single file's score. Include and exclude globs, windows and the gate change which files are looked at, not what a file scores, so they stay out of the cache key and changing them never invalidates the cache.
 
 ## 7. The analyzer: from source text to a score
 
-[`server/src/codehealth/analyzer.py::224`](../server/src/codehealth/analyzer.py#L224) is the `LanguageAnalyzer` for Python. It uses only the standard library's `ast`, so it needs no third-party parser and handles any syntax the running Python understands.
+[`server/src/codehealth/analyzer.py::324`](../server/src/codehealth/analyzer.py#L324) is the `LanguageAnalyzer` for Python. It uses only the standard library's `ast`, so it needs no third-party parser and handles any syntax the running Python understands.
 
 ```mermaid
 flowchart TD
@@ -313,32 +313,33 @@ flowchart TD
     LM --> SORT["sort smells: biggest penalty first, then line"]
     SORT --> SC["score = max(1, 10 - sum of penalties)"]
     SC --> BAND["band_for(score)"]
-    BAND --> FH["FileHealth"]
+    BAND --> BH["block_hashes(): every run of<br/>duplicate_statements statements, hashed<br/>(none in test files)"]
+    BH --> FH["FileHealth"]
 ```
 
-The entry point is [`server/src/codehealth/analyzer.py::229`](../server/src/codehealth/analyzer.py#L229). A file that does not parse is not an exception: it comes back with `score=None` and an `error` string ([`server/src/codehealth/analyzer.py::233`](../server/src/codehealth/analyzer.py#L233)), sorts first in reviews and fails a delta.
+The entry point is [`server/src/codehealth/analyzer.py::329`](../server/src/codehealth/analyzer.py#L329). A file that does not parse is not an exception: it comes back with `score=None` and an `error` string ([`server/src/codehealth/analyzer.py::333`](../server/src/codehealth/analyzer.py#L333)), sorts first in reviews and fails a delta.
 
 ### Collecting functions
 
-[`server/src/codehealth/analyzer.py::129`](../server/src/codehealth/analyzer.py#L129) is an `ast.NodeVisitor` that keeps a scope stack of `(name, is_class)`. Every function, sync or async, is recorded with its qualified name and whether it sits directly in a class (which decides whether a leading `self` or `cls` is ignored). When a qualified name repeats, as with a property's getter and setter, `@overload` stubs or a function defined twice, the repeats are numbered `C.x`, `C.x#2`, `C.x#3` ([`server/src/codehealth/analyzer.py::144`](../server/src/codehealth/analyzer.py#L144)). Names must be unique because the delta matches smells and functions by name. Nested functions are recorded separately, and each function's metrics cover **its own body only**: [`server/src/codehealth/analyzer.py::43`](../server/src/codehealth/analyzer.py#L43) walks the body but stops at nested functions, lambdas and classes, so an inner helper's complexity is not charged to its parent.
+[`server/src/codehealth/analyzer.py::131`](../server/src/codehealth/analyzer.py#L131) is an `ast.NodeVisitor` that keeps a scope stack of `(name, is_class)`. Every function, sync or async, is recorded with its qualified name and whether it sits directly in a class (which decides whether a leading `self` or `cls` is ignored). When a qualified name repeats, as with a property's getter and setter, `@overload` stubs or a function defined twice, the repeats are numbered `C.x`, `C.x#2`, `C.x#3` ([`server/src/codehealth/analyzer.py::146`](../server/src/codehealth/analyzer.py#L146)). Names must be unique because the delta matches smells and functions by name. Nested functions are recorded separately, and each function's metrics cover **its own body only**: [`server/src/codehealth/analyzer.py::45`](../server/src/codehealth/analyzer.py#L45) walks the body but stops at nested functions, lambdas and classes, so an inner helper's complexity is not charged to its parent.
 
 ### The metrics
 
 | Metric | How it is computed | Code |
 |---|---|---|
-| Lines | `end_lineno - lineno + 1`, so decorators are excluded and the body, comments and blank lines included | [`server/src/codehealth/analyzer.py::162`](../server/src/codehealth/analyzer.py#L162) |
-| Cyclomatic | 1 + each `if`, ternary, `for`, `while`, `except`, `case`; each comprehension `for` and its `if`s; each extra operand of `and`/`or` | [`server/src/codehealth/analyzer.py::56`](../server/src/codehealth/analyzer.py#L56) |
-| Nesting | Deepest stack of `if`/`for`/`while`/`with`/`try`/`match` blocks; an `elif` continues its `if` instead of nesting under it | [`server/src/codehealth/analyzer.py::82`](../server/src/codehealth/analyzer.py#L82) |
-| Bumps | Top-level statements of the function whose own nesting reaches 2 or more | [`server/src/codehealth/analyzer.py::99`](../server/src/codehealth/analyzer.py#L99) |
-| Bool ops | Most `and`/`or` operators in a single `if`, `while`, ternary or `assert` condition | [`server/src/codehealth/analyzer.py::104`](../server/src/codehealth/analyzer.py#L104) |
-| Arguments | Positional-only + positional + keyword-only, minus a leading `self`/`cls` in a class; `*args` and `**kwargs` not counted | [`server/src/codehealth/analyzer.py::113`](../server/src/codehealth/analyzer.py#L113) |
-| Consecutive asserts | Longest run of `assert` statements directly in the function body | [`server/src/codehealth/analyzer.py::120`](../server/src/codehealth/analyzer.py#L120) |
+| Lines | `end_lineno - lineno + 1`, so decorators are excluded and the body, comments and blank lines included | [`server/src/codehealth/analyzer.py::164`](../server/src/codehealth/analyzer.py#L164) |
+| Cyclomatic | 1 + each `if`, ternary, `for`, `while`, `except`, `case`; each comprehension `for` and its `if`s; each extra operand of `and`/`or` | [`server/src/codehealth/analyzer.py::58`](../server/src/codehealth/analyzer.py#L58) |
+| Nesting | Deepest stack of `if`/`for`/`while`/`with`/`try`/`match` blocks; an `elif` continues its `if` instead of nesting under it | [`server/src/codehealth/analyzer.py::84`](../server/src/codehealth/analyzer.py#L84) |
+| Bumps | Top-level statements of the function whose own nesting reaches 2 or more | [`server/src/codehealth/analyzer.py::101`](../server/src/codehealth/analyzer.py#L101) |
+| Bool ops | Most `and`/`or` operators in a single `if`, `while`, ternary or `assert` condition | [`server/src/codehealth/analyzer.py::106`](../server/src/codehealth/analyzer.py#L106) |
+| Arguments | Positional-only + positional + keyword-only, minus a leading `self`/`cls` in a class; `*args` and `**kwargs` not counted | [`server/src/codehealth/analyzer.py::115`](../server/src/codehealth/analyzer.py#L115) |
+| Consecutive asserts | Longest run of `assert` statements directly in the function body | [`server/src/codehealth/analyzer.py::122`](../server/src/codehealth/analyzer.py#L122) |
 
-The `elif` rule is the subtle one. `ast` represents `elif` as an `If` alone inside the parent's `orelse`, which would make a ten-branch `if/elif` ladder look ten levels deep. [`server/src/codehealth/analyzer.py::90`](../server/src/codehealth/analyzer.py#L90) detects that shape and subtracts the level back.
+The `elif` rule is the subtle one. `ast` represents `elif` as an `If` alone inside the parent's `orelse`, which would make a ten-branch `if/elif` ladder look ten levels deep. [`server/src/codehealth/analyzer.py::92`](../server/src/codehealth/analyzer.py#L92) detects that shape and subtracts the level back.
 
 ### From metrics to smells
 
-[`server/src/codehealth/analyzer.py::192`](../server/src/codehealth/analyzer.py#L192) compares each function's metrics with the thresholds. A smell records the function, line, metric, value, threshold, severity and penalty ([`server/src/codehealth/models.py::46`](../server/src/codehealth/models.py#L46)).
+[`server/src/codehealth/analyzer.py::194`](../server/src/codehealth/analyzer.py#L194) compares each function's metrics with the thresholds. A smell records the function, line, metric, value, threshold, severity and penalty ([`server/src/codehealth/models.py::46`](../server/src/codehealth/models.py#L46)).
 
 ```mermaid
 flowchart TD
@@ -353,11 +354,11 @@ flowchart TD
     LAB --> OUT
 ```
 
-A brain method **replaces** its three parts ([`server/src/codehealth/analyzer.py::197`](../server/src/codehealth/analyzer.py#L197)) so one bad function is charged once, heavily, rather than four times.
+A brain method **replaces** its three parts ([`server/src/codehealth/analyzer.py::199`](../server/src/codehealth/analyzer.py#L199)) so one bad function is charged once, heavily, rather than four times.
 
-Severity is decided in [`server/src/codehealth/analyzer.py::177`](../server/src/codehealth/analyzer.py#L177): a smell is `red` when its value is at least 1.5 times its threshold ([`server/src/codehealth/analyzer.py::31`](../server/src/codehealth/analyzer.py#L31)), and a brain method is always red. With the default thresholds that gives:
+Severity is decided in [`server/src/codehealth/analyzer.py::179`](../server/src/codehealth/analyzer.py#L179): a smell is `red` when its value is at least 1.5 times its threshold ([`server/src/codehealth/analyzer.py::33`](../server/src/codehealth/analyzer.py#L33)), and a brain method is always red. With the default thresholds that gives:
 
-| Smell | Weight ([`server/src/codehealth/analyzer.py::20`](../server/src/codehealth/analyzer.py#L20)) | Appears when | Turns red when | Penalty warn / red |
+| Smell | Weight ([`server/src/codehealth/analyzer.py::22`](../server/src/codehealth/analyzer.py#L22)) | Appears when | Turns red when | Penalty warn / red |
 |---|---|---|---|---|
 | `complex_method` | 1.0 | cyclomatic over 9 | 14 or more | 1.0 / 1.5 |
 | `deep_nesting` | 1.0 | nesting 4 or more | 6 or more | 1.0 / 1.5 |
@@ -369,11 +370,17 @@ Severity is decided in [`server/src/codehealth/analyzer.py::177`](../server/src/
 | `large_module` | 1.0 | over 600 lines | 900 or more | 1.0 / 1.5 |
 | `large_assertion_block` | 0.5 | over 8 asserts in a row, in a test | 12 or more | 0.5 / 0.75 |
 
-Penalties are rounded to two places when stored ([`server/src/codehealth/analyzer.py::188`](../server/src/codehealth/analyzer.py#L188)), which is why 1.125 shows as 1.12.
+### Statement windows for the duplicate check
+
+[`server/src/codehealth/analyzer.py::288`](../server/src/codehealth/analyzer.py#L288) records, for every statement list in a non-test file (module, class and function bodies, and the blocks inside `if`, `for`, `try` and the rest), each run of `duplicate_statements` consecutive statements (6 by default) as a `BlockHash`: a short hash, the first and last line, the enclosing function and a window number. Imports and docstrings are left out first ([`server/src/codehealth/analyzer.py::251`](../server/src/codehealth/analyzer.py#L251)), and a window made only of fields or constants, such as a run of `name: str = Field(...)` lines, is not recorded ([`server/src/codehealth/analyzer.py::259`](../server/src/codehealth/analyzer.py#L259)).
+
+The hash is taken over each statement's `ast.dump` with variable and parameter names blanked ([`server/src/codehealth/analyzer.py::222`](../server/src/codehealth/analyzer.py#L222)), plus the first-seen number of each name across the window ([`server/src/codehealth/analyzer.py::279`](../server/src/codehealth/analyzer.py#L279)). So a copy that only renamed its variables, consistently, has the same hash, while names that are called, attribute names and constants must match. Each statement is turned into a template once, so the cost is linear in the file. The windows carry no score; [section 11](#11-delta_review-did-this-change-make-it-worse) uses them.
+
+Penalties are rounded to two places when stored ([`server/src/codehealth/analyzer.py::190`](../server/src/codehealth/analyzer.py#L190)), which is why 1.125 shows as 1.12.
 
 ### The score and the bands
 
-[`server/src/codehealth/analyzer.py::220`](../server/src/codehealth/analyzer.py#L220) starts at 10, subtracts every penalty, floors at 1 and rounds to one decimal. [`server/src/codehealth/models.py::37`](../server/src/codehealth/models.py#L37) maps 9 to 10 to green, 4 to 8.9 to yellow and below 4 to red.
+[`server/src/codehealth/analyzer.py::320`](../server/src/codehealth/analyzer.py#L320) starts at 10, subtracts every penalty, floors at 1 and rounds to one decimal. [`server/src/codehealth/models.py::37`](../server/src/codehealth/models.py#L37) maps 9 to 10 to green, 4 to 8.9 to yellow and below 4 to red.
 
 Two worked examples:
 
@@ -418,7 +425,7 @@ The working-tree case is the clever one. [`server/src/codehealth/git.py::22`](..
 
 ## 9. File health and the cache
 
-Every analysis funnels file scoring through one method, [`server/src/codehealth/analysis.py::73`](../server/src/codehealth/analysis.py#L73). It takes a mapping of path to blob id and returns path to `FileHealth`:
+Every analysis funnels file scoring through one method, [`server/src/codehealth/analysis.py::75`](../server/src/codehealth/analysis.py#L75). It takes a mapping of path to blob id and returns path to `FileHealth`:
 
 ```mermaid
 flowchart TD
@@ -436,17 +443,17 @@ flowchart TD
     COPY --> OUT
 ```
 
-The cache key ([`server/src/codehealth/analysis.py::66`](../server/src/codehealth/analysis.py#L66)) is the blob id plus three parts:
+The cache key ([`server/src/codehealth/analysis.py::68`](../server/src/codehealth/analysis.py#L68)) is the blob id plus three parts:
 
 ```text
 <blob sha1>  +  "<analyzer version>:<thresholds fingerprint>:<src|test>"
 ```
 
-- the **analyzer version** ([`server/src/codehealth/analyzer.py::18`](../server/src/codehealth/analyzer.py#L18)) so a change to the rules invalidates old results; bump it whenever a metric or smell changes;
+- the **analyzer version** ([`server/src/codehealth/analyzer.py::20`](../server/src/codehealth/analyzer.py#L20)) so a change to the rules invalidates old results; bump it whenever a metric or smell changes;
 - the **thresholds fingerprint** so per-repo thresholds never mix;
 - **src or test**, because the same bytes score differently in a test file (`large_assertion_block` only applies to tests).
 
-Bytes are decoded as UTF-8 with replacement, so an odd encoding degrades instead of crashing. Writes are batched: `put` stages a row and `health_of` calls `flush` once at the end, in a `finally` so a failure part way still keeps what was analysed ([`server/src/codehealth/analysis.py::96`](../server/src/codehealth/analysis.py#L96)).
+Bytes are decoded as UTF-8 with replacement, so an odd encoding degrades instead of crashing. Writes are batched: `put` stages a row and `health_of` calls `flush` once at the end, in a `finally` so a failure part way still keeps what was analysed ([`server/src/codehealth/analysis.py::98`](../server/src/codehealth/analysis.py#L98)).
 
 [`server/src/codehealth/cache.py::29`](../server/src/codehealth/cache.py#L29) stores the `FileHealth` as JSON in one table keyed by `(blob, key)` ([`server/src/codehealth/cache.py::41`](../server/src/codehealth/cache.py#L41)). The database file is per repository, under `cache_dir/<sha256 of the repo path, 16 hex>/cache.sqlite3` ([`server/src/codehealth/cache.py::76`](../server/src/codehealth/cache.py#L76)), never inside the repo. [`server/src/codehealth/cache.py::72`](../server/src/codehealth/cache.py#L72) keeps one `SqliteCache`, and so one connection, per database file for the life of the process, so repeated tool calls reuse it instead of opening a new connection each time. Calls run in whichever worker thread anyio picks, so the connection is opened with `check_same_thread=False` and every statement runs under a lock. If the cache cannot be opened (read-only home, corrupt file), [`server/src/codehealth/cache.py::83`](../server/src/codehealth/cache.py#L83) logs a warning and falls back to [`server/src/codehealth/cache.py::18`](../server/src/codehealth/cache.py#L18): slower, never broken. `cache = false` selects `NullCache` directly.
 
@@ -454,16 +461,16 @@ Because the key is content-based, the cache is shared across branches, across hi
 
 ### Choosing files
 
-[`server/src/codehealth/analysis.py::70`](../server/src/codehealth/analysis.py#L70) keeps a path when it ends in `.py`, matches an `include` glob and matches no `exclude` glob. The glob engine is [`server/src/codehealth/globs.py::31`](../server/src/codehealth/globs.py#L31), a tiny translator to regular expressions where `**/` means "zero or more directories" ([`server/src/codehealth/globs.py::36`](../server/src/codehealth/globs.py#L36)), `*`, `?` and character classes such as `[ab]`, `[a-z]` and `[!ab]` stop at `/` ([`server/src/codehealth/globs.py::22`](../server/src/codehealth/globs.py#L22)), an unclosed `[` is literal, and everything else is literal too. It exists because `fnmatch` lets `*` cross directories and `PurePath.full_match` is not available on Python 3.12.
+[`server/src/codehealth/analysis.py::72`](../server/src/codehealth/analysis.py#L72) keeps a path when it ends in `.py`, matches an `include` glob and matches no `exclude` glob. The glob engine is [`server/src/codehealth/globs.py::31`](../server/src/codehealth/globs.py#L31), a tiny translator to regular expressions where `**/` means "zero or more directories" ([`server/src/codehealth/globs.py::36`](../server/src/codehealth/globs.py#L36)), `*`, `?` and character classes such as `[ab]`, `[a-z]` and `[!ab]` stop at `/` ([`server/src/codehealth/globs.py::22`](../server/src/codehealth/globs.py#L22)), an unclosed `[` is literal, and everything else is literal too. It exists because `fnmatch` lets `*` cross directories and `PurePath.full_match` is not available on Python 3.12.
 
-When a caller passes explicit `paths`, [`server/src/codehealth/analysis.py::100`](../server/src/codehealth/analysis.py#L100) narrows the selection: each entry, with any leading `./` or trailing `/` removed, is a glob if it contains `*`, `?` or `[`, otherwise an exact file or a folder prefix, and it is matched only against files that `include` and `exclude` already allow. Naming an excluded file therefore returns nothing rather than bringing it back.
+When a caller passes explicit `paths`, [`server/src/codehealth/analysis.py::102`](../server/src/codehealth/analysis.py#L102) narrows the selection: each entry, with any leading `./` or trailing `/` removed, is a glob if it contains `*`, `?` or `[`, otherwise an exact file or a folder prefix, and it is matched only against files that `include` and `exclude` already allow. Naming an excluded file therefore returns nothing rather than bringing it back.
 
 ## 10. `code_health_review`: the state of the code
 
-[`server/src/codehealth/analysis.py::116`](../server/src/codehealth/analysis.py#L116) lists the files at `ref` (working tree by default), selects them, scores them through `health_of` and sorts **worst first**, with unparseable files (score `None`, sorted as 0) at the very top. It returns:
+[`server/src/codehealth/analysis.py::118`](../server/src/codehealth/analysis.py#L118) lists the files at `ref` (working tree by default), selects them, scores them through `health_of` and sorts **worst first**, with unparseable files (score `None`, sorted as 0) at the very top. It returns:
 
 - `files_analysed`, `average_score` and a count per band over **all** selected files;
-- the first `limit` files (default 20) as `FileSummary`, each trimmed to its three worst smells unless `detail` is on ([`server/src/codehealth/analysis.py::130`](../server/src/codehealth/analysis.py#L130));
+- the first `limit` files (default 20) as `FileSummary`, each trimmed to its three worst smells unless `detail` is on ([`server/src/codehealth/analysis.py::132`](../server/src/codehealth/analysis.py#L132));
 - the thresholds actually used, so a skill can quote them instead of defaults from memory;
 - a summary that lists up to five files and stops at the first green one.
 
@@ -471,7 +478,7 @@ Pass `ref` to see the code as it was at a tag or commit; the cache makes repeate
 
 ## 11. `delta_review`: did this change make it worse?
 
-The delta is the heart of the plugin: it judges a change against where it started, not against an absolute bar. [`server/src/codehealth/analysis.py::158`](../server/src/codehealth/analysis.py#L158) runs this pipeline:
+The delta is the heart of the plugin: it judges a change against where it started, not against an absolute bar. [`server/src/codehealth/analysis.py::160`](../server/src/codehealth/analysis.py#L160) runs this pipeline:
 
 ```mermaid
 flowchart TD
@@ -482,30 +489,31 @@ flowchart TD
     T --> D["history.diff(base, target)<br/>keep entries whose new or old path is selected"]
     D --> BL["blob_at(base, old path) unless added<br/>blob_at(target, path) unless deleted"]
     BL --> H["health_of(before), health_of(after)"]
-    H --> CF["compare_file() per entry"]
+    H --> DU["_duplicates(): health_of(unchanged files),<br/>count each window at base and target"]
+    DU --> CF["compare_file() per entry"]
     CF --> S["sort fail, warn, pass; overall verdict = worst"]
     S --> R["DeltaResult with gate from settings"]
 ```
 
-**The default base** ([`server/src/codehealth/analysis.py::149`](../server/src/codehealth/analysis.py#L149)) is the merge-base of `HEAD` with the first of `main`, `master`, `origin/main`, `origin/master` that exists. On a feature branch this covers everything the branch did plus uncommitted edits. On `main` itself the merge-base is `HEAD`, so the delta shows only uncommitted work. With none of those branches, it falls back to `HEAD`.
+**The default base** ([`server/src/codehealth/analysis.py::151`](../server/src/codehealth/analysis.py#L151)) is the merge-base of `HEAD` with the first of `main`, `master`, `origin/main`, `origin/master` that exists. On a feature branch this covers everything the branch did plus uncommitted edits. On `main` itself the merge-base is `HEAD`, so the delta shows only uncommitted work. With none of those branches, it falls back to `HEAD`.
 
-**Targets.** `worktree` (the default) compares the base with the files on disk, so committed and uncommitted changes and new untracked files are all included. `staged` compares with the index, which is what a pre-commit check wants. Any other value is treated as a ref, which is how a pull request is checked (`base=main`, `target=feature`). Only changed files are scored, which is why the delta is fast on large repos.
+**Targets.** `worktree` (the default) compares the base with the files on disk, so committed and uncommitted changes and new untracked files are all included. `staged` compares with the index, which is what a pre-commit check wants. Any other value is treated as a ref, which is how a pull request is checked (`base=main`, `target=feature`). Only changed files are scored, which is why the delta is fast on large repos. The duplicate check also reads the windows of the unchanged files, from the cache after the first run, so the first delta in a repo analyses every file once.
 
 ### The verdict for one file
 
-[`server/src/codehealth/analysis.py::405`](../server/src/codehealth/analysis.py#L405) matches smells before and after by their key, the pair `(kind, qualified function name)` ([`server/src/codehealth/models.py::59`](../server/src/codehealth/models.py#L59)), and sorts them into added, fixed and worse (same key, higher value). Then:
+[`server/src/codehealth/analysis.py::497`](../server/src/codehealth/analysis.py#L497) matches smells before and after by their key, the pair `(kind, qualified function name)` ([`server/src/codehealth/models.py::59`](../server/src/codehealth/models.py#L59)), and sorts them into added, fixed and worse (same key, higher value). Then:
 
 ```mermaid
 flowchart TD
     D{"status deleted?"} -- yes --> PASS["pass"]
     D -- no --> F{"score dropped?<br/>OR a new red smell?<br/>(added red, or worse and newly red)<br/>OR stopped parsing?"}
     F -- yes --> FAIL["fail"]
-    F -- no --> W{"any smell worse<br/>OR any smell added?"}
+    F -- no --> W{"any smell worse<br/>OR any smell added<br/>OR statements copied?"}
     W -- yes --> WARN["warn"]
     W -- no --> PASS
 ```
 
-The `fail` checks are at [`server/src/codehealth/analysis.py::429`](../server/src/codehealth/analysis.py#L429) and [`server/src/codehealth/analysis.py::422`](../server/src/codehealth/analysis.py#L422); `warn` is [`server/src/codehealth/analysis.py::436`](../server/src/codehealth/analysis.py#L436). Because penalties are steps, the realistic cases are:
+The `fail` checks are at [`server/src/codehealth/analysis.py::525`](../server/src/codehealth/analysis.py#L525) and [`server/src/codehealth/analysis.py::518`](../server/src/codehealth/analysis.py#L518); `warn` is [`server/src/codehealth/analysis.py::532`](../server/src/codehealth/analysis.py#L532). Because penalties are steps, the realistic cases are:
 
 | Change | Score | Verdict |
 |---|---|---|
@@ -516,19 +524,30 @@ The `fail` checks are at [`server/src/codehealth/analysis.py::429`](../server/sr
 | A new file with a red smell | no before score | `fail` |
 | A smell is fixed | rises | `pass`, with the fix listed |
 | The file no longer parses | becomes `None` | `fail` |
+| The change copies 6 or more statements of code found elsewhere | unchanged | `warn`, naming the other copy |
 
 Note that a new warn smell in an existing file **fails** rather than warns, because it lowers the score. The `warn` for an added smell is reached for new files, or when another smell was fixed in the same change so the score did not drop.
 
-**Functions that got worse.** Separately from smells, [`server/src/codehealth/analysis.py::455`](../server/src/codehealth/analysis.py#L455) lists functions whose cyclomatic complexity, nesting, length, arguments, bool ops or bumps went up **and** now sit at 80 percent or more of their threshold ([`server/src/codehealth/analysis.py::468`](../server/src/codehealth/analysis.py#L468)). This catches a function creeping towards a smell before it becomes one. Without `detail`, five are kept per file.
+**Functions that got worse.** Separately from smells, [`server/src/codehealth/analysis.py::552`](../server/src/codehealth/analysis.py#L552) lists functions whose cyclomatic complexity, nesting, length, arguments, bool ops or bumps went up **and** now sit at 80 percent or more of their threshold ([`server/src/codehealth/analysis.py::565`](../server/src/codehealth/analysis.py#L565)). This catches a function creeping towards a smell before it becomes one. Without `detail`, five are kept per file.
+
+### Duplicate blocks
+
+[`server/src/codehealth/analysis.py::215`](../server/src/codehealth/analysis.py#L215) answers "did this change add a copy of code the repo already has?". Unchanged files are the same at the base and the target, so their windows (one cached `health_of` pass) count toward both; the changed files' windows count toward the base before the change and toward the target after it. [`server/src/codehealth/analysis.py::449`](../server/src/codehealth/analysis.py#L449) then keeps a window of a changed file only when:
+
+- it occurs at least twice at the target and more often than at the base, so moving a function to another file, or keeping an old copy, is never reported;
+- it is one of the file's new copies: as many copies of that window as the file had at the base are treated as old, first ones first;
+- another copy lies outside the block itself, which a run of same-shaped statements would otherwise match.
+
+Overlapping windows (a copied run of 8 statements is three windows of 6) are merged into one `DuplicateBlock` with the first and last line, and a block inside another reported block is dropped. Each block names one other copy (`other_path`, `other_line`), preferring an unchanged file. The check only ever warns: it changes no score and adds no smell, because a repeated block is sometimes right and the person reading the review decides. `duplicate_statements = 0` turns it off, and test files never take part.
 
 **Verdict and gate are different things.** The verdict describes the change; the gate decides what the CLI does about it. `DeltaResult` carries both, and `codehealth delta` exits 1 only when the gate is `fail` (`gate_is_fail = true`; the result reports it as `gate: "fail"`) and the verdict is `fail` ([`server/src/codehealth/cli.py::110`](../server/src/codehealth/cli.py#L110)). The MCP tool never fails a call because of the verdict.
 
 ## 12. Reading history: renames and bulk commits
 
-Hotspots and coupling share [`server/src/codehealth/analysis.py::213`](../server/src/codehealth/analysis.py#L213), which reads the log once and prepares it:
+Hotspots and coupling share [`server/src/codehealth/analysis.py::257`](../server/src/codehealth/analysis.py#L257), which reads the log once and prepares it:
 
-1. **Renames.** The log is newest first, so a rename `old -> new` is seen before any commit that touched `old`. Each rename records `alias[old] = current(new)` ([`server/src/codehealth/analysis.py::231`](../server/src/codehealth/analysis.py#L231)), where `current` follows the chain to the newest name and guards against cycles ([`server/src/codehealth/analysis.py::219`](../server/src/codehealth/analysis.py#L219)). After the pass, every old name maps to today's name, so `a.py -> b.py -> c.py` all count towards `c.py`.
-2. **Bulk commits.** A commit that touches more than `bulk_commit_files` analysed files (default 30) is dropped ([`server/src/codehealth/analysis.py::233`](../server/src/codehealth/analysis.py#L233)). Only selected Python files count, so a commit with two Python files and forty docs is kept. A mass reformat or a vendored import would otherwise make every file look hot and coupled to every other. Renames inside a bulk commit are still recorded first, so a large move does not break the rename chain.
+1. **Renames.** The log is newest first, so a rename `old -> new` is seen before any commit that touched `old`. Each rename records `alias[old] = current(new)` ([`server/src/codehealth/analysis.py::275`](../server/src/codehealth/analysis.py#L275)), where `current` follows the chain to the newest name and guards against cycles ([`server/src/codehealth/analysis.py::263`](../server/src/codehealth/analysis.py#L263)). After the pass, every old name maps to today's name, so `a.py -> b.py -> c.py` all count towards `c.py`.
+2. **Bulk commits.** A commit that touches more than `bulk_commit_files` analysed files (default 30) is dropped ([`server/src/codehealth/analysis.py::277`](../server/src/codehealth/analysis.py#L277)). Only selected Python files count, so a commit with two Python files and forty docs is kept. A mass reformat or a vendored import would otherwise make every file look hot and coupled to every other. Renames inside a bulk commit are still recorded first, so a large move does not break the rename chain.
 
 ```mermaid
 flowchart LR
@@ -546,15 +565,15 @@ Both analyses then keep only files that still exist in the working tree and are 
 
 ## 13. `list_hotspots`: where debt costs the most
 
-[`server/src/codehealth/analysis.py::244`](../server/src/codehealth/analysis.py#L244) counts, per current file, the commits and churn (lines added plus deleted) in the window, scores those files now, and ranks them:
+[`server/src/codehealth/analysis.py::288`](../server/src/codehealth/analysis.py#L288) counts, per current file, the commits and churn (lines added plus deleted) in the window, scores those files now, and ranks them:
 
 ```text
 rank = (commits / commits of the most-changed file) x (10 - health)
 ```
 
-([`server/src/codehealth/analysis.py::262`](../server/src/codehealth/analysis.py#L262)). The first factor is change frequency scaled to 0..1, the second is how unhealthy the file is. A red file nobody touches ranks low; a yellow file edited every week ranks high; a perfectly healthy file ranks 0 however often it changes. Because the scale is relative to the busiest file in this result, ranks compare files within one call, not across calls with a different `since` or `path_glob`.
+([`server/src/codehealth/analysis.py::306`](../server/src/codehealth/analysis.py#L306)). The first factor is change frequency scaled to 0..1, the second is how unhealthy the file is. A red file nobody touches ranks low; a yellow file edited every week ranks high; a perfectly healthy file ranks 0 however often it changes. Because the scale is relative to the busiest file in this result, ranks compare files within one call, not across calls with a different `since` or `path_glob`.
 
-The top `limit` files then get a **trend** from [`server/src/codehealth/analysis.py::287`](../server/src/codehealth/analysis.py#L287). It finds the last commit before the window ([`server/src/codehealth/analysis.py::288`](../server/src/codehealth/analysis.py#L288)), scores each hotspot's blob at that commit (trying today's name first, then each earlier name, nearest rename first, so `a.py -> b.py -> c.py` is found under whichever name it had then), and compares:
+The top `limit` files then get a **trend** from [`server/src/codehealth/analysis.py::331`](../server/src/codehealth/analysis.py#L331). It finds the last commit before the window ([`server/src/codehealth/analysis.py::332`](../server/src/codehealth/analysis.py#L332)), scores each hotspot's blob at that commit (trying today's name first, then each earlier name, nearest rename first, so `a.py -> b.py -> c.py` is found under whichever name it had then), and compares:
 
 ```mermaid
 stateDiagram-v2
@@ -572,15 +591,15 @@ The result also reports `commits_analysed`, `bulk_commits_skipped` and `shallow_
 
 ## 14. `change_coupling`: files that move together
 
-[`server/src/codehealth/analysis.py::319`](../server/src/codehealth/analysis.py#L319) turns each kept commit into the set of current, selected files it touched, then counts every file and every unordered pair ([`server/src/codehealth/analysis.py::340`](../server/src/codehealth/analysis.py#L340)). Coupling strength is
+[`server/src/codehealth/analysis.py::363`](../server/src/codehealth/analysis.py#L363) turns each kept commit into the set of current, selected files it touched, then counts every file and every unordered pair ([`server/src/codehealth/analysis.py::384`](../server/src/codehealth/analysis.py#L384)). Coupling strength is
 
 ```text
 percent = shared commits / mean(commits of a, commits of b) x 100
 ```
 
-([`server/src/codehealth/analysis.py::345`](../server/src/codehealth/analysis.py#L345)). Pairs are shown when they share at least `min_shared` commits (default 5) **and** reach `min_percent` (default 30). The minimum count stops two files that changed together once from reading as 100 percent coupled. Pass `path` to see only pairs that include one file; a leading `./` or trailing `/` is removed first.
+([`server/src/codehealth/analysis.py::389`](../server/src/codehealth/analysis.py#L389)). Pairs are shown when they share at least `min_shared` commits (default 5) **and** reach `min_percent` (default 30). The minimum count stops two files that changed together once from reading as 100 percent coupled. Pass `path` to see only pairs that include one file; a leading `./` or trailing `/` is removed first.
 
-The same pass answers a second question: **which source files change without their tests?** [`server/src/codehealth/analysis.py::380`](../server/src/codehealth/analysis.py#L380) walks the same commit sets, skips test files, `__init__.py` and `conftest.py`, and for each source file finds its test file with [`server/src/codehealth/analysis.py::370`](../server/src/codehealth/analysis.py#L370): `x.py` (or `_x.py`) maps to `test_x.py` or `x_test.py`, and when several match, the one whose folders share the most path parts with the source wins. Each commit where the source changed and that test did not is counted. A source with no test file at all counts every commit.
+The same pass answers a second question: **which source files change without their tests?** [`server/src/codehealth/analysis.py::424`](../server/src/codehealth/analysis.py#L424) walks the same commit sets, skips test files, `__init__.py` and `conftest.py`, and for each source file finds its test file with [`server/src/codehealth/analysis.py::414`](../server/src/codehealth/analysis.py#L414): `x.py` (or `_x.py`) maps to `test_x.py` or `x_test.py`, and when several match, the one whose folders share the most path parts with the source wins. Each commit where the source changed and that test did not is counted. A source with no test file at all counts every commit.
 
 ```mermaid
 flowchart TD
@@ -662,7 +681,15 @@ classDiagram
         +list~Smell~ smells_fixed
         +list~Smell~ smells_worse
         +list~FunctionChange~ functions_worse
+        +list~DuplicateBlock~ duplicates_added
         +str verdict
+    }
+    class DuplicateBlock {
+        +int line
+        +int end_line
+        +str function
+        +str other_path
+        +int other_line
     }
     class FunctionChange {
         +str function
@@ -712,12 +739,13 @@ classDiagram
     DeltaResult "1" *-- "many" FileDelta
     FileDelta "1" *-- "many" Smell
     FileDelta "1" *-- "many" FunctionChange
+    FileDelta "1" *-- "many" DuplicateBlock
     HotspotsResult "1" *-- "many" Hotspot
     CouplingResult "1" *-- "many" CouplingPair
     CouplingResult "1" *-- "many" MissingTestChange
 ```
 
-`FileHealth` is internal: it is what the analyzer returns and the cache stores. The four `*Result` models are what leaves the server; each also carries `repo` and, for review and delta, the `thresholds` in force. The diagram leaves out a few fields for space; [`server/src/codehealth/models.py::75`](../server/src/codehealth/models.py#L75) through [`server/src/codehealth/models.py::179`](../server/src/codehealth/models.py#L179) have them all.
+`FileHealth` is internal: it is what the analyzer returns and the cache stores. The four `*Result` models are what leaves the server; each also carries `repo` and, for review and delta, the `thresholds` in force. The diagram leaves out a few fields for space; [`server/src/codehealth/models.py::95`](../server/src/codehealth/models.py#L95) through [`server/src/codehealth/models.py::203`](../server/src/codehealth/models.py#L203) have them all.
 
 ## 16. Errors
 
@@ -809,7 +837,7 @@ flowchart LR
 
 ## 20. Extending codehealth
 
-**Add a smell.** Add the kind to `SmellKind` in `models.py`, a weight to `WEIGHTS`, a threshold field to `Thresholds` (which also exposes it in `[tool.codehealth.thresholds]` and changes the fingerprint), a metric to `FunctionMetrics` and `measure()` if it needs one, and the rule to `function_smells()`. If the metric should show in `functions_worse`, add it to [`server/src/codehealth/analysis.py::35`](../server/src/codehealth/analysis.py#L35). Bump `ANALYZER_VERSION` so cached results are recomputed, add boundary tests to `test_analyzer.py`, and update the scoring table in the plugin README and the fix table in the review skill.
+**Add a smell.** Add the kind to `SmellKind` in `models.py`, a weight to `WEIGHTS`, a threshold field to `Thresholds` (which also exposes it in `[tool.codehealth.thresholds]` and changes the fingerprint), a metric to `FunctionMetrics` and `measure()` if it needs one, and the rule to `function_smells()`. If the metric should show in `functions_worse`, add it to [`server/src/codehealth/analysis.py::37`](../server/src/codehealth/analysis.py#L37). Bump `ANALYZER_VERSION` so cached results are recomputed, add boundary tests to `test_analyzer.py`, and update the scoring table in the plugin README and the fix table in the review skill.
 
 **Add a language.** Write a class with a `version` attribute and `analyze(path, source, thresholds) -> FileHealth`, and choose it in `app.build()`. Today the core assumes Python in two places: `_selected` requires `.py`, and `_select_paths` and `is_test_file` assume Python naming. Moving the extension and test-file rules onto the `LanguageAnalyzer` protocol would be the first step.
 
@@ -844,19 +872,20 @@ Two of these change behaviour a user can see: naming an excluded file in `paths`
 - **No history cache.** `git log` is read on every hotspot or coupling call; this was well under a second on a 1,500-commit repo.
 - **Ranks are relative.** A hotspot's rank is scaled by the busiest file in the same result, so it compares files within one call, not across calls with a different `since` or `path_glob`.
 - **Numbered names follow source order.** If two same-named functions swap places, their `#n` suffixes swap too, and the delta reports that as one smell fixed and one added.
+- **Duplicates are syntactic.** The duplicate check matches statements with the same shape after renaming variables. It misses a copy that was reordered, partly rewritten or shorter than `duplicate_statements`, and it can match two pieces of boilerplate that happen to line up. That is why it only warns.
 - **"now" is not a window.** Any `since` that git resolves to the current time, including `now` and `0 days ago`, is refused as `CH004`.
 
 ## 22. Quick index for agents
 
 | If you need to... | Start at |
 |---|---|
-| Change how a smell is detected | [`server/src/codehealth/analyzer.py::192`](../server/src/codehealth/analyzer.py#L192) |
-| Change scoring or bands | [`server/src/codehealth/analyzer.py::220`](../server/src/codehealth/analyzer.py#L220), [`server/src/codehealth/models.py::37`](../server/src/codehealth/models.py#L37) |
-| Change delta verdict rules | [`server/src/codehealth/analysis.py::405`](../server/src/codehealth/analysis.py#L405) |
-| Change the default delta base | [`server/src/codehealth/analysis.py::149`](../server/src/codehealth/analysis.py#L149) |
-| Change hotspot ranking or trends | [`server/src/codehealth/analysis.py::262`](../server/src/codehealth/analysis.py#L262), [`server/src/codehealth/analysis.py::287`](../server/src/codehealth/analysis.py#L287) |
-| Change coupling or test matching | [`server/src/codehealth/analysis.py::319`](../server/src/codehealth/analysis.py#L319), [`server/src/codehealth/analysis.py::370`](../server/src/codehealth/analysis.py#L370) |
-| Add or change a setting | [`server/src/codehealth/config.py::50`](../server/src/codehealth/config.py#L50) |
+| Change how a smell is detected | [`server/src/codehealth/analyzer.py::194`](../server/src/codehealth/analyzer.py#L194) |
+| Change scoring or bands | [`server/src/codehealth/analyzer.py::320`](../server/src/codehealth/analyzer.py#L320), [`server/src/codehealth/models.py::37`](../server/src/codehealth/models.py#L37) |
+| Change delta verdict rules | [`server/src/codehealth/analysis.py::497`](../server/src/codehealth/analysis.py#L497) |
+| Change the default delta base | [`server/src/codehealth/analysis.py::151`](../server/src/codehealth/analysis.py#L151) |
+| Change hotspot ranking or trends | [`server/src/codehealth/analysis.py::306`](../server/src/codehealth/analysis.py#L306), [`server/src/codehealth/analysis.py::331`](../server/src/codehealth/analysis.py#L331) |
+| Change coupling or test matching | [`server/src/codehealth/analysis.py::363`](../server/src/codehealth/analysis.py#L363), [`server/src/codehealth/analysis.py::414`](../server/src/codehealth/analysis.py#L414) |
+| Add or change a setting | [`server/src/codehealth/config.py::55`](../server/src/codehealth/config.py#L55) |
 | Change which repo the server analyses | [`server/src/codehealth/server.py::52`](../server/src/codehealth/server.py#L52) |
 | Add a git command | [`server/src/codehealth/git.py::41`](../server/src/codehealth/git.py#L41) and [`server/src/codehealth/protocols.py::40`](../server/src/codehealth/protocols.py#L40) |
 | Change a tool's schema or description | [`server/src/codehealth/server.py::71`](../server/src/codehealth/server.py#L71) and its siblings, plus `models.py` |

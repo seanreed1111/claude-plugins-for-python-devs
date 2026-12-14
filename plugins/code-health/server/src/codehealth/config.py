@@ -45,6 +45,11 @@ class Thresholds(BaseModel):
     arguments: int = Field(default=5, description="Many arguments when more than this (self/cls excluded)")
     module_lines: int = Field(default=600, description="Large module when longer than this")
     asserts: int = Field(default=8, description="Large assertion block when a test has more consecutive asserts")
+    duplicate_statements: int = Field(
+        default=6,
+        ge=0,
+        description="Duplicate block when a change adds this many statements in a row that match code elsewhere; 0 is off",
+    )
 
 
 class Settings(BaseSettings):

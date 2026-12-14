@@ -310,7 +310,8 @@ flowchart TD
     LM --> SORT["sort smells: biggest penalty first, then line"]
     SORT --> SC["score = max(1, 10 - sum of penalties)"]
     SC --> BAND["band_for(score)"]
-    BAND --> FH["FileHealth"]
+    BAND --> BH["block_hashes(): every run of<br/>duplicate_statements statements, hashed<br/>(none in test files)"]
+    BH --> FH["FileHealth"]
 ```
 
 The entry point is {{server/src/codehealth/analyzer.py|def analyze(self, path}}. A file that does not parse is not an exception: it comes back with `score=None` and an `error` string ({{server/src/codehealth/analyzer.py|except (SyntaxError, ValueError)}}), sorts first in reviews and fails a delta.
@@ -365,6 +366,12 @@ Severity is decided in {{server/src/codehealth/analyzer.py|def _smell(}}: a smel
 | `brain_method` | 2.0 | all of the first, second and fifth rows | always | 3.0 |
 | `large_module` | 1.0 | over 600 lines | 900 or more | 1.0 / 1.5 |
 | `large_assertion_block` | 0.5 | over 8 asserts in a row, in a test | 12 or more | 0.5 / 0.75 |
+
+### Statement windows for the duplicate check
+
+{{server/src/codehealth/analyzer.py|def block_hashes(}} records, for every statement list in a non-test file (module, class and function bodies, and the blocks inside `if`, `for`, `try` and the rest), each run of `duplicate_statements` consecutive statements (6 by default) as a `BlockHash`: a short hash, the first and last line, the enclosing function and a window number. Imports and docstrings are left out first ({{server/src/codehealth/analyzer.py|def _skipped(}}), and a window made only of fields or constants, such as a run of `name: str = Field(...)` lines, is not recorded ({{server/src/codehealth/analyzer.py|def _declaration(}}).
+
+The hash is taken over each statement's `ast.dump` with variable and parameter names blanked ({{server/src/codehealth/analyzer.py|class _Template(}}), plus the first-seen number of each name across the window ({{server/src/codehealth/analyzer.py|def _window_hash(}}). So a copy that only renamed its variables, consistently, has the same hash, while names that are called, attribute names and constants must match. Each statement is turned into a template once, so the cost is linear in the file. The windows carry no score; [section 11](#11-delta_review-did-this-change-make-it-worse) uses them.
 
 Penalties are rounded to two places when stored ({{server/src/codehealth/analyzer.py|penalty=round(}}), which is why 1.125 shows as 1.12.
 
@@ -479,14 +486,15 @@ flowchart TD
     T --> D["history.diff(base, target)<br/>keep entries whose new or old path is selected"]
     D --> BL["blob_at(base, old path) unless added<br/>blob_at(target, path) unless deleted"]
     BL --> H["health_of(before), health_of(after)"]
-    H --> CF["compare_file() per entry"]
+    H --> DU["_duplicates(): health_of(unchanged files),<br/>count each window at base and target"]
+    DU --> CF["compare_file() per entry"]
     CF --> S["sort fail, warn, pass; overall verdict = worst"]
     S --> R["DeltaResult with gate from settings"]
 ```
 
 **The default base** ({{server/src/codehealth/analysis.py|def default_base(}}) is the merge-base of `HEAD` with the first of `main`, `master`, `origin/main`, `origin/master` that exists. On a feature branch this covers everything the branch did plus uncommitted edits. On `main` itself the merge-base is `HEAD`, so the delta shows only uncommitted work. With none of those branches, it falls back to `HEAD`.
 
-**Targets.** `worktree` (the default) compares the base with the files on disk, so committed and uncommitted changes and new untracked files are all included. `staged` compares with the index, which is what a pre-commit check wants. Any other value is treated as a ref, which is how a pull request is checked (`base=main`, `target=feature`). Only changed files are scored, which is why the delta is fast on large repos.
+**Targets.** `worktree` (the default) compares the base with the files on disk, so committed and uncommitted changes and new untracked files are all included. `staged` compares with the index, which is what a pre-commit check wants. Any other value is treated as a ref, which is how a pull request is checked (`base=main`, `target=feature`). Only changed files are scored, which is why the delta is fast on large repos. The duplicate check also reads the windows of the unchanged files, from the cache after the first run, so the first delta in a repo analyses every file once.
 
 ### The verdict for one file
 
@@ -497,12 +505,12 @@ flowchart TD
     D{"status deleted?"} -- yes --> PASS["pass"]
     D -- no --> F{"score dropped?<br/>OR a new red smell?<br/>(added red, or worse and newly red)<br/>OR stopped parsing?"}
     F -- yes --> FAIL["fail"]
-    F -- no --> W{"any smell worse<br/>OR any smell added?"}
+    F -- no --> W{"any smell worse<br/>OR any smell added<br/>OR statements copied?"}
     W -- yes --> WARN["warn"]
     W -- no --> PASS
 ```
 
-The `fail` checks are at {{server/src/codehealth/analysis.py|dropped = score_before}} and {{server/src/codehealth/analysis.py|new_red = [}}; `warn` is {{server/src/codehealth/analysis.py|elif worse or added:}}. Because penalties are steps, the realistic cases are:
+The `fail` checks are at {{server/src/codehealth/analysis.py|dropped = score_before}} and {{server/src/codehealth/analysis.py|new_red = [}}; `warn` is {{server/src/codehealth/analysis.py|elif worse or added or duplicates:}}. Because penalties are steps, the realistic cases are:
 
 | Change | Score | Verdict |
 |---|---|---|
@@ -513,10 +521,21 @@ The `fail` checks are at {{server/src/codehealth/analysis.py|dropped = score_bef
 | A new file with a red smell | no before score | `fail` |
 | A smell is fixed | rises | `pass`, with the fix listed |
 | The file no longer parses | becomes `None` | `fail` |
+| The change copies 6 or more statements of code found elsewhere | unchanged | `warn`, naming the other copy |
 
 Note that a new warn smell in an existing file **fails** rather than warns, because it lowers the score. The `warn` for an added smell is reached for new files, or when another smell was fixed in the same change so the score did not drop.
 
 **Functions that got worse.** Separately from smells, {{server/src/codehealth/analysis.py|def _functions_worse(}} lists functions whose cyclomatic complexity, nesting, length, arguments, bool ops or bumps went up **and** now sit at 80 percent or more of their threshold ({{server/src/codehealth/analysis.py|near_limit = value >= limit * 0.8}}). This catches a function creeping towards a smell before it becomes one. Without `detail`, five are kept per file.
+
+### Duplicate blocks
+
+{{server/src/codehealth/analysis.py|def _duplicates(}} answers "did this change add a copy of code the repo already has?". Unchanged files are the same at the base and the target, so their windows (one cached `health_of` pass) count toward both; the changed files' windows count toward the base before the change and toward the target after it. {{server/src/codehealth/analysis.py|def new_duplicates(}} then keeps a window of a changed file only when:
+
+- it occurs at least twice at the target and more often than at the base, so moving a function to another file, or keeping an old copy, is never reported;
+- it is one of the file's new copies: as many copies of that window as the file had at the base are treated as old, first ones first;
+- another copy lies outside the block itself, which a run of same-shaped statements would otherwise match.
+
+Overlapping windows (a copied run of 8 statements is three windows of 6) are merged into one `DuplicateBlock` with the first and last line, and a block inside another reported block is dropped. Each block names one other copy (`other_path`, `other_line`), preferring an unchanged file. The check only ever warns: it changes no score and adds no smell, because a repeated block is sometimes right and the person reading the review decides. `duplicate_statements = 0` turns it off, and test files never take part.
 
 **Verdict and gate are different things.** The verdict describes the change; the gate decides what the CLI does about it. `DeltaResult` carries both, and `codehealth delta` exits 1 only when the gate is `fail` (`gate_is_fail = true`; the result reports it as `gate: "fail"`) and the verdict is `fail` ({{server/src/codehealth/cli.py|return 1 if delta.gate == "fail"}}). The MCP tool never fails a call because of the verdict.
 
@@ -659,7 +678,15 @@ classDiagram
         +list~Smell~ smells_fixed
         +list~Smell~ smells_worse
         +list~FunctionChange~ functions_worse
+        +list~DuplicateBlock~ duplicates_added
         +str verdict
+    }
+    class DuplicateBlock {
+        +int line
+        +int end_line
+        +str function
+        +str other_path
+        +int other_line
     }
     class FunctionChange {
         +str function
@@ -709,6 +736,7 @@ classDiagram
     DeltaResult "1" *-- "many" FileDelta
     FileDelta "1" *-- "many" Smell
     FileDelta "1" *-- "many" FunctionChange
+    FileDelta "1" *-- "many" DuplicateBlock
     HotspotsResult "1" *-- "many" Hotspot
     CouplingResult "1" *-- "many" CouplingPair
     CouplingResult "1" *-- "many" MissingTestChange
@@ -841,6 +869,7 @@ Two of these change behaviour a user can see: naming an excluded file in `paths`
 - **No history cache.** `git log` is read on every hotspot or coupling call; this was well under a second on a 1,500-commit repo.
 - **Ranks are relative.** A hotspot's rank is scaled by the busiest file in the same result, so it compares files within one call, not across calls with a different `since` or `path_glob`.
 - **Numbered names follow source order.** If two same-named functions swap places, their `#n` suffixes swap too, and the delta reports that as one smell fixed and one added.
+- **Duplicates are syntactic.** The duplicate check matches statements with the same shape after renaming variables. It misses a copy that was reordered, partly rewritten or shorter than `duplicate_statements`, and it can match two pieces of boilerplate that happen to line up. That is why it only warns.
 - **"now" is not a window.** Any `since` that git resolves to the current time, including `now` and `0 days ago`, is refused as `CH004`.
 
 ## 22. Quick index for agents
