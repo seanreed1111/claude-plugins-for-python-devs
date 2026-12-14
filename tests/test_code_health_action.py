@@ -214,6 +214,26 @@ class MainTest(unittest.TestCase):
             self.assertIn("exit code 2", summary.read_text(encoding="utf-8"))
 
 
+class TemplatePinTest(unittest.TestCase):
+    """The two workflow templates pin code-health's action to the same full commit SHA."""
+
+    def test_templates_share_one_full_sha(self):
+        root = ACTION.parents[2]
+        pattern = re.compile(
+            r"uses: seanreed1111/claude-plugins-for-python-devs/plugins/code-health/action@(\S+)"
+        )
+        pins = set()
+        for template in (
+            "skills/ci-checks/templates/checks.yml",
+            "templates/github-actions/python-checks.yml",
+        ):
+            found = pattern.findall((root / template).read_text(encoding="utf-8"))
+            self.assertEqual(len(found), 1, template)
+            self.assertRegex(found[0], r"^[0-9a-f]{40}$", template)
+            pins.update(found)
+        self.assertEqual(len(pins), 1, f"move both pins together: {sorted(pins)}")
+
+
 def _git(repo: Path, *args: str) -> str:
     env = {
         **os.environ,

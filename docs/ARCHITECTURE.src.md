@@ -91,6 +91,8 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | {{hooks/standing-rules.md}} | The user's standing rules, added to every session and subagent | Push |
 | {{tests/test_gate.py}} | Tests for `gate.py`, standard library only | Repo tooling |
 | {{tests/test_architecture_builder.py}} | Tests for the `architecture-reference` skill's builder template, standard library only | Repo tooling |
+| {{tests/test_code_health_action.py}} | Tests for `code-health`'s CI action and for the two workflow templates sharing one pin | Repo tooling |
+| {{templates/github-actions/python-checks.yml}} | A workflow anyone can copy into their own repo: code-health in warn mode, ruff, zizmor | Template |
 | {{ruff.toml}} | Ruff settings for the templates and scripts in this repo | Repo tooling |
 | {{.github/workflows/checks.yml}} | CI for the whole repository, both plugins | Repo tooling |
 | {{docs/ARCHITECTURE.src.md}}, {{docs/build_architecture.py}} | This document's source and its builder | Docs |
@@ -447,7 +449,7 @@ The layers are independent: layer 2 and 3 run without the skill being loaded, an
 - {{plugins/code-health/skills/code-health-review/SKILL.md|## 3. Hand test gaps to python-dev-toolkit}} tells Claude to follow `/python-dev-toolkit:ai-code-test-gaps` for a function that got more complex, and to ask the `ai-code-validator` agent for a review, noting that the Stop hook may already have asked.
 - {{plugins/code-health/skills/hotspot-triage/SKILL.md|python-dev-toolkit:ai-code-test-gaps}} does the same for hotspot refactors.
 
-In CI the link runs the other way, and as a pinned commit rather than prose: the `ci-checks` template's {{skills/ci-checks/templates/checks.yml|  code-health:}} job runs `code-health`'s composite action, {{plugins/code-health/action/action.yml}}, at the SHA in {{skills/ci-checks/templates/checks.yml|plugins/code-health/action@}}. {{skills/ci-checks/SKILL.md|## 4. code-health: did this change make the code worse?}} explains warn and fail mode and why the pin is a SHA while the plugins track the latest commit. Moving the pin is a deliberate edit to the template; nothing updates it automatically.
+In CI the link runs the other way, and as a pinned commit rather than prose: the `ci-checks` template's {{skills/ci-checks/templates/checks.yml|  code-health:}} job runs `code-health`'s composite action, {{plugins/code-health/action/action.yml}}, at the SHA in {{skills/ci-checks/templates/checks.yml|plugins/code-health/action@}}. {{skills/ci-checks/SKILL.md|## 4. code-health: did this change make the code worse?}} explains warn and fail mode and why the pin is a SHA while the plugins track the latest commit. Moving the pin is a deliberate edit to the template; nothing updates it automatically. {{templates/github-actions/python-checks.yml}}, the workflow for people outside this marketplace, carries the same pin, and {{tests/test_code_health_action.py|class TemplatePinTest}} fails when the two differ.
 
 So `code-health` measures structure, and `python-dev-toolkit` judges tests. Either works without the other.
 
@@ -459,9 +461,9 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 |---|---|
 | {{.github/workflows/checks.yml|  ruff:}} | `ruff check` and `ruff format --check` over the repo: templates, `gate.py`, this document's builder |
 | {{.github/workflows/checks.yml|  git-secrets:}} | No secrets in tracked files or history, using the ci-checks template's patterns |
-| {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows and the ci-checks template workflow |
+| {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows, the ci-checks template workflow and {{templates/github-actions/python-checks.yml}} |
 | {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
-| {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template and `code-health`'s CI action report), run with `unittest` so they need nothing installed |
+| {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template, `code-health`'s CI action report, and the two workflow templates pinning the same commit), run with `unittest` so they need nothing installed |
 | {{.github/workflows/checks.yml|  toolkit-architecture:}} | This document is current and every code reference resolves |
 
 The `codehealth` job covers the other plugin only. The {{.github/workflows/checks.yml|  code-health:}} job runs `code-health`'s CI action on this repo's own changes, from the commit under test ({{.github/workflows/checks.yml|uses: $/plugins/code-health/action}}), in warn mode: it reports in the job summary and never fails the run. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.

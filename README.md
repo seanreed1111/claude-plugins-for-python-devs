@@ -29,6 +29,10 @@ For how the parts load, run and hand work to each other, see the [architecture r
 
 Claude loads a skill by itself when your request matches its description, or you can call one directly as `/python-dev-toolkit:<skill>`, for example `/python-dev-toolkit:pytest`. Templates live next to the skills that use them (`skills/*/templates/`).
 
+## Use code-health in your own CI
+
+[`templates/github-actions/python-checks.yml`](templates/github-actions/python-checks.yml) is a ready-to-copy GitHub Actions workflow for any Python repository, no Claude Code needed: code-health in warn mode (each change's health score, reported in the job summary and on the changed lines), ruff and zizmor. Copy it to `.github/workflows/` in your repo; its comments say what to change. Every action is pinned by SHA, the token is read-only and it uses no `pull_request_target`. The `ci-checks` skill installs the fuller set, with a git-secrets scan, from `skills/ci-checks/templates/checks.yml`.
+
 ## Hooks and the validator agent
 
 The plugin also ships a subagent and hooks that put the `ai-code-test-gaps` checks and a standing rule into every session:
@@ -157,6 +161,9 @@ hooks/
 tests/
   test_gate.py         # hook tests, standard library only
   test_architecture_builder.py  # tests for the architecture-reference skill's builder template
+  test_code_health_action.py    # tests for code-health's CI action and the templates' pins
+templates/
+  github-actions/python-checks.yml  # a workflow anyone can copy: code-health, ruff, zizmor
 docs/
   ARCHITECTURE.md      # architecture reference, generated from ARCHITECTURE.src.md by build_architecture.py
 plugins/

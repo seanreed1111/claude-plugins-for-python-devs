@@ -798,7 +798,7 @@ flowchart LR
 - **Report.** [`action/report.py::107`](../action/report.py#L107) appends the mode, the base, the CLI's summary and a table of changed files to `$GITHUB_STEP_SUMMARY`. [`action/report.py::88`](../action/report.py#L88) prints one workflow command per new smell, worse smell, copied block and unparsable file, as an error only for a failed file in fail mode. [`action/report.py::28`](../action/report.py#L28) and [`action/report.py::23`](../action/report.py#L23) encode the values, so a path or name can't end a command early. It uses only the standard library and runs on the runner's `python3 -I`.
 - **Its own environment.** `UV_PROJECT_ENVIRONMENT` puts the server's venv under `$RUNNER_TEMP`, out of the checked-out repo.
 
-The marketplace repo runs the action on its own changes from the commit under test (`uses: $/plugins/code-health/action`, the `code-health` job in `.github/workflows/checks.yml`), and `python-dev-toolkit`'s `ci-checks` template adds it, pinned, to other repos.
+The marketplace repo runs the action on its own changes from the commit under test (`uses: $/plugins/code-health/action`, the `code-health` job in `.github/workflows/checks.yml`), and `python-dev-toolkit`'s `ci-checks` template adds it, pinned, to other repos. For anyone else, [`../../templates/github-actions/python-checks.yml`](../../../templates/github-actions/python-checks.yml) is a standalone workflow to copy, with the same pin; a test keeps the two pins equal.
 
 ## 18. The plugin surface: skills, commands and python-dev-toolkit
 

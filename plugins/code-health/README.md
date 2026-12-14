@@ -85,7 +85,7 @@ The same delta check runs in GitHub Actions through the composite action in [`ac
 - **Warn or fail:** the gate is the [configuration](#configuration) setting `gate_is_fail`, so `CODEHEALTH_GATE_IS_FAIL` in the job, then `[tool.codehealth]`, then warn. Warn mode never fails the job. Fail mode fails it on a `fail` verdict. An error in codehealth itself always fails it.
 - **Pinned by SHA:** the action runs the server in `server/` from its own commit, so one SHA pins both, and a later push here can't change another repo's CI. That is the opposite of the plugin itself, which tracks the latest commit; update the pin on purpose.
 
-The `ci-checks` skill in `python-dev-toolkit` adds this job to every repo it sets up, in warn mode, and says how to switch it to fail mode and update the pin. This repository runs the action on its own changes from the commit under test (`uses: $/plugins/code-health/action` in `.github/workflows/checks.yml`).
+For a whole workflow to copy, with ruff and zizmor beside this job and comments on what to change, take [`templates/github-actions/python-checks.yml`](../../templates/github-actions/python-checks.yml). The `ci-checks` skill in `python-dev-toolkit` adds this job to every repo it sets up, in warn mode, and says how to switch it to fail mode and update the pin. This repository runs the action on its own changes from the commit under test (`uses: $/plugins/code-health/action` in `.github/workflows/checks.yml`).
 
 ## How it scores
 

@@ -113,7 +113,7 @@ Don't report the repo as set up until both are done or on the user's list.
 2. Resolve the tag to a commit: `git ls-remote https://github.com/<owner>/<action> refs/tags/<tag> 'refs/tags/<tag>^{}'`. If two lines come back, the tag is annotated: use the `^{}` line, which is the commit.
 3. Replace the SHA and the comment together, read the release notes for breaking input changes, and let the PR run the workflow.
 
-The code-health action has no release tags: take the plugin repo's newest `main` commit (`git ls-remote https://github.com/seanreed1111/claude-plugins-for-python-devs refs/heads/main`), check that its CI passed, and replace the SHA. Its pin carries no version comment, because there is no tag for the comment to name.
+The code-health action has no release tags: take the plugin repo's newest `main` commit (`git ls-remote https://github.com/seanreed1111/claude-plugins-for-python-devs refs/heads/main`), check that its CI passed, and replace the SHA. Its pin carries no version comment, because there is no tag for the comment to name. In the plugin repo itself, move the pin in this template and in `templates/github-actions/python-checks.yml` together; a test fails when they differ.
 
 ## 7. Make the checks required
 
