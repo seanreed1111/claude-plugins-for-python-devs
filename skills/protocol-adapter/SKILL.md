@@ -95,7 +95,7 @@ See the `pytest` skill for fixtures, naming and parametrize.
                raise AppError(Code.CONFIG_BAD_ADAPTER, f"unknown source {other!r}", key="source", value=other)
    ```
    The composition root is the only module that imports adapters.
-2. **Settings:** add the adapter's keys to the settings class with safe defaults and a description, and to any example config file. If the choice is a fixed set, make the field a `Literal[...]` so bad values fail at startup. That holds with only two adapters too, since more can be added; a setting that can only ever have two values is a `bool` named `<field>_is_<value>` instead (see the `python-project-setup` skill).
+2. **Settings:** add the adapter's keys to the settings class with safe defaults and a description, and to any example config file. If the choice is a fixed set, make the field a `Literal[...]` so bad values fail at startup. That holds with only two adapters too, since more can be added; a setting that can only ever have two values is a `bool` named for what `true` means, such as `<field>_is_<value>` or `cache_uses_redis`, instead (see the `python-project-setup` skill).
 3. **CLI:** if users pick the adapter by a flag, the flag sets the settings field. The CLI never imports the adapter.
 
 ## 7. Check

@@ -30,7 +30,8 @@ class Settings(BaseSettings):
 
     # More adapters can be added, so this is a Literal. A setting that can only ever have two
     # values is a bool named for what true means: layout_is_horizontal: bool, set with
-    # YOURPKG_LAYOUT_IS_HORIZONTAL=true, never a Literal["horizontal", "vertical"].
+    # YOURPKG_LAYOUT_IS_HORIZONTAL=true, never a Literal["horizontal", "vertical"]. Use the
+    # verb that reads true (is_, has_, uses_, allows_, requires_, skips_, sends_, causes_).
     source: Literal["fake", "jsonl"] = Field(
         default="fake", description="Which ItemSource adapter to use."
     )
