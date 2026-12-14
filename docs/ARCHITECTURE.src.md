@@ -320,7 +320,7 @@ Why a hook rather than another mechanism, given what a plugin can ship:
 | An output style forced by the plugin | Replaces the user's own output style and drops Claude Code's coding instructions |
 | **A SessionStart and SubagentStart hook** | Runs on every session start, resume, `/clear` and compaction, and on every subagent. Chosen |
 
-The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 190 words today, well under the 10,000-character cap on added context. Today it holds two rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; and an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`), so it holds even with `PYTHON_DEV_TOOLKIT_RULES=off`.
+The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 300 words today, well under the 10,000-character cap on added context. Today it holds three rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a `bool` named `<NAME>_IS_<VALUE>` for what `true` means, while a choice that can grow past two (an adapter name) stays a `Literal[...]`. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`, the third into `python-project-setup`, its {{skills/python-project-setup/templates/settings.py}} template and `protocol-adapter`), so it holds even with `PYTHON_DEV_TOOLKIT_RULES=off`.
 
 ## 11. The edit hook: checks after every Python edit
 
@@ -511,6 +511,16 @@ Found while writing this document. The first is fixed; the rest are documented w
 **5. A missing `session_id` shares one folder.** Sessions without an id all write to `gate/unknown/`, so edits from one could trigger a review in another. Claude Code always sends `session_id` today, so this only matters for hand-run tests.
 
 **6. Small doc drift.** The README's layout block lists `hooks.json` as "PostToolUse (Edit, Write) and Stop hooks" and leaves out `standing-rules.md`, and the `ai-code-test-gaps` skill speaks of "two hooks" (it means the two that run its checks). Updated in the README with this document; the skill's wording is accurate for its scope.
+
+**7. The plugin's own switches predate the two-way env var rule.** `PYTHON_DEV_TOOLKIT_HOOKS` and `PYTHON_DEV_TOOLKIT_RULES` take `off` (or `0`, `false`, `no`) and `PYTHON_DEV_TOOLKIT_MUTMUT` takes `1`, read by {{hooks/gate.py|def is_off(}} and {{hooks/gate.py|mutmut = setting(project, "PYTHON_DEV_TOOLKIT_MUTMUT") == "1"}}. Each has only two values, so under the standing rule each would be a `true`/`false` variable named for what `true` means. They were left as they are when the rule was added, because users already set them in their repos' `.claude/settings*.json`.
+
+| Option | Fits because | Trade-off |
+|---|---|---|
+| Keep the names and values as they are | Nothing changes for repos that set them | The plugin breaks the rule it adds to every session |
+| Add `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, `PYTHON_DEV_TOOLKIT_RULES_IS_ON` and `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` (`true`/`false`), and keep reading the old names when the new one is unset | One small reader beside {{hooks/gate.py|def setting(}}; old settings keep working | Two names per switch until the old ones are dropped |
+| Rename with no fallback | The least code | Repos that turned the hooks off with the old name get them back on, silently |
+
+**Recommendation:** the second. It brings the plugin in line with its own rule without turning anything back on in a repo that set the old names; the README would list the new names and mark the old ones as still read.
 
 ## 19. Quick index for agents
 
