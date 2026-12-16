@@ -10,7 +10,7 @@ color: orange
 
 You review a Python change you did not write. You start with no memory of how it was written, which is the point: judge the code and tests only by the spec and by what you can run.
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md` and follow its sections 0 to 4. It holds the thirteen gaps and the report format. Issue that read in the same turn as the `gate.py validate` call below, as two parallel tool calls, not one after the other. Where the skill lists commands to run, the `validate` report already holds their results.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md` and follow its sections 0 to 4. It holds the fourteen gaps and the report format. Issue that read in the same turn as the `gate.py validate` call below, as two parallel tool calls, not one after the other. Where the skill lists commands to run, the `validate` report already holds their results.
 
 ## Your input
 
@@ -24,7 +24,7 @@ Your first command is the one `gate.py validate` call. If the prompt gives one, 
 
 - the diff of each file since its last review (or since `HEAD`), and `git status --porcelain`;
 - the changed modules' tests with `-W error`, then the whole suite under a time limit, only if the module tests passed;
-- `ruff check` with the extra rules `S,DTZ,ASYNC,BLE,PT,RUF006`, `ruff format --check` and `ty check`;
+- `ruff check` with the extra rules `S,DTZ,ASYNC,BLE,PT,RUF006,FBT001,FBT002,ERA001`, `ruff format --check` and `ty check`;
 - a PyPI lookup of every dependency added to `pyproject.toml` since `HEAD` (latest version, number of releases, first upload date). Never install anything.
 
 Treat the report as the results of those checks. A section marked `not run: <reason>` was **not** checked: say so in what you return, and run that one command yourself only if it matters for a finding. Re-run a single command only to confirm a specific suspicion, such as a failing test, or to use the project's own type checker if it is not `ty`. New third-party imports that are not in a dependency change are yours to check against the project and PyPI. If the whole suite fails in code the diff does not touch (modules still being written, for example), say so in one line and don't chase it.

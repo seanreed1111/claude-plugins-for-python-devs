@@ -8,14 +8,16 @@ without turning red leaves the score alone; delta_review reports that as a warni
 from __future__ import annotations
 
 import ast
+import copy
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import override
 
 from codehealth.config import Thresholds
-from codehealth.models import FileHealth, FunctionMetrics, Smell, SmellKind, band_for
+from codehealth.models import BlockHash, FileHealth, FunctionMetrics, Smell, SmellKind, band_for
 
-ANALYZER_VERSION = "2"  # 2: repeated qualified names get a #n suffix
+ANALYZER_VERSION = "3"  # 2: repeated qualified names get a #n suffix; 3: statement windows for duplicates
 
 WEIGHTS: dict[SmellKind, float] = {
     SmellKind.COMPLEX_METHOD: 1.0,
@@ -217,6 +219,104 @@ def function_smells(m: FunctionMetrics, t: Thresholds, test_file: bool) -> list[
     return found
 
 
+class _Template(ast.NodeTransformer):
+    """Blanks out variable and parameter names, recording them in visiting order, so a copy that only
+    renamed them still matches. Names that are called, attribute names and constants stay, so code that
+    merely has the same shape does not match."""
+
+    def __init__(self) -> None:
+        self.names: list[str] = []
+
+    @override
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        if not isinstance(node.func, ast.Name):
+            node.func = self.visit(node.func)
+        node.args = [self.visit(a) for a in node.args]
+        node.keywords = [self.visit(k) for k in node.keywords]
+        return node
+
+    @override
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        self.names.append(node.id)
+        node.id = "_"
+        return node
+
+    @override
+    def visit_arg(self, node: ast.arg) -> ast.AST:
+        self.names.append(node.arg)
+        node.arg = "_"
+        return self.generic_visit(node)
+
+
+def _skipped(stmt: ast.stmt) -> bool:
+    """Imports and docstrings repeat across files by design, so they never count toward a duplicate."""
+    docstring = (
+        isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+    )
+    return docstring or isinstance(stmt, ast.Import | ast.ImportFrom)
+
+
+def _declaration(stmt: ast.stmt) -> bool:
+    """A field or constant: `name: str`, `x = 1`, `y = other.attr`, `z: int = Field(default=1)`. A window of
+    only these has no logic."""
+    if not isinstance(stmt, ast.AnnAssign | ast.Assign):
+        return False
+    value = stmt.value
+    if value is None or isinstance(value, ast.Constant | ast.Name | ast.Attribute):
+        return True
+    return isinstance(value, ast.Call) and all(
+        isinstance(arg, ast.Constant) for arg in [*value.args, *(k.value for k in value.keywords)]
+    )
+
+
+def _template(stmt: ast.stmt) -> tuple[str, list[str]]:
+    """One statement's shape (ast.dump with names blanked) and its names in order. Works on a copy."""
+    t = _Template()
+    shape = ast.dump(t.visit(copy.deepcopy(stmt)))
+    return shape, t.names
+
+
+def _window_hash(parts: list[tuple[str, list[str]]]) -> str:
+    """Hash of the shapes plus each name's first-seen number across the whole window, so the renaming must
+    be consistent: `a = f(x); g(a)` matches `b = f(y); g(b)` but not `b = f(y); g(c)`."""
+    first: dict[str, int] = {}
+    numbers = [first.setdefault(n, len(first)) for _, names in parts for n in names]
+    text = "\n".join(shape for shape, _ in parts) + "|" + ",".join(map(str, numbers))
+    return hashlib.blake2b(text.encode(), digest_size=8).hexdigest()
+
+
+def block_hashes(tree: ast.Module, size: int) -> list[BlockHash]:
+    """Every run of `size` consecutive statements in every statement list, hashed after renaming."""
+    out: list[BlockHash] = []
+    seq = 0
+
+    def walk(stmts: list[ast.stmt], function: str | None, scope: list[str]) -> None:
+        nonlocal seq
+        kept = [s for s in stmts if not _skipped(s)]
+        parts = [_template(s) for s in kept] if len(kept) >= size else []
+        for i in range(len(kept) - size + 1):
+            window = kept[i : i + size]
+            if not all(_declaration(s) for s in window):  # a run of fields or constants is not logic
+                end = window[-1].end_lineno or window[-1].lineno
+                digest = _window_hash(parts[i : i + size])
+                out.append(BlockHash(hash=digest, line=window[0].lineno, end_line=end, function=function, seq=seq))
+            seq += 1
+        seq += 1  # a gap, so windows from different lists never look consecutive
+        for stmt in kept:
+            if isinstance(stmt, _FUNCS):
+                qual = ".".join([*scope, stmt.name])
+                walk(stmt.body, qual, [*scope, stmt.name])
+            elif isinstance(stmt, ast.ClassDef):
+                walk(stmt.body, function, [*scope, stmt.name])
+            else:
+                for block in _child_blocks(stmt):
+                    walk(block, function, scope)
+
+    if size > 0:
+        walk(tree.body, None, [])
+    return out
+
+
 def score_from(smells: list[Smell]) -> float:
     return round(max(1.0, 10.0 - sum(s.penalty for s in smells)), 1)
 
@@ -241,4 +341,7 @@ class PythonAnalyzer:
             smells.append(_smell(SmellKind.LARGE_MODULE, None, 1, "lines", lines, thresholds.module_lines))
         smells.sort(key=lambda s: (-s.penalty, s.line))
         score = score_from(smells)
-        return FileHealth(path=path, score=score, band=band_for(score), lines=lines, smells=smells, functions=metrics)
+        blocks = [] if test_file else block_hashes(tree, thresholds.duplicate_statements)
+        return FileHealth(
+            path=path, score=score, band=band_for(score), lines=lines, smells=smells, functions=metrics, blocks=blocks
+        )

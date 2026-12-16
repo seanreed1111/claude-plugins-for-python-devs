@@ -72,6 +72,26 @@ class FunctionMetrics(BaseModel):
     max_consecutive_asserts: int
 
 
+class BlockHash(BaseModel):
+    """One window of consecutive statements, hashed after renaming local names, for the duplicate check."""
+
+    hash: str
+    line: int
+    end_line: int
+    function: str | None = Field(description="Enclosing function's qualified name; None at module or class level")
+    seq: int = Field(description="Window number; consecutive windows in one statement list differ by 1")
+
+
+class DuplicateBlock(BaseModel):
+    """Statements added by a change that repeat code found elsewhere in the repo."""
+
+    line: int
+    end_line: int
+    function: str | None
+    other_path: str = Field(description="A file that already has the same statements")
+    other_line: int
+
+
 class FileHealth(BaseModel):
     path: str
     score: float | None = Field(description="1 to 10, 10 healthy; None when the file can't be parsed")
@@ -79,6 +99,7 @@ class FileHealth(BaseModel):
     lines: int
     smells: list[Smell] = []
     functions: list[FunctionMetrics] = []
+    blocks: list[BlockHash] = Field(default=[], description="Statement windows for the duplicate check; none in tests")
     error: str | None = None
 
 
@@ -122,6 +143,9 @@ class FileDelta(BaseModel):
     smells_fixed: list[Smell] = []
     smells_worse: list[Smell] = Field(default=[], description="Existing smells whose value went up")
     functions_worse: list[FunctionChange] = []
+    duplicates_added: list[DuplicateBlock] = Field(
+        default=[], description="New blocks that copy statements found elsewhere; warn only, the score is unchanged"
+    )
     verdict: Verdict
 
 

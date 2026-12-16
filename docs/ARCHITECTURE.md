@@ -3,11 +3,11 @@
 
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: nine skills, one subagent, five hook events and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: eleven skills, one subagent, five hook events and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
-**How to read the code references.** A reference looks like `path::line`, for example [`hooks/gate.py::487`](../hooks/gate.py#L487). The path is relative to the repository root, which is also the plugin's root folder. Each one is a relative link, so it opens the file at that line on GitHub on the branch you are viewing, and it resolves in a local checkout too. Agents can turn `path::line` into a read of `<path>` starting at `line`.
+**How to read the code references.** A reference looks like `path::line`, for example [`hooks/gate.py::502`](../hooks/gate.py#L502). The path is relative to the repository root, which is also the plugin's root folder. Each one is a relative link, so it opens the file at that line on GitHub on the branch you are viewing, and it resolves in a local checkout too. Agents can turn `path::line` into a read of `<path>` starting at `line`.
 
 **Why the line numbers are right.** This file is generated. Its source, `ARCHITECTURE.src.md`, names each reference by a piece of text on the line rather than by a number, and `build_architecture.py` finds the current line for each one; CI fails when this file is out of date. [Section 20](#20-keeping-this-document-accurate) explains how to edit it.
 
@@ -50,7 +50,7 @@ flowchart LR
 
     subgraph Plugin["python-dev-toolkit (repo root)"]
         Manifest[".claude-plugin/plugin.json"]
-        Skills["skills/*/SKILL.md<br/>9 skills + templates"]
+        Skills["skills/*/SKILL.md<br/>11 skills + templates"]
         Agent["agents/ai-code-validator.md"]
         HooksJSON["hooks/hooks.json"]
         Gate["hooks/gate.py<br/>context, edit, stop"]
@@ -85,7 +85,7 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | Path | What it is | Kind |
 |---|---|---|
 | [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json) | Plugin manifest: name, description, keywords. No `version`, on purpose | Manifest |
-| [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) | This repo as the `seanreed1111` marketplace, listing `python-dev-toolkit` (source `./`) and `code-health` | Manifest |
+| [`.claude-plugin/marketplace.json`](../.claude-plugin/marketplace.json) | This repo as the `seanreed1111` marketplace, listing `python-dev-toolkit` (source `./`), `code-health` and `dev-blog` | Manifest |
 | `skills/<name>/SKILL.md` | Nine skills; see [section 5](#5-the-skill-map) | Pull |
 | `skills/<name>/templates/` | Files a skill copies into a project | Pull |
 | [`agents/ai-code-validator.md`](../agents/ai-code-validator.md) | Fresh-context, read-only reviewer | Subagent |
@@ -93,14 +93,19 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | [`hooks/gate.py`](../hooks/gate.py) | The hook script: `context`, `edit` and `stop` modes | Push |
 | [`hooks/standing-rules.md`](../hooks/standing-rules.md) | The user's standing rules, added to every session and subagent | Push |
 | [`tests/test_gate.py`](../tests/test_gate.py) | Tests for `gate.py`, standard library only | Repo tooling |
+| [`tests/test_architecture_builder.py`](../tests/test_architecture_builder.py) | Tests for the `architecture-reference` skill's builder template, standard library only | Repo tooling |
+| [`tests/test_code_health_action.py`](../tests/test_code_health_action.py) | Tests for `code-health`'s CI action and for the two workflow templates sharing one pin | Repo tooling |
+| [`tests/test_dev_blog_check_post.py`](../tests/test_dev_blog_check_post.py) | Tests for `dev-blog`'s save hook script, standard library only | Repo tooling |
+| [`templates/github-actions/python-checks.yml`](../templates/github-actions/python-checks.yml) | A workflow anyone can copy into their own repo: code-health in warn mode, ruff, zizmor | Template |
 | [`ruff.toml`](../ruff.toml) | Ruff settings for the templates and scripts in this repo | Repo tooling |
-| [`.github/workflows/checks.yml`](../.github/workflows/checks.yml) | CI for the whole repository, both plugins | Repo tooling |
+| [`.github/workflows/checks.yml`](../.github/workflows/checks.yml) | CI for the whole repository, all three plugins | Repo tooling |
 | [`docs/ARCHITECTURE.src.md`](../docs/ARCHITECTURE.src.md), [`docs/build_architecture.py`](../docs/build_architecture.py) | This document's source and its builder | Docs |
 | `plugins/code-health/` | The separate `code-health` plugin; see [section 15](#15-how-it-works-with-code-health) | Other plugin |
+| `plugins/dev-blog/` | The separate `dev-blog` plugin for writing blog posts; shares no code or hooks with this one, and its [README](../plugins/dev-blog/README.md) explains it | Other plugin |
 
 ## 3. How Claude Code loads the plugin
 
-The repository is both a marketplace and a plugin. [`.claude-plugin/marketplace.json::11`](../.claude-plugin/marketplace.json#L11) makes the repository root the `python-dev-toolkit` plugin, and [`.claude-plugin/marketplace.json::18`](../.claude-plugin/marketplace.json#L18) makes a subfolder the second plugin. Claude Code finds the plugin's parts by convention, from the root: `skills/`, `agents/` and `hooks/hooks.json`. The manifest only names and describes it ([`.claude-plugin/plugin.json::3`](../.claude-plugin/plugin.json#L3)).
+The repository is both a marketplace and a plugin. [`.claude-plugin/marketplace.json::11`](../.claude-plugin/marketplace.json#L11) makes the repository root the `python-dev-toolkit` plugin, and [`.claude-plugin/marketplace.json::18`](../.claude-plugin/marketplace.json#L18) and [`.claude-plugin/marketplace.json::25`](../.claude-plugin/marketplace.json#L25) make subfolders the second and third plugins. Claude Code finds the plugin's parts by convention, from the root: `skills/`, `agents/` and `hooks/hooks.json`. The manifest only names and describes it ([`.claude-plugin/plugin.json::3`](../.claude-plugin/plugin.json#L3)).
 
 ```mermaid
 sequenceDiagram
@@ -124,13 +129,13 @@ Three consequences matter for the rest of this document:
 - **Paths go through `${CLAUDE_PLUGIN_ROOT}`.** The plugin runs from a cache folder whose path changes with each version, so skills name their templates as `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/templates/...` and `hooks.json` runs `${CLAUDE_PLUGIN_ROOT}/hooks/gate.py`. Claude Code substitutes the variable.
 - **State goes in `CLAUDE_PLUGIN_DATA`.** Claude Code gives each plugin a data folder that survives updates and exports it to hook commands. `gate.py` keeps its per-session state there ([section 13](#13-session-state-on-disk)).
 
-Because the plugin root is the repository root, the cached copy can also contain `plugins/code-health/`, `docs/` and the CI files. Claude Code ignores them for this plugin: only the conventional folders are read.
+Because the plugin root is the repository root, the cached copy can also contain `plugins/code-health/`, `plugins/dev-blog/`, `docs/` and the CI files. Claude Code ignores them for this plugin: only the conventional folders are read.
 
 ## 4. Skills: how they trigger and the shape they share
 
 A skill is one `SKILL.md` with YAML frontmatter. Claude sees only the `name` and `description` of every installed skill up front, and loads the body when a request matches the description. So the description is the trigger, and each one leads with "Use when..." followed by the situations, in the words a user would say. For example, [`skills/async-http/SKILL.md::3`](../skills/async-http/SKILL.md#L3) lists building an API, calling a service, scraping a URL and "code still uses requests".
 
-All nine bodies share one shape, which is a convention rather than code. Keep it when adding a skill:
+The toolkit's own skills share one shape, which is a convention rather than code (`postmortem-writing`, copied from another repository, keeps its own). Keep it when adding a skill:
 
 1. **"Read the project first" is section 0.** The skill reads the project's `pyproject.toml`, `CLAUDE.md` and existing code before acting, and says the project's own rules win. Example: [`skills/pytest/SKILL.md::8`](../skills/pytest/SKILL.md#L8). This is how one generic plugin serves many projects: project specifics live in each project's `CLAUDE.md` and `.claude/skills/`, never in the toolkit.
 2. **Numbered steps or a checklist**, then a **"Check before you finish"** section with the commands to run (for example [`skills/pytest/SKILL.md::104`](../skills/pytest/SKILL.md#L104)).
@@ -147,15 +152,16 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | [`skills/pytest/SKILL.md`](../skills/pytest/SKILL.md) | writes, fixes or reviews pytest tests | none | `async-http`, `ai-code-test-gaps` |
 | [`skills/gherkin-pytest-bdd/SKILL.md`](../skills/gherkin-pytest-bdd/SKILL.md) | writes `.feature` files and pytest-bdd steps | none | none |
 | [`skills/protocol-adapter/SKILL.md`](../skills/protocol-adapter/SKILL.md) | adds a `typing.Protocol` or an implementation of one | none | `structlog-errors`, `pytest` |
-| [`skills/python-project-setup/SKILL.md`](../skills/python-project-setup/SKILL.md) | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings | `pyproject-template.toml`, `settings.py`, `cli.py` | `async-http`, `ai-code-test-gaps`, `ci-checks` |
-| [`skills/ci-checks/SKILL.md`](../skills/ci-checks/SKILL.md) | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `git-secrets-setup.sh` | none |
+| [`skills/python-project-setup/SKILL.md`](../skills/python-project-setup/SKILL.md) | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings, README | `pyproject-template.toml`, `settings.py`, `cli.py`, `README-template.md` | `async-http`, `ai-code-test-gaps`, `ci-checks` |
+| [`skills/ci-checks/SKILL.md`](../skills/ci-checks/SKILL.md) | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `git-secrets-setup.sh` | none (its template runs `code-health`'s CI action) |
 | [`skills/async-http/SKILL.md`](../skills/async-http/SKILL.md) | builds an API or makes HTTP calls | `api.py`, `test_api.py` | `pytest` |
 | [`skills/structlog-errors/SKILL.md`](../skills/structlog-errors/SKILL.md) | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
 | [`skills/ai-code-test-gaps/SKILL.md`](../skills/ai-code-test-gaps/SKILL.md) | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py` | `pytest`, `async-http`, the validator |
 | [`skills/create-investigation/SKILL.md`](../skills/create-investigation/SKILL.md) | asks for a researched deep-dive or "how to set up X with Y" | none | none |
+| [`skills/architecture-reference/SKILL.md`](../skills/architecture-reference/SKILL.md) | asks for an architecture reference, ARCHITECTURE.md or deep dive of the repository's own code | `build_architecture.py`, `ARCHITECTURE.src.md` | `create-investigation` (for topics outside the repo), `ci-checks` (for the check job) |
 | [`skills/postmortem-writing/SKILL.md`](../skills/postmortem-writing/SKILL.md) | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
 
-The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example [`skills/python-project-setup/SKILL.md::81`](../skills/python-project-setup/SKILL.md#L81) hands new repos to `ci-checks`):
+The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example [`skills/python-project-setup/SKILL.md::83`](../skills/python-project-setup/SKILL.md#L83) hands new repos to `ci-checks`):
 
 ```mermaid
 flowchart TD
@@ -169,6 +175,8 @@ flowchart TD
     bdd["gherkin-pytest-bdd"]
     inv["create-investigation"]
     pm["postmortem-writing"]
+    arch["architecture-reference"]
+    rules(["standing rules"])
     val(["agent: ai-code-validator"])
     hook(["Stop hook"])
 
@@ -185,20 +193,26 @@ flowchart TD
     adapter --> pytest
     errors --> pytest
     hook --> val
+    arch --> ci
+    rules -- "names" --> arch
     val -- "uses as its checklist" --> gaps
 ```
 
-`ai-code-test-gaps` is the hub. It holds the thirteen gaps ([`skills/ai-code-test-gaps/SKILL.md::56`](../skills/ai-code-test-gaps/SKILL.md#L56)), the automated checks, the findings-report format ([`skills/ai-code-test-gaps/SKILL.md::104`](../skills/ai-code-test-gaps/SKILL.md#L104)) and the "gap tests come first" procedure for new code ([`skills/ai-code-test-gaps/SKILL.md::47`](../skills/ai-code-test-gaps/SKILL.md#L47)). The validator agent and the hooks exist to apply that skill without anyone asking.
+`ai-code-test-gaps` is the hub. It holds the fourteen gaps ([`skills/ai-code-test-gaps/SKILL.md::57`](../skills/ai-code-test-gaps/SKILL.md#L57)), the automated checks, the findings-report format ([`skills/ai-code-test-gaps/SKILL.md::106`](../skills/ai-code-test-gaps/SKILL.md#L106)) and the "gap tests come first" procedure for new code ([`skills/ai-code-test-gaps/SKILL.md::47`](../skills/ai-code-test-gaps/SKILL.md#L47)). The validator agent and the hooks exist to apply that skill without anyone asking.
 
-`gherkin-pytest-bdd`, `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ([`skills/create-investigation/SKILL.md::23`](../skills/create-investigation/SKILL.md#L23)).
+`gherkin-pytest-bdd`, `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ([`skills/create-investigation/SKILL.md::25`](../skills/create-investigation/SKILL.md#L25)).
+
+`architecture-reference` documents the repository's own code, where `create-investigation` researches a topic from outside sources; each description sends the other kind of request to the other skill. It writes to `docs/` at the repository root unless the user or the project names another folder ([`skills/architecture-reference/SKILL.md::29`](../skills/architecture-reference/SKILL.md#L29)), and it is the one skill a standing rule names, so the user's rule for architecture references holds even when a request doesn't match its description ([section 10](#10-standing-rules-the-context-hook)). It ships a general copy of this document's builder ([`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py)), which projects add with a CI job, so their references get the same guarantee as this one ([`skills/architecture-reference/SKILL.md::39`](../skills/architecture-reference/SKILL.md#L39)).
 
 ## 6. Templates
 
 Templates are real files a skill copies into a project, not snippets in prose: a `pyproject.toml`, a pydantic-settings module, a FastAPI app with a shared `httpx2.AsyncClient`, a CI workflow, a structlog setup. Keeping them as files means:
 
 - **They are linted.** CI runs ruff over the whole repository with [`ruff.toml`](../ruff.toml), which targets Python 3.12 and treats the placeholder package `yourpkg` as first-party ([`ruff.toml::9`](../ruff.toml#L9)). The one deliberately broken example is exempt from one rule ([`ruff.toml::13`](../ruff.toml#L13)).
-- **The CI template is audited.** The repo's zizmor job also audits [`skills/ci-checks/templates/checks.yml`](../skills/ci-checks/templates/checks.yml), so a risky workflow pattern can't ship in the template ([section 16](#16-ci)).
+- **The CI template is audited.** The repo's zizmor job also audits [`skills/ci-checks/templates/checks.yml`](../skills/ci-checks/templates/checks.yml), so a risky workflow pattern can't ship in the template ([section 16](#16-ci)). Its last job, [`skills/ci-checks/templates/checks.yml::71`](../skills/ci-checks/templates/checks.yml#L71), runs `code-health`'s CI action pinned to a commit of this repo, in warn mode ([section 15](#15-how-it-works-with-code-health)).
 - **The worked example runs.** `ai-code-test-gaps` ships a "before" file with the gaps marked by number, the fixed file and the tests that catch the gaps. The skill states that 19 of the 20 tests fail on the "before" file and all pass on the fixed one ([`skills/ai-code-test-gaps/SKILL.md::14`](../skills/ai-code-test-gaps/SKILL.md#L14)).
+
+- **The builder template is tested.** [`tests/test_architecture_builder.py`](../tests/test_architecture_builder.py) copies `architecture-reference`'s `build_architecture.py` into a temporary repository and runs it as a project would: links follow moved code, broken references and contents links fail, `--check` writes nothing.
 
 Templates use a placeholder package name and paths; the skill's section 0 tells Claude to rename them to the project's.
 
@@ -210,7 +224,7 @@ Templates use a placeholder package name and paths; the skill's section 0 tells 
 - **A pinned model and effort.** Its frontmatter sets [`agents/ai-code-validator.md::5`](../agents/ai-code-validator.md#L5) and [`agents/ai-code-validator.md::6`](../agents/ai-code-validator.md#L6). Without them the validator inherits the session's model and effort level, so a session on `xhigh` or on Opus would make every review slower and dearer; in a real session all five reviews ran at the inherited `high` and took 29 to 237 s ([real-code-review.md](../investigations/validator-speed/real-code-review.md)). In the 2026-12-12 measurement ([measurements.md](../investigations/validator-speed/measurements.md)) medium effort was about 20% faster than the default with the same seeded gaps found, at the cost of fewer minor findings and less proof by probe.
 - **Its checklist is the skill.** The body tells it to read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md` and follow sections 0 to 4 ({{agents/ai-code-validator.md|Read `${CLAUDE_PLUGIN_ROOT}/skills/ai-code-test-gaps/SKILL.md`}}), in the same turn as its evidence call, so the read costs no extra turn. It does not use the `skills:` frontmatter field: the Claude Code docs do not say whether a plugin agent may list a skill of its own plugin, or in which name form, and a wrong name is skipped with only a debug-log warning. The agent file holds only what is specific to running as a reviewer: where the input comes from, what to run and the return format.
 - **Input:** the changed files or a diff, plus the user's request as the spec. It also gets the change itself with `git diff HEAD` and `git status`.
-- **Its evidence comes from one call.** Its first command is `gate.py validate` ([section 12](#12-the-stop-hook-one-review-per-state-of-the-code)): the diff since the last review, the changed modules' tests with `-W error`, the whole suite under a time limit, ruff with extra rule groups (`S`, `DTZ`, `ASYNC`, `BLE`, `PT`, `RUF006`), `ty check` and a PyPI lookup of each added dependency, in one report ([`agents/ai-code-validator.md::21`](../agents/ai-code-validator.md#L21)). A step marked `not run` was not checked, and the agent says so. It runs mutmut only when asked, and writes throwaway tests only to prove a suspected bug ([`agents/ai-code-validator.md::44`](../agents/ai-code-validator.md#L44)).
+- **Its evidence comes from one call.** Its first command is `gate.py validate` ([section 12](#12-the-stop-hook-one-review-per-state-of-the-code)): the diff since the last review, the changed modules' tests with `-W error`, the whole suite under a time limit, ruff with extra rule groups (`S`, `DTZ`, `ASYNC`, `BLE`, `PT`, `RUF006`, `FBT001`, `FBT002`, `ERA001`), `ty check` and a PyPI lookup of each added dependency, in one report ([`agents/ai-code-validator.md::21`](../agents/ai-code-validator.md#L21)). A step marked `not run` was not checked, and the agent says so. It runs mutmut only when asked, and writes throwaway tests only to prove a suspected bug ([`agents/ai-code-validator.md::44`](../agents/ai-code-validator.md#L44)).
 - **A first review or a re-check.** The `validate` report's `review:` line says which ([`agents/ai-code-validator.md::32`](../agents/ai-code-validator.md#L32)). A first review is the full review. A re-check covers files reviewed earlier in the session: the prompt lists the earlier findings, the agent verifies each against the diff since that review, walks the checklist over the diff only, uses the report's results, makes at most six more tool calls and ends with a `Not re-read:` line. In the one measured case a narrow re-check took 29 s against 135 to 178 s for full re-reviews.
 - **A budget.** After its evidence call and reads it may run one parallel batch of up to four throwaway probes of under 20 s, and no builds, installs, PyPI calls or scratch environments. A finding it could not prove in that batch stays "suspected". The report is at most eight rows ([`agents/ai-code-validator.md::51`](../agents/ai-code-validator.md#L51)). Reasoning, probes and the report were about 70%, 15% and 15% of the output tokens in the real session, and time followed tokens.
 - **Output:** either `PASS` with one line, or `GAPS FOUND` and the skill's findings table, every row with a fix and the missing test ([`agents/ai-code-validator.md::59`](../agents/ai-code-validator.md#L59)).
@@ -283,26 +297,26 @@ sequenceDiagram
 
 ## 9. `gate.py`: entry point, project and off switches
 
-[`hooks/gate.py::905`](../hooks/gate.py#L905) reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ([`hooks/gate.py::916`](../hooks/gate.py#L916)).
+[`hooks/gate.py::920`](../hooks/gate.py#L920) reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ([`hooks/gate.py::931`](../hooks/gate.py#L931)).
 
 The dispatch order is the design:
 
-1. [`hooks/gate.py::919`](../hooks/gate.py#L919) goes first, before the checks' off switch, so turning the checks off keeps the rules.
-2. [`hooks/gate.py::921`](../hooks/gate.py#L921) then returns 0 for `edit`, `stop`, `review-start` and `review-stop` when `PYTHON_DEV_TOOLKIT_HOOKS` is off.
+1. [`hooks/gate.py::934`](../hooks/gate.py#L934) goes first, before the checks' off switch, so turning the checks off keeps the rules.
+2. [`hooks/gate.py::936`](../hooks/gate.py#L936) then returns 0 for `edit`, `stop`, `review-start` and `review-stop` when the hooks are off.
 3. Unknown modes return 0.
 
-**Reading a switch.** [`hooks/gate.py::70`](../hooks/gate.py#L70) looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. [`hooks/gate.py::87`](../hooks/gate.py#L87) treats [`hooks/gate.py::48`](../hooks/gate.py#L48) (`0`, `off`, `false`, `no`, any case) as off.
+**Reading a switch.** [`hooks/gate.py::72`](../hooks/gate.py#L72) looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. [`hooks/gate.py::89`](../hooks/gate.py#L89) reads an on/off switch: `<NAME>_IS_ON` set to `true` or `false` (any case) decides, and any other value is ignored. When it is unset, the older `<NAME>` still counts as it did before the switches were booleans: for HOOKS and RULES, one of [`hooks/gate.py::50`](../hooks/gate.py#L50) (`0`, `off`, `false`, `no`) turns them off; for MUTMUT, `1` turns it on. So the new name wins over the old one wherever each is set.
 
 | Switch | Default | Effect when set |
 |---|---|---|
-| `PYTHON_DEV_TOOLKIT_HOOKS=off` | on | `edit`, `stop`, `review-start` and `review-stop` return at once |
-| `PYTHON_DEV_TOOLKIT_RULES=off` | on | `context` adds nothing |
-| `PYTHON_DEV_TOOLKIT_MUTMUT=1` | unset | The Stop hook's request also asks for mutmut on the changed modules |
+| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_HOOKS=off`) | true | `edit`, `stop`, `review-start` and `review-stop` return at once |
+| `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_RULES=off`) | true | `context` adds nothing |
+| `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` (older: `PYTHON_DEV_TOOLKIT_MUTMUT=1`) | false | The Stop hook's request also asks for mutmut on the changed modules |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
 
 ## 10. Standing rules: the context hook
 
-[`hooks/gate.py::92`](../hooks/gate.py#L92) prints the contents of [`hooks/standing-rules.md`](../hooks/standing-rules.md) as `additionalContext` for the event that called it ([`hooks/gate.py::107`](../hooks/gate.py#L107)). It does nothing for any other event ([`hooks/gate.py::97`](../hooks/gate.py#L97)), for a missing or empty rules file, or when `PYTHON_DEV_TOOLKIT_RULES` is off.
+[`hooks/gate.py::107`](../hooks/gate.py#L107) prints the contents of [`hooks/standing-rules.md`](../hooks/standing-rules.md) as `additionalContext` for the event that called it ([`hooks/gate.py::122`](../hooks/gate.py#L122)). It does nothing for any other event ([`hooks/gate.py::112`](../hooks/gate.py#L112)), for a missing or empty rules file, or when `PYTHON_DEV_TOOLKIT_RULES` is off.
 
 Why a hook rather than another mechanism, given what a plugin can ship:
 
@@ -313,11 +327,11 @@ Why a hook rather than another mechanism, given what a plugin can ship:
 | An output style forced by the plugin | Replaces the user's own output style and drops Claude Code's coding instructions |
 | **A SessionStart and SubagentStart hook** | Runs on every session start, resume, `/clear` and compaction, and on every subagent. Chosen |
 
-The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is under 100 words today, well under the 10,000-character cap on added context. Today it holds one rule: options in docs are architecturally sound, fit the codebase and always end with a recommendation. The same rule is also written into the skills that produce docs (`create-investigation`, `python-project-setup`, `ai-code-test-gaps`), so it holds even with `PYTHON_DEV_TOOLKIT_RULES=off`.
+The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 680 words today, well under the 10,000-character cap on added context. Today it holds five rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a `bool` whose name reads true when it is `true`, with whichever verb fits (`LAYOUT_IS_HORIZONTAL`, `CACHE_USES_REDIS`, `LOGIN_REQUIRES_MFA`), `false` as the safe default and no negative names, while a choice that can grow past two (an adapter name) stays a `Literal[...]`; and a README is written for hiring managers first and developers second, in a fixed order (title and one plain sentence, "Why this exists", "Tech stack at a glance" with versions, then how it works, setup, usage, testing and CI, and the license), with every claim matching the code; and a tutorial is simple in language but never in substance, built on one running example, each section saying first what it will do, growing from the simplest working version one step at a time with an updated diagram after each step, with current best practices, package versions and a ✅/❌ dos and don'ts section, saved where the user says. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`, the third into `python-project-setup`, its [`skills/python-project-setup/templates/settings.py`](../skills/python-project-setup/templates/settings.py) template and `protocol-adapter`, the fourth into `python-project-setup` and its [`skills/python-project-setup/templates/README-template.md`](../skills/python-project-setup/templates/README-template.md) template), so it holds even with `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false`. The fifth, for tutorials, lives only in the rules file, since no skill writes tutorials.
 
 ## 11. The edit hook: checks after every Python edit
 
-[`hooks/gate.py::369`](../hooks/gate.py#L369) runs after every `Edit` or `Write`. It returns 0 at once unless the tool wrote a `.py` file ([`hooks/gate.py::371`](../hooks/gate.py#L371)) that exists, is inside the project and is not under a skipped folder such as `.venv`, `node_modules` or mutmut's `mutants` ([`hooks/gate.py::49`](../hooks/gate.py#L49), applied at [`hooks/gate.py::380`](../hooks/gate.py#L380)).
+[`hooks/gate.py::384`](../hooks/gate.py#L384) runs after every `Edit` or `Write`. It returns 0 at once unless the tool wrote a `.py` file ([`hooks/gate.py::386`](../hooks/gate.py#L386)) that exists, is inside the project and is not under a skipped folder such as `.venv`, `node_modules` or mutmut's `mutants` ([`hooks/gate.py::51`](../hooks/gate.py#L51), applied at [`hooks/gate.py::395`](../hooks/gate.py#L395)).
 
 ```mermaid
 flowchart TD
@@ -340,31 +354,31 @@ flowchart TD
 
 The pieces:
 
-- **Record first, check second.** The edit is recorded for the Stop hook before any check runs ([`hooks/gate.py::154`](../hooks/gate.py#L154)). If recording fails, the checks still run and only the Stop review loses that file ([`hooks/gate.py::387`](../hooks/gate.py#L387)).
-- **The project's own tools.** [`hooks/gate.py::303`](../hooks/gate.py#L303) looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported. For the interpreter that runs the tests it tries `python`, then `python3` ([`hooks/gate.py::410`](../hooks/gate.py#L410)), because many systems have no `python` command.
-- **Which tests.** [`hooks/gate.py::342`](../hooks/gate.py#L342) picks the edited file itself if it is a test (`test_*.py` or `*_test.py`, [`hooks/gate.py::338`](../hooks/gate.py#L338)), else `test_<name>.py` or `<name>_test.py` next to the module, in its own `tests/` folder (where `test_<name>_*.py` counts too, for behaviour specs), or anywhere under a top-level `tests/` or `test/`. It does not import anything or ask pytest to collect.
-- **The checks.** ruff check with concise output ([`hooks/gate.py::393`](../hooks/gate.py#L393)), ruff format check ([`hooks/gate.py::398`](../hooks/gate.py#L398)), ty ([`hooks/gate.py::405`](../hooks/gate.py#L405)) and pytest with `-x` and the cache plugin off. Each step has a 60-second limit ([`hooks/gate.py::61`](../hooks/gate.py#L61)), and the hook's own limit is 300 seconds, so four slow steps can't hit the hook timeout.
-- **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ([`hooks/gate.py::423`](../hooks/gate.py#L423), [`hooks/gate.py::425`](../hooks/gate.py#L425)).
-- **Feedback.** Failures are joined, each trimmed to its last 3,000 characters ([`hooks/gate.py::60`](../hooks/gate.py#L60), [`hooks/gate.py::334`](../hooks/gate.py#L334)), and printed to stderr with exit 2 ([`hooks/gate.py::436`](../hooks/gate.py#L436)). The message tells Claude to fix them or say why not, and that failing tests are expected while it writes tests before code.
+- **Record first, check second.** The edit is recorded for the Stop hook before any check runs ([`hooks/gate.py::169`](../hooks/gate.py#L169)). If recording fails, the checks still run and only the Stop review loses that file ([`hooks/gate.py::402`](../hooks/gate.py#L402)).
+- **The project's own tools.** [`hooks/gate.py::318`](../hooks/gate.py#L318) looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported. For the interpreter that runs the tests it tries `python`, then `python3` ([`hooks/gate.py::425`](../hooks/gate.py#L425)), because many systems have no `python` command.
+- **Which tests.** [`hooks/gate.py::357`](../hooks/gate.py#L357) picks the edited file itself if it is a test (`test_*.py` or `*_test.py`, [`hooks/gate.py::353`](../hooks/gate.py#L353)), else `test_<name>.py` or `<name>_test.py` next to the module, in its own `tests/` folder (where `test_<name>_*.py` counts too, for behaviour specs), or anywhere under a top-level `tests/` or `test/`. It does not import anything or ask pytest to collect.
+- **The checks.** ruff check with concise output ([`hooks/gate.py::408`](../hooks/gate.py#L408)), ruff format check ([`hooks/gate.py::413`](../hooks/gate.py#L413)), ty ([`hooks/gate.py::420`](../hooks/gate.py#L420)) and pytest with `-x` and the cache plugin off. Each step has a 60-second limit ([`hooks/gate.py::63`](../hooks/gate.py#L63)), and the hook's own limit is 300 seconds, so four slow steps can't hit the hook timeout.
+- **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ([`hooks/gate.py::438`](../hooks/gate.py#L438), [`hooks/gate.py::440`](../hooks/gate.py#L440)).
+- **Feedback.** Failures are joined, each trimmed to its last 3,000 characters ([`hooks/gate.py::62`](../hooks/gate.py#L62), [`hooks/gate.py::349`](../hooks/gate.py#L349)), and printed to stderr with exit 2 ([`hooks/gate.py::451`](../hooks/gate.py#L451)). The message tells Claude to fix them or say why not, and that failing tests are expected while it writes tests before code.
 
-Subprocesses run with fixed tool paths, file paths as the only arguments, and no shell ([`hooks/gate.py::314`](../hooks/gate.py#L314)).
+Subprocesses run with fixed tool paths, file paths as the only arguments, and no shell ([`hooks/gate.py::329`](../hooks/gate.py#L329)).
 
 ## 12. The Stop hook: one review per state of the code
 
-[`hooks/gate.py::487`](../hooks/gate.py#L487) decides whether Claude may stop. It asks for a review only when all of these hold:
+[`hooks/gate.py::502`](../hooks/gate.py#L502) decides whether Claude may stop. It asks for a review only when all of these hold:
 
-1. Python files were edited in this session through Edit or Write ([`hooks/gate.py::159`](../hooks/gate.py#L159)).
-2. Some of them still differ from `HEAD`, including new, deleted and renamed files ([`hooks/gate.py::452`](../hooks/gate.py#L452)). Outside git, every edited file that still exists counts.
-3. Some of those files are **pending**: they have no reviewed snapshot, or their bytes differ from it ([`hooks/gate.py::204`](../hooks/gate.py#L204)). The state is one snapshot per file, not one fingerprint for the whole set, so after a review an edit to one file makes only that file pending.
-4. The pending files changed by at least `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` lines (default 5) in total: lines added plus lines removed, counted against each file's last reviewed snapshot, else its content at `HEAD`, else nothing ([`hooks/gate.py::263`](../hooks/gate.py#L263), [`hooks/gate.py::284`](../hooks/gate.py#L284)). A smaller change lets Claude stop, records nothing and stays pending, so later edits add to it. `0` reviews every change.
+1. Python files were edited in this session through Edit or Write ([`hooks/gate.py::174`](../hooks/gate.py#L174)).
+2. Some of them still differ from `HEAD`, including new, deleted and renamed files ([`hooks/gate.py::467`](../hooks/gate.py#L467)). Outside git, every edited file that still exists counts.
+3. Some of those files are **pending**: they have no reviewed snapshot, or their bytes differ from it ([`hooks/gate.py::219`](../hooks/gate.py#L219)). The state is one snapshot per file, not one fingerprint for the whole set, so after a review an edit to one file makes only that file pending.
+4. The pending files changed by at least `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` lines (default 5) in total: lines added plus lines removed, counted against each file's last reviewed snapshot, else its content at `HEAD`, else nothing ([`hooks/gate.py::278`](../hooks/gate.py#L278), [`hooks/gate.py::299`](../hooks/gate.py#L299)). A smaller change lets Claude stop, records nothing and stays pending, so later edits add to it. `0` reviews every change.
 
-Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names only the pending files, lists the files reviewed earlier and unchanged (not to be reviewed again), and tells Claude to run `python-dev-toolkit:ai-code-validator` on them with the user's request as the spec, using the exact `gate.py validate` command it gives (with `--project`, so it works from any working directory) ([`hooks/gate.py::478`](../hooks/gate.py#L478)). A file that has a snapshot was reviewed earlier in the session, so its review is a **re-check**: the reason says so, asks Claude to tell the validator which earlier findings the edits were meant to fix and to have it verify each one and review only what changed since ([`hooks/gate.py::210`](../hooks/gate.py#L210)). When some files are re-checks and some are new, it names each group. Claude is told to fix the gaps that belong to this task and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ([`hooks/gate.py::517`](../hooks/gate.py#L517)).
+Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names only the pending files, lists the files reviewed earlier and unchanged (not to be reviewed again), and tells Claude to run `python-dev-toolkit:ai-code-validator` on them with the user's request as the spec, using the exact `gate.py validate` command it gives (with `--project`, so it works from any working directory) ([`hooks/gate.py::493`](../hooks/gate.py#L493)). A file that has a snapshot was reviewed earlier in the session, so its review is a **re-check**: the reason says so, asks Claude to tell the validator which earlier findings the edits were meant to fix and to have it verify each one and review only what changed since ([`hooks/gate.py::225`](../hooks/gate.py#L225)). When some files are re-checks and some are new, it names each group. Claude is told to fix the gaps that belong to this task and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ([`hooks/gate.py::532`](../hooks/gate.py#L532)).
 
-**A review in flight does not block.** Claude Code starts the validator in the background, so Claude ends its turn to wait, and the Stop hook used to block that turn: three of five blocks in a real session came 5 to 38 s after Claude had started a validator, each costing a turn that said "still waiting". `review-start` ([`hooks/gate.py::558`](../hooks/gate.py#L558)) runs on SubagentStart for the validator. It creates `inflight/<agent_id>/` and keeps each pending file as it is at that moment. While a record younger than 15 minutes exists ([`hooks/gate.py::232`](../hooks/gate.py#L232)), `stop` lets Claude stop without a block and without recording anything ([`hooks/gate.py::497`](../hooks/gate.py#L497)). `review-stop` ([`hooks/gate.py::574`](../hooks/gate.py#L574)) runs on SubagentStop and moves those snapshots into `reviewed-files/`, so a review counts as done when the validator ends, and for the state it was started on. A file edited after the start stays pending and is re-checked later. A validator that ended with an empty final message records nothing. If the two events carry different ids, the only review in flight is used. If the events never arrive, nothing changes from before: there is no record, so the hook blocks and accepts as described next. The payload fields come from the hooks reference (`agent_id`, `agent_type`, `last_assistant_message`); that the events fire for background subagents and that the ids match are not documented, so the code does not rely on either.
+**A review in flight does not block.** Claude Code starts the validator in the background, so Claude ends its turn to wait, and the Stop hook used to block that turn: three of five blocks in a real session came 5 to 38 s after Claude had started a validator, each costing a turn that said "still waiting". `review-start` ([`hooks/gate.py::573`](../hooks/gate.py#L573)) runs on SubagentStart for the validator. It creates `inflight/<agent_id>/` and keeps each pending file as it is at that moment. While a record younger than 15 minutes exists ([`hooks/gate.py::247`](../hooks/gate.py#L247)), `stop` lets Claude stop without a block and without recording anything ([`hooks/gate.py::512`](../hooks/gate.py#L512)). `review-stop` ([`hooks/gate.py::589`](../hooks/gate.py#L589)) runs on SubagentStop and moves those snapshots into `reviewed-files/`, so a review counts as done when the validator ends, and for the state it was started on. A file edited after the start stays pending and is re-checked later. A validator that ended with an empty final message records nothing. If the two events carry different ids, the only review in flight is used. If the events never arrive, nothing changes from before: there is no record, so the hook blocks and accepts as described next. The payload fields come from the hooks reference (`agent_id`, `agent_type`, `last_assistant_message`); that the events fire for background subagents and that the ids match are not documented, so the code does not rely on either.
 
-**How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves a snapshot of every pending file and lets Claude stop ([`hooks/gate.py::501`](../hooks/gate.py#L501)). It asks again only if one of those files changes after that, and by enough lines.
+**How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves a snapshot of every pending file and lets Claude stop ([`hooks/gate.py::516`](../hooks/gate.py#L516)). It asks again only if one of those files changes after that, and by enough lines.
 
-**`gate.py validate`: the evidence in one call.** [`hooks/gate.py::876`](../hooks/gate.py#L876) is not a hook. The validator runs it from a shell: `gate.py validate [--session <id>] [--project <dir>] [--] <files>`. It takes arguments, not hook JSON, and runs even with `PYTHON_DEV_TOOLKIT_HOOKS=off`. It never installs anything and exits 0 whenever it printed a report. [`hooks/gate.py::754`](../hooks/gate.py#L754) runs these in parallel threads, each with the 60 s step limit: the diff since the last review (with `--session`) or `HEAD`, the changed modules' tests with `-W error`, ruff with the extra rules, `ruff format --check`, `ty check`, and a PyPI lookup of each dependency added to `pyproject.toml` since `HEAD`. Then it runs the whole suite, only if the module tests passed. Every step ends as `passed`, `failed` with the output, or `not run: <reason>` (tool missing, timed out, no network, no tests): a step is `passed` only if it ran and exited cleanly ([`hooks/gate.py::614`](../hooks/gate.py#L614)). The report starts with `gate validate report v1`.
+**`gate.py validate`: the evidence in one call.** [`hooks/gate.py::891`](../hooks/gate.py#L891) is not a hook. The validator runs it from a shell: `gate.py validate [--session <id>] [--project <dir>] [--] <files>`. It takes arguments, not hook JSON, and runs even with `PYTHON_DEV_TOOLKIT_HOOKS=off`. It never installs anything and exits 0 whenever it printed a report. [`hooks/gate.py::769`](../hooks/gate.py#L769) runs these in parallel threads, each with the 60 s step limit: the diff since the last review (with `--session`) or `HEAD`, the changed modules' tests with `-W error`, ruff with the extra rules, `ruff format --check`, `ty check`, and a PyPI lookup of each dependency added to `pyproject.toml` since `HEAD`. Then it runs the whole suite, only if the module tests passed. Every step ends as `passed`, `failed` with the output, or `not run: <reason>` (tool missing, timed out, no network, no tests): a step is `passed` only if it ran and exited cleanly ([`hooks/gate.py::629`](../hooks/gate.py#L629)). The report starts with `gate validate report v1`.
 
 ```mermaid
 stateDiagram-v2
@@ -385,13 +399,13 @@ stateDiagram-v2
     Committed --> Committed: Stop allowed
 ```
 
-**Reading git safely.** `changed_files` asks `git rev-parse --show-toplevel` whether this is a git repo, then runs `git status --porcelain -z --untracked-files=all -- <edited paths>` ([`hooks/gate.py::461`](../hooks/gate.py#L461)). The `-z` output gives raw paths, so names with spaces or non-ASCII letters are not quoted or escaped. A rename or copy entry is followed by its original path, which the loop skips ([`hooks/gate.py::448`](../hooks/gate.py#L448)). Paths are compared after `resolve()` against the repo's top level, so a project that is a subfolder of a repo works.
+**Reading git safely.** `changed_files` asks `git rev-parse --show-toplevel` whether this is a git repo, then runs `git status --porcelain -z --untracked-files=all -- <edited paths>` ([`hooks/gate.py::476`](../hooks/gate.py#L476)). The `-z` output gives raw paths, so names with spaces or non-ASCII letters are not quoted or escaped. A rename or copy entry is followed by its original path, which the loop skips ([`hooks/gate.py::463`](../hooks/gate.py#L463)). Paths are compared after `resolve()` against the repo's top level, so a project that is a subfolder of a repo works.
 
 **What "reviewed" means.** The hook can't see whether the validator ran; it trusts that Claude acted on the block. "Reviewed" means "Claude was asked once for this state of this file and chose to stop". That trade keeps the hook simple and loop-free; see [section 18](#18-known-limits-and-sharp-edges).
 
 ## 13. Session state on disk
 
-All state lives under `CLAUDE_PLUGIN_DATA/gate/`, or the system temp folder's `python-dev-toolkit/gate/` when the variable is missing ([`hooks/gate.py::120`](../hooks/gate.py#L120)). [`hooks/gate.py::116`](../hooks/gate.py#L116) creates one folder per session:
+All state lives under `CLAUDE_PLUGIN_DATA/gate/`, or the system temp folder's `python-dev-toolkit/gate/` when the variable is missing ([`hooks/gate.py::135`](../hooks/gate.py#L135)). [`hooks/gate.py::131`](../hooks/gate.py#L131) creates one folder per session:
 
 ```text
 $CLAUDE_PLUGIN_DATA/gate/
@@ -405,9 +419,9 @@ $CLAUDE_PLUGIN_DATA/gate/
         <sha256 of the path>    # moved to reviewed-files/ when it stops, deleted after 15 minutes
 ```
 
-- **One marker file per edited path** ([`hooks/gate.py::155`](../hooks/gate.py#L155)). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
-- **Atomic writes with a temp file of their own** ([`hooks/gate.py::142`](../hooks/gate.py#L142)): `mkstemp` in the same folder, then `os.replace`, so two writers never share a temp name and a reader never sees half a file.
-- **Cleanup by age.** Every call removes session folders older than seven days ([`hooks/gate.py::59`](../hooks/gate.py#L59)) and touches its own folder so an active session never ages out ([`hooks/gate.py::138`](../hooks/gate.py#L138)).
+- **One marker file per edited path** ([`hooks/gate.py::170`](../hooks/gate.py#L170)). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
+- **Atomic writes with a temp file of their own** ([`hooks/gate.py::157`](../hooks/gate.py#L157)): `mkstemp` in the same folder, then `os.replace`, so two writers never share a temp name and a reader never sees half a file.
+- **Cleanup by age.** Every call removes session folders older than seven days ([`hooks/gate.py::61`](../hooks/gate.py#L61)) and touches its own folder so an active session never ages out ([`hooks/gate.py::153`](../hooks/gate.py#L153)).
 
 ## 14. The three layers of validation, together
 
@@ -437,8 +451,10 @@ The layers are independent: layer 2 and 3 run without the skill being loaded, an
 
 `code-health` is a separate plugin in the same marketplace ([`.claude-plugin/marketplace.json::18`](../.claude-plugin/marketplace.json#L18)), with its own MCP server and its own reference. The two plugins share no code. The link is one-way and only in prose: `code-health`'s skills hand test gaps to this toolkit when it is installed.
 
-- [`plugins/code-health/skills/code-health-review/SKILL.md::41`](../plugins/code-health/skills/code-health-review/SKILL.md#L41) tells Claude to follow `/python-dev-toolkit:ai-code-test-gaps` for a function that got more complex, and to ask the `ai-code-validator` agent for a review, noting that the Stop hook may already have asked.
+- [`plugins/code-health/skills/code-health-review/SKILL.md::42`](../plugins/code-health/skills/code-health-review/SKILL.md#L42) tells Claude to follow `/python-dev-toolkit:ai-code-test-gaps` for a function that got more complex, and to ask the `ai-code-validator` agent for a review, noting that the Stop hook may already have asked.
 - [`plugins/code-health/skills/hotspot-triage/SKILL.md::34`](../plugins/code-health/skills/hotspot-triage/SKILL.md#L34) does the same for hotspot refactors.
+
+In CI the link runs the other way, and as a pinned commit rather than prose: the `ci-checks` template's [`skills/ci-checks/templates/checks.yml::71`](../skills/ci-checks/templates/checks.yml#L71) job runs `code-health`'s composite action, [`plugins/code-health/action/action.yml`](../plugins/code-health/action/action.yml), at the SHA in [`skills/ci-checks/templates/checks.yml::81`](../skills/ci-checks/templates/checks.yml#L81). [`skills/ci-checks/SKILL.md::56`](../skills/ci-checks/SKILL.md#L56) explains warn and fail mode and why the pin is a SHA while the plugins track the latest commit. Moving the pin is a deliberate edit to the template; nothing updates it automatically. [`templates/github-actions/python-checks.yml`](../templates/github-actions/python-checks.yml), the workflow for people outside this marketplace, carries the same pin, and [`tests/test_code_health_action.py::217`](../tests/test_code_health_action.py#L217) fails when the two differ.
 
 So `code-health` measures structure, and `python-dev-toolkit` judges tests. Either works without the other.
 
@@ -450,12 +466,12 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 |---|---|
 | [`.github/workflows/checks.yml::14`](../.github/workflows/checks.yml#L14) | `ruff check` and `ruff format --check` over the repo: templates, `gate.py`, this document's builder |
 | [`.github/workflows/checks.yml::31`](../.github/workflows/checks.yml#L31) | No secrets in tracked files or history, using the ci-checks template's patterns |
-| [`.github/workflows/checks.yml::51`](../.github/workflows/checks.yml#L51) | The repo's workflows and the ci-checks template workflow |
-| [`.github/workflows/checks.yml::107`](../.github/workflows/checks.yml#L107) | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
-| [`.github/workflows/checks.yml::85`](../.github/workflows/checks.yml#L85) | `gate.py`'s tests in `tests/`, run with `unittest` so they need nothing installed |
-| [`.github/workflows/checks.yml::96`](../.github/workflows/checks.yml#L96) | This document is current and every code reference resolves |
+| [`.github/workflows/checks.yml::51`](../.github/workflows/checks.yml#L51) | The repo's workflows, the ci-checks template workflow and [`templates/github-actions/python-checks.yml`](../templates/github-actions/python-checks.yml) |
+| [`.github/workflows/checks.yml::123`](../.github/workflows/checks.yml#L123) | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
+| [`.github/workflows/checks.yml::101`](../.github/workflows/checks.yml#L101) | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
+| [`.github/workflows/checks.yml::112`](../.github/workflows/checks.yml#L112) | This document is current and every code reference resolves |
 
-The `codehealth` job covers the other plugin only. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
+The `codehealth` job covers the other plugin only. The [`.github/workflows/checks.yml::87`](../.github/workflows/checks.yml#L87) job runs `code-health`'s CI action on this repo's own changes, from the commit under test ([`.github/workflows/checks.yml::97`](../.github/workflows/checks.yml#L97)), in warn mode: it reports in the job summary and never fails the run. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
 
 ## 17. Extending the toolkit
 
@@ -463,9 +479,9 @@ The `codehealth` job covers the other plugin only. The `hooks` job runs `gate.py
 
 **Add a standing rule.** Add a bullet to [`hooks/standing-rules.md`](../hooks/standing-rules.md), worded as a fact about the user. Keep the file short, since it is added to every session and every subagent. If the rule shapes what a skill produces, also write it into that skill, so it holds when `PYTHON_DEV_TOOLKIT_RULES` is off.
 
-**Add an edit check.** Add a step in [`hooks/gate.py::369`](../hooks/gate.py#L369) after the ty step: find the tool with `tool()`, run it with `run()`, append to `failures` on a non-zero exit. Keep the rules the existing steps follow: the project's own copy or `PATH`, skip silently when missing, no shell, output through `tail()`. If the step can be slow, check that the steps' worst case stays under the hook timeout in [`hooks/hooks.json::60`](../hooks/hooks.json#L60). Add a test to [`tests/test_gate.py`](../tests/test_gate.py) with a stand-in tool on `PATH`, as the existing tests do with [`tests/test_gate.py::58`](../tests/test_gate.py#L58).
+**Add an edit check.** Add a step in [`hooks/gate.py::384`](../hooks/gate.py#L384) after the ty step: find the tool with `tool()`, run it with `run()`, append to `failures` on a non-zero exit. Keep the rules the existing steps follow: the project's own copy or `PATH`, skip silently when missing, no shell, output through `tail()`. If the step can be slow, check that the steps' worst case stays under the hook timeout in [`hooks/hooks.json::60`](../hooks/hooks.json#L60). Add a test to [`tests/test_gate.py`](../tests/test_gate.py) with a stand-in tool on `PATH`, as the existing tests do with [`tests/test_gate.py::58`](../tests/test_gate.py#L58).
 
-**Add a hook event.** Add the event to `hooks.json` with `gate.py <mode>`, add the mode to `main()`, and decide whether `PYTHON_DEV_TOOLKIT_HOOKS` turns it off (place it after [`hooks/gate.py::921`](../hooks/gate.py#L921)) or it gets its own switch (place it before, as `context` does).
+**Add a hook event.** Add the event to `hooks.json` with `gate.py <mode>`, add the mode to `main()`, and decide whether `PYTHON_DEV_TOOLKIT_HOOKS` turns it off (place it after [`hooks/gate.py::936`](../hooks/gate.py#L936)) or it gets its own switch (place it before, as `context` does).
 
 **Change what the validator does.** Change the checklist in `ai-code-test-gaps` when the change is about what a review looks for, since the agent, the skill's users and `code-health` all read it. Change [`agents/ai-code-validator.md`](../agents/ai-code-validator.md) only for how it runs as a reviewer: inputs, commands, return format.
 
@@ -482,9 +498,9 @@ Options for where a new piece of behaviour goes, and the recommendation:
 
 ## 18. Known limits and sharp edges
 
-Found while writing this document. The first is fixed; the rest are documented with a recommendation.
+Found while writing this document. The first and seventh are fixed; the rest are documented with a recommendation.
 
-**1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ([`hooks/gate.py::410`](../hooks/gate.py#L410)), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: [`tests/test_gate.py::103`](../tests/test_gate.py#L103).
+**1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ([`hooks/gate.py::425`](../hooks/gate.py#L425)), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: [`tests/test_gate.py::103`](../tests/test_gate.py#L103).
 
 **2. A global ruff applies its defaults to projects that don't use ruff.** When a project has no ruff of its own but one is on `PATH`, the edit hook runs it with ruff's default rules and format, which can fight a project formatted with black at another line length.
 
@@ -505,23 +521,26 @@ Found while writing this document. The first is fixed; the rest are documented w
 
 **6. Small doc drift.** The README's layout block lists `hooks.json` as "PostToolUse (Edit, Write) and Stop hooks" and leaves out `standing-rules.md`, and the `ai-code-test-gaps` skill speaks of "two hooks" (it means the two that run its checks). Updated in the README with this document; the skill's wording is accurate for its scope.
 
+**7. Fixed: the plugin's own switches predated the two-way env var rule.** `PYTHON_DEV_TOOLKIT_HOOKS` and `PYTHON_DEV_TOOLKIT_RULES` took `off` and `PYTHON_DEV_TOOLKIT_MUTMUT` took `1`, though each has only two values. The user chose, on 2026-12-14, to add true/false names and keep reading the old ones: `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, `PYTHON_DEV_TOOLKIT_RULES_IS_ON` and `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON`, read by [`hooks/gate.py::89`](../hooks/gate.py#L89) (section 9), with the old names used only when the new one is unset, so no repo that set them changes behaviour. Tested in [`tests/test_gate.py::565`](../tests/test_gate.py#L565). The `code-health` plugin's `CODEHEALTH_GATE=warn|fail` got the same treatment as `CODEHEALTH_GATE_IS_FAIL`.
+
 ## 19. Quick index for agents
 
 | If you need to... | Start at |
 |---|---|
 | Change when a skill triggers | the `description` line of that `SKILL.md` |
-| Change what a review looks for | [`skills/ai-code-test-gaps/SKILL.md::56`](../skills/ai-code-test-gaps/SKILL.md#L56) |
-| Change the findings report format | [`skills/ai-code-test-gaps/SKILL.md::104`](../skills/ai-code-test-gaps/SKILL.md#L104) |
+| Change what a review looks for | [`skills/ai-code-test-gaps/SKILL.md::57`](../skills/ai-code-test-gaps/SKILL.md#L57) |
+| Change the findings report format | [`skills/ai-code-test-gaps/SKILL.md::106`](../skills/ai-code-test-gaps/SKILL.md#L106) |
 | Change how the validator runs | [`agents/ai-code-validator.md`](../agents/ai-code-validator.md) |
+| Change how architecture references are written or built | [`skills/architecture-reference/SKILL.md`](../skills/architecture-reference/SKILL.md), [`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py) |
 | Add or change a standing rule | [`hooks/standing-rules.md`](../hooks/standing-rules.md) |
 | Change which events run the hooks, or their timeouts | [`hooks/hooks.json`](../hooks/hooks.json) |
-| Change an off switch or how it is read | [`hooks/gate.py::70`](../hooks/gate.py#L70), [`hooks/gate.py::87`](../hooks/gate.py#L87) |
-| Change the checks after an edit | [`hooks/gate.py::369`](../hooks/gate.py#L369) |
-| Change which tests run for a module | [`hooks/gate.py::342`](../hooks/gate.py#L342) |
-| Change how tools are found | [`hooks/gate.py::303`](../hooks/gate.py#L303) |
-| Change when Claude is asked for a review | [`hooks/gate.py::487`](../hooks/gate.py#L487), [`hooks/gate.py::452`](../hooks/gate.py#L452) |
-| Change the review request text | [`hooks/gate.py::537`](../hooks/gate.py#L537) |
-| Change where state is kept | [`hooks/gate.py::116`](../hooks/gate.py#L116) |
+| Change an off switch or how it is read | [`hooks/gate.py::72`](../hooks/gate.py#L72), [`hooks/gate.py::89`](../hooks/gate.py#L89) |
+| Change the checks after an edit | [`hooks/gate.py::384`](../hooks/gate.py#L384) |
+| Change which tests run for a module | [`hooks/gate.py::357`](../hooks/gate.py#L357) |
+| Change how tools are found | [`hooks/gate.py::318`](../hooks/gate.py#L318) |
+| Change when Claude is asked for a review | [`hooks/gate.py::502`](../hooks/gate.py#L502), [`hooks/gate.py::467`](../hooks/gate.py#L467) |
+| Change the review request text | [`hooks/gate.py::552`](../hooks/gate.py#L552) |
+| Change where state is kept | [`hooks/gate.py::131`](../hooks/gate.py#L131) |
 | Change a project template | `skills/<skill>/templates/` |
 | Change CI | [`.github/workflows/checks.yml`](../.github/workflows/checks.yml) |
 
@@ -546,3 +565,12 @@ The builder is a copy of `code-health`'s ([`plugins/code-health/docs/build_archi
 | One shared builder at the repo root, given a docs folder | One place to fix | `code-health`'s docs would depend on a file outside its plugin folder |
 
 **Recommendation:** keep two copies. The builder is about a hundred lines and rarely changes, and keeping each plugin self-contained matters more. Revisit if a third plugin with its own reference is added.
+
+The `architecture-reference` skill's template ([`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py)) is a general version of the same builder: it finds the repository root from `.git` (or takes `--root`), builds every `*.src.md` in its folder, accepts a backslash before a reference to show the syntax literally, and also fails when a contents link points to no heading or a `##` section is missing from the contents. On 2026-12-12 it built both plugins' documents with every line link unchanged (`code-health`'s with `--root plugins/code-health`).
+
+| Option | Fits because | Trade-off |
+|---|---|---|
+| Keep the two plugin builders as they are | They work and CI is green on them | Three builders to keep in step, and the plugin documents miss the contents check |
+| Replace both with copies of the template the next time either needs a change | One version of the builder, and the plugin documents gain the contents check | Each copy still lives inside its plugin, so it is still a copy |
+
+**Recommendation:** replace them with copies of the template the next time either builder needs a change. The template already builds both documents, and doing it then keeps this change to the new skill.

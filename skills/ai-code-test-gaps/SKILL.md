@@ -1,11 +1,11 @@
 ---
 name: ai-code-test-gaps
-description: Use when reviewing, testing or hardening Python code and its tests, above all code an AI wrote or that has AI-written tests - "review this", "is this tested properly", "why did this pass CI and break in prod", "check the tests", before merging an agent's change. Looks for the gaps AI code and AI tests usually leave (weak assertions, mock-only tests, invented APIs, happy-path-only tests, swallowed errors, missing timeouts and idempotency, async mistakes, naive datetimes and float money, injection, invented packages, edited tests), reports each finding with the fix and the missing test, and changes code only when asked. Also use before writing new Python code, to list the gaps that apply and write their tests first.
+description: Use when reviewing, testing or hardening Python code and its tests, above all code an AI wrote or that has AI-written tests - "review this", "is this tested properly", "why did this pass CI and break in prod", "check the tests", before merging an agent's change. Looks for the gaps AI code and AI tests usually leave (weak assertions, mock-only tests, invented APIs, happy-path-only tests, swallowed errors, missing timeouts and idempotency, async mistakes, naive datetimes and float money, injection, invented packages, edited tests, logic that duplicates an existing helper), reports each finding with the fix and the missing test, and changes code only when asked. Also use before writing new Python code, to list the gaps that apply and write their tests first.
 ---
 
 # Finding what AI-written code and tests miss
 
-AI-written code usually compiles and passes its own tests; the bugs sit where those tests don't look. This skill reviews code and tests for the thirteen gaps that 2026 studies and practitioners keep finding, then **reports** each one with a concrete fix and the test that would have caught it. Suggest; don't rewrite. Change code or tests only when the user asks, and then write the failing test first.
+AI-written code usually compiles and passes its own tests; the bugs sit where those tests don't look. This skill reviews code and tests for the fourteen gaps that 2026 studies and practitioners keep finding, then **reports** each one with a concrete fix and the test that would have caught it. Suggest; don't rewrite. Change code or tests only when the user asks, and then write the failing test first.
 
 Templates, a worked example you can run:
 
@@ -48,10 +48,11 @@ The project's own rules win. Read `pyproject.toml` (test plugins, ruff rules, `a
 
 When you are about to write or change code (yours or a user's request), use the checklist before the code exists:
 
-1. List the gaps from section 2 that apply to this change, in one line each: "6: calls a payment API, so timeouts, retries and an idempotency key", "8: stores due dates". Skip the ones that can't apply, and say so.
-2. For each one, write the failing test first, from the spec: the failure path, the boundary, the hostile input, the concurrent call, the clock at a DST change. Run the tests and watch them fail for the right reason.
-3. Write the code until they pass, then run the whole suite with `-W error`.
-4. Before you finish, have the change reviewed with a fresh context: the `python-dev-toolkit:ai-code-validator` subagent does that review from this checklist. The plugin's Stop hook asks for it on its own when Python files changed (see "The plugin's hooks" below).
+1. Search the project for code that already does what you are about to write (`rg` for the key call, literal or verb, such as `rg -n 'def (parse|load|read)_config' src`), and reuse or extend it rather than writing a second copy (gap 14).
+2. List the gaps from section 2 that apply to this change, in one line each: "6: calls a payment API, so timeouts, retries and an idempotency key", "8: stores due dates". Skip the ones that can't apply, and say so.
+3. For each one, write the failing test first, from the spec: the failure path, the boundary, the hostile input, the concurrent call, the clock at a DST change. Run the tests and watch them fail for the right reason.
+4. Write the code until they pass, then run the whole suite with `-W error`.
+5. Before you finish, have the change reviewed with a fresh context: the `python-dev-toolkit:ai-code-validator` subagent does that review from this checklist. The plugin's Stop hook asks for it on its own when Python files changed (see "The plugin's hooks" below).
 
 ## 2. The checklist
 
@@ -70,6 +71,7 @@ Numbers match the report this skill is based on.
 11. **Performance.** Look for: a call inside a loop that could be one batched call (N+1), repeated parsing or fetching of the same data, string building in loops, quadratic membership tests on lists. Suggest: count requests on the fake upstream or queries on the fake repository and assert the number; benchmark only hot paths.
 12. **Requirements drift and integration.** Look for: requirements from the request or issue with no test; callers of a changed function that weren't updated; behaviour that only works in isolation. Suggest: an acceptance test per requirement (Gherkin where the project uses it), and one integration test through the real entry point (route, CLI, job).
 13. **Tests edited to pass.** In the diff, look for removed or loosened assertions, `pytest.raises(Exception)`, new `skip`/`xfail` without a reason, expected values changed to match new output, lowered coverage thresholds. Flag each one and ask for the reason; a test change needs the same review as a code change.
+14. **Duplicated logic.** Agents write a new helper more often than they find the one that exists, and a bug fixed in one copy stays in the other. Look for: a new function, method or block that does what existing code already does under another name (parsing, validation, retries, formatting, path or date handling); a second copy of a constant, regex or mapping; a change applied to one copy of logic that exists twice. Search before judging: `rg -n '<distinctive call or literal from the new code>'` and the obvious verb names; the `code-health` plugin's `delta_review`, when installed, lists blocks the change copied. Suggest: call the existing code, or move both copies into one function with one set of tests; a test that runs the shared behaviour through each caller. Report a duplicate only when you can name the other copy's file and line.
 
 ## 3. Automated checks
 
@@ -77,13 +79,13 @@ Static tools find only a few of these gaps (on the "before" template, ruff flags
 
 ```bash
 uv run pytest -W error -p no:randomly          # deprecations, unclosed resources and warnings fail
-uv run ruff check --extend-select S,DTZ,ASYNC,BLE,PT,RUF006 --extend-per-file-ignores '**/tests/**:S101' .
+uv run ruff check --extend-select S,DTZ,ASYNC,BLE,PT,RUF006,FBT001,FBT002,ERA001 --extend-per-file-ignores '**/tests/**:S101' .
 uv run ty check                                 # or the project's type checker, over src (tests live beside the code)
 uvx pip-audit                                   # known CVEs in the environment
 uvx deptry .                                    # undeclared and unused dependencies
 ```
 
-Ruff 0.17 already enables some of these rules by default (`BLE001`, `S110`, `S112`, `ASYNC210`, `ASYNC251`); the extra select adds the rest, such as `DTZ005` (naive `now()`), `S113` (request without timeout), `S608` (SQL built from strings), `PT011` (`pytest.raises` too broad) and `RUF006` (dropped task).
+Ruff 0.17 already enables some of these rules by default (`BLE001`, `S110`, `S112`, `ASYNC210`, `ASYNC251`); the extra select adds the rest, such as `DTZ005` (naive `now()`), `S113` (request without timeout), `S608` (SQL built from strings), `PT011` (`pytest.raises` too broad), `RUF006` (dropped task), `FBT001`/`FBT002` (a `bool` parameter that callers can pass positionally, so `f(x, True)` says nothing at the call site; fix with a keyword-only `*` or a `Literal`) and `ERA001` (commented-out code; git keeps the old version).
 
 **Mutation testing** shows what the assertions don't check. Run it on the changed modules only; it is slow on whole projects:
 
@@ -147,6 +149,8 @@ With `create_autospec(httpx2.AsyncClient, instance=True)` the `TypeError` happen
 - ✅ Check every new package on PyPI before anyone installs it.
 - ✅ Read surviving mutants and say which are equivalent.
 - ✅ Review every change to a test as closely as a change to the code.
+- ✅ Search for an existing helper before writing a new one, and name the other copy when you report a duplicate.
+- ✅ Make `bool` parameters keyword-only (`def fetch(url, *, follow: bool = False)`).
 
 ❌ **Don't**
 - ❌ Rewrite the code or the tests unasked; report and offer.
@@ -158,20 +162,24 @@ With `create_autospec(httpx2.AsyncClient, instance=True)` the `TypeError` happen
 - ❌ Loosen an assertion, add `skip`, or widen `pytest.raises` to make a test pass.
 - ❌ Install a package an AI suggested without checking it exists and is the one you meant.
 - ❌ Run mutation testing over a whole large project in CI; target the changed modules.
+- ❌ Copy a block and edit it when one shared function would do.
+- ❌ Leave the old version of code behind in comments.
 
 ## The plugin's hooks
 
 The python-dev-toolkit plugin ships two hooks that run this skill's checks while Claude works. They are on in every repo where the plugin is installed, and do nothing when there is nothing to check:
 
 - **After each Edit or Write of a `.py` file:** runs `ruff check`, `ruff format --check`, `ty check` and the file's tests (`test_<name>.py` next to it, in its own `tests/` folder (also `test_<name>_*.py` there), or under a top-level `tests/`) with the project's own tools from `.venv` or `PATH`. It never installs anything, and skips any tool the project doesn't have. Failures go back to Claude to fix. While you write the failing tests first, those failures are expected.
-- **When Claude is about to stop:** if Python files edited in this session still differ from `HEAD` and haven't been reviewed in their current state, and the change adds up to at least 5 lines (`PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES`, `0` reviews every change), it asks Claude once to run the `python-dev-toolkit:ai-code-validator` subagent on those files and fix what it finds. Review state is kept per file: after a review, only the files edited again are reviewed again, and a change smaller than the limit passes without a review and counts toward the next one. A file reviewed earlier in the session is asked for as a re-check: the validator verifies the earlier findings against what changed since, and does not repeat the full review. While a validator is running (SubagentStart and SubagentStop hooks) the hook does not block, and the review is recorded when the validator stops. It checks `stop_hook_active`, so it never loops, and it says nothing when no Python file changed. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` it also asks for mutmut on the changed modules.
+- **When Claude is about to stop:** if Python files edited in this session still differ from `HEAD` and haven't been reviewed in their current state, and the change adds up to at least 5 lines (`PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES`, `0` reviews every change), it asks Claude once to run the `python-dev-toolkit:ai-code-validator` subagent on those files and fix what it finds. Review state is kept per file: after a review, only the files edited again are reviewed again, and a change smaller than the limit passes without a review and counts toward the next one. A file reviewed earlier in the session is asked for as a re-check: the validator verifies the earlier findings against what changed since, and does not repeat the full review. While a validator is running (SubagentStart and SubagentStop hooks) the hook does not block, and the review is recorded when the validator stops. It checks `stop_hook_active`, so it never loops, and it says nothing when no Python file changed. With `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` it also asks for mutmut on the changed modules.
 - **`gate.py validate`:** the validator runs this once to gather its evidence in parallel: the diff since the last review, the changed modules' tests with `-W error`, the whole suite under a 60 s limit, ruff with extra rules, `ty check` and a PyPI lookup of each dependency added since `HEAD`. The report's `review:` line says whether it is a first review or a re-check. A step it could not run is reported as `not run`, never as passed. You can run it yourself: `python3 <plugin root>/hooks/gate.py validate -- <files>`.
 
 To turn both off in one repo, add this to the repo's `.claude/settings.json` (shared) or `.claude/settings.local.json` (just you), or set the variable in your shell:
 
 ```json
-{ "env": { "PYTHON_DEV_TOOLKIT_HOOKS": "off" } }
+{ "env": { "PYTHON_DEV_TOOLKIT_HOOKS_IS_ON": "false" } }
 ```
+
+The older `PYTHON_DEV_TOOLKIT_HOOKS=off` and `PYTHON_DEV_TOOLKIT_MUTMUT=1` still work when the `_IS_ON` name is unset.
 
 The hooks need `python3` on `PATH`. Files changed only through shell commands, not Edit or Write, are not tracked.
 

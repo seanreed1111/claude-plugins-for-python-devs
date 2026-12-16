@@ -28,12 +28,15 @@ class Review(BaseModel):
 
 
 class Delta(BaseModel):
-    """Did a change make code worse? Exits 1 on a failed file when the gate is 'fail'."""
+    """Did a change make code worse? Exits 1 on a failed file with --gate-is-fail."""
 
     base: str | None = Field(default=None, description="Default: merge-base of HEAD with main")
     target: str = Field(default="worktree", description="worktree, staged or a git ref")
     staged: bool = Field(default=False, description="Shorthand for --target staged")
-    gate: Literal["warn", "fail"] | None = Field(default=None, description="Overrides [tool.codehealth] gate")
+    gate_is_fail: bool | None = Field(
+        default=None, description="Exit 1 on a failed file; overrides [tool.codehealth] gate_is_fail"
+    )
+    gate: Literal["warn", "fail"] | None = Field(default=None, description="Older form of --gate-is-fail")
     detail: bool = False
     format: Format = "text"
 
@@ -100,7 +103,7 @@ class Cli(BaseSettings):
             _emit(result, cmd.format)
             return 0
         if isinstance(cmd, Delta):
-            overrides = {"gate": cmd.gate} if cmd.gate else {}
+            overrides = _gate_override(cmd)
             target = "staged" if cmd.staged else cmd.target
             delta = build(self.repo, **overrides).delta(base=cmd.base, target=target, detail=cmd.detail)
             _emit(delta, cmd.format)
@@ -115,6 +118,15 @@ class Cli(BaseSettings):
             _emit(result, cmd.format)
             return 0
         return 0
+
+
+def _gate_override(cmd: Delta) -> dict[str, bool]:
+    """--gate-is-fail / --no-gate-is-fail, else the older --gate warn|fail, else the repo's config."""
+    if cmd.gate_is_fail is not None:
+        return {"gate_is_fail": cmd.gate_is_fail}
+    if cmd.gate is not None:
+        return {"gate_is_fail": cmd.gate == "fail"}
+    return {}
 
 
 def _emit(result: BaseModel, fmt: Format) -> None:

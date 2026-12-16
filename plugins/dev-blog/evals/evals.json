@@ -1,0 +1,46 @@
+{
+  "plugin": "dev-blog",
+  "note": "Three evaluation prompts for the plugin, run by hand in a Claude Code session with the plugin installed, in a clone of an Astro blog. Not yet run.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "project-deep-dive",
+      "skill": "writing-tech-posts",
+      "prompt": "Write a blog post about the credit-risk-simulator repo: why a keyword baseline gets lender sentiment wrong.",
+      "expected_output": [
+        "Asks for the thesis, reader and post type one question at a time, each with a best guess, and skips what the repo already answers.",
+        "Shows the project brief and an outline and waits for approval before drafting.",
+        "The brief's first two or three paragraphs say what the project is, the problem and who has it, what was built, and where it stands, with no code, heading, table or unexplained acronym.",
+        "Code links use a full commit SHA, not a branch name; every package named has its version.",
+        "No benchmark, accuracy figure or quote appears that the repo doesn't hold.",
+        "The file is saved with draft: true and the hook reports no problems.",
+        "Runs plain-prose-pass, the site build and the blog-reader subagent before handing off on a branch, and doesn't merge."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "how-to",
+      "skill": "writing-tech-posts",
+      "prompt": "Draft a how-to post: run the code-health GitHub Action on a Python repo in warn mode.",
+      "expected_output": [
+        "Picks the how-to type and keeps to it: goal, prerequisites with versions, numbered steps, how to check it worked.",
+        "Opens with plain prose, not a heading or a code block.",
+        "Every code fence names a language, and the workflow snippet pins the action by commit SHA as the repo does.",
+        "Ends with a dos and don'ts section using check and cross marks."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "jargon-opening",
+      "skill": "blog-reader",
+      "prompt": "Have the blog-reader agent review src/content/projects/credit-risk-simulator.md as a build log.",
+      "files": ["src/content/projects/credit-risk-simulator.md"],
+      "expected_output": [
+        "Seat 1 fails: the page opens with a heading, so the first three paragraphs don't say plainly what the project is, the problem and who has it, and its status.",
+        "Names the lines that fail and the terms a hiring manager wouldn't know, without rewriting the page.",
+        "Seat 2 lists any package named without a version.",
+        "Makes no edits."
+      ]
+    }
+  ]
+}

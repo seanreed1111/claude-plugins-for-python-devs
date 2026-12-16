@@ -10,14 +10,14 @@ The question is "did this change make the code worse?", judged against the base 
 
 ## 0. Read the project first
 
-Read the project's `CLAUDE.md` and the `[tool.codehealth]` table in `pyproject.toml` if there is one: it sets thresholds, include and exclude globs and the gate. Every result echoes the thresholds it used, so quote those, never the defaults from memory.
+Read the project's `CLAUDE.md` and the `[tool.codehealth]` table in `pyproject.toml` if there is one: it sets thresholds, include and exclude globs and the gate (`gate_is_fail`). Every result echoes the thresholds it used, so quote those, never the defaults from memory.
 
 ## 1. Run the delta
 
 Call `delta_review` with no arguments for everything on this branch plus uncommitted edits (base: merge-base of HEAD with main). Use `target: "staged"` before a commit, or `base` and `target` refs for a pull request. The verdict is per file and overall:
 
 - **fail**: the file's score dropped, a new red smell appeared (value 1.5x its threshold or more), or the file no longer parses.
-- **warn**: an existing smell got worse without changing the score, or a new file has smells.
+- **warn**: an existing smell got worse without changing the score, a new file has smells, or the change added statements that copy code found elsewhere (`duplicates_added`, with the other copy's file and line).
 - **pass**: nothing got worse. Fixed smells are listed too; mention them, briefly.
 
 If the verdict is pass with nothing fixed, say so in one line and stop.
@@ -35,6 +35,7 @@ For each failed or warned file, call `code_health_review` with `paths: [<file>]`
 | `many_arguments` | Group related parameters into a dataclass or pydantic model |
 | `large_module` | Split along the seams the hotspot and coupling data show |
 | `large_assertion_block` | Compare whole objects, or parametrize the test |
+| Duplicate block (`duplicates_added`) | Read both copies. If they do the same job, call the existing one or move both into one helper; if they only look alike and will change for different reasons, say so and leave them |
 
 Lead with the verdict and the files that failed. Keep it to what changed; don't re-review untouched code.
 
@@ -56,4 +57,4 @@ Offer the fixes; apply them only when the user asks. After a fix, run `delta_rev
 
 - Scores are this tool's, from Python's `ast`: start at 10, lose a fixed penalty per smell (1.5x when red), floor at 1. Green is 9 to 10, yellow 4 to 8.9, red below 4. They are not CodeScene's scores.
 - Only `.py` files that match `include` and not `exclude` are analysed.
-- The same check runs in a terminal: `codehealth delta` (or `--staged`), with `--gate fail` to exit 1 on a failed file.
+- The same check runs in a terminal: `codehealth delta` (or `--staged`), with `--gate-is-fail true` to exit 1 on a failed file.

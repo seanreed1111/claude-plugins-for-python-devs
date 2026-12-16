@@ -13,9 +13,11 @@ from codehealth.analyzer import is_test_file
 from codehealth.config import Settings
 from codehealth.globs import is_glob, matches, selected
 from codehealth.models import (
+    BlockHash,
     CouplingPair,
     CouplingResult,
     DeltaResult,
+    DuplicateBlock,
     FileDelta,
     FileHealth,
     FileSummary,
@@ -26,7 +28,7 @@ from codehealth.models import (
     ReviewResult,
     Verdict,
 )
-from codehealth.protocols import Cache, Commit, HistorySource, LanguageAnalyzer
+from codehealth.protocols import Cache, Commit, DiffEntry, HistorySource, LanguageAnalyzer
 
 log = structlog.get_logger(__name__)
 
@@ -180,6 +182,7 @@ class CodeHealth:
                     after_blobs[e.path] = blob
         before = self.health_of(before_blobs)
         after = self.health_of(after_blobs)
+        duplicates = self._duplicates(target_ref, entries, before, after)
         files: list[FileDelta] = []
         for e in entries:
             old = e.old_path or e.path
@@ -192,6 +195,7 @@ class CodeHealth:
                     after.get(e.path),
                     self.settings.thresholds.model_dump(),
                     detail,
+                    duplicates=duplicates.get(e.path, []),
                 )
             )
         files.sort(key=lambda f: (-_VERDICT_ORDER[f.verdict], f.path))
@@ -202,11 +206,51 @@ class CodeHealth:
             base_label=base_label,
             target=target,
             verdict=verdict,
-            gate=self.settings.gate,
+            gate="fail" if self.settings.gate_is_fail else "warn",
             files=files,
             thresholds=self.settings.thresholds.model_dump(),
             summary=_delta_summary(files, verdict, base_label, target),
         )
+
+    def _duplicates(
+        self,
+        target_ref: str | None,
+        entries: list[DiffEntry],
+        before: dict[str, FileHealth],
+        after: dict[str, FileHealth],
+    ) -> dict[str, list[DuplicateBlock]]:
+        """Blocks in the changed files whose statements now occur more often in the repo than at the base.
+        Unchanged files are the same at both ends, so one cached pass over them serves both counts."""
+        if self.settings.thresholds.duplicate_statements == 0:
+            return {}
+        changed = {e.path for e in entries} | {e.old_path for e in entries if e.old_path is not None}
+        rest = {p: b for p, b in self._select_paths(self.history.files(target_ref), None).items() if p not in changed}
+        unchanged = self.health_of(rest)
+        base_count: Counter[str] = Counter()
+        target_count: Counter[str] = Counter()
+        where: dict[str, list[tuple[str, int]]] = {}
+        for health, counts in (
+            (unchanged, (base_count, target_count)),
+            (before, (base_count,)),
+            (after, (target_count,)),
+        ):
+            for path, h in sorted(health.items()):
+                for block in h.blocks:
+                    for count in counts:
+                        count[block.hash] += 1
+                    if health is not before:
+                        where.setdefault(block.hash, []).append((path, block.line))
+        found: dict[str, list[DuplicateBlock]] = {}
+        for e in entries:
+            h = after.get(e.path)
+            if h is None:
+                continue
+            was = before.get(e.old_path or e.path)
+            had = Counter(b.hash for b in was.blocks) if was is not None else Counter()
+            blocks = new_duplicates(e.path, h.blocks, had, (base_count, target_count), where)
+            if blocks:
+                found[e.path] = blocks
+        return found
 
     # ---- history --------------------------------------------------------------------------
 
@@ -402,6 +446,54 @@ def _changed_without_tests(touched: list[set[str]], current: set[str], only: str
     return rows
 
 
+def new_duplicates(
+    path: str,
+    blocks: list[BlockHash],
+    had: Counter[str],
+    counts: tuple[Counter[str], Counter[str]],
+    where: dict[str, list[tuple[str, int]]],
+) -> list[DuplicateBlock]:
+    """Windows of one changed file that occur at least twice in the repo now and more often than at the
+    base, merged into runs (a copied run of 8 statements is 3 overlapping windows of 6), each pointing at
+    one other copy. `had` counts the file's own windows at the base: that many copies of a window in this
+    file are old (the first ones), so moving or keeping code is never reported, only the new copies."""
+    base_count, target_count = counts
+    found: list[DuplicateBlock] = []
+    seen: Counter[str] = Counter()
+    last_seq = -2
+    for block in sorted(blocks, key=lambda b: b.seq):
+        seen[block.hash] += 1
+        new_here = seen[block.hash] > had[block.hash]
+        if not new_here or target_count[block.hash] < 2 or target_count[block.hash] <= base_count[block.hash]:
+            continue
+        if found and block.seq == last_seq + 1:
+            found[-1].end_line = max(found[-1].end_line, block.end_line)
+        else:
+            # The other copy must lie outside this block: a list of same-shaped statements repeats itself.
+            other = next(
+                (
+                    loc
+                    for loc in where.get(block.hash, [])
+                    if loc[0] != path or not block.line <= loc[1] <= block.end_line
+                ),
+                None,
+            )
+            if other is None:
+                continue
+            found.append(
+                DuplicateBlock(
+                    line=block.line,
+                    end_line=block.end_line,
+                    function=block.function,
+                    other_path=other[0],
+                    other_line=other[1],
+                )
+            )
+        last_seq = block.seq
+    # A copied function shows up as windows of its body and of the blocks inside it; keep the outer ones.
+    return [d for d in found if not any(o is not d and o.line <= d.line and d.end_line <= o.end_line for o in found)]
+
+
 def compare_file(
     path: str,
     old_path: str | None,
@@ -410,10 +502,14 @@ def compare_file(
     after: FileHealth | None,
     thresholds: dict[str, int],
     detail: bool,
+    *,
+    duplicates: list[DuplicateBlock] | None = None,
 ) -> FileDelta:
     """fail: the score dropped, a smell turned red or appeared red, or the file stopped parsing.
-    warn: no fail, but a smell got worse or a new one appeared (a new file has no score to drop, and in
-    an existing file a new smell warns only when a fix elsewhere kept the score up). pass otherwise."""
+    warn: no fail, but a smell got worse, a new one appeared (a new file has no score to drop, and in
+    an existing file a new smell warns only when a fix elsewhere kept the score up) or the change added
+    statements that copy code found elsewhere. pass otherwise."""
+    duplicates = duplicates or []
     before_smells = {s.key: s for s in (before.smells if before else [])}
     after_smells = {s.key: s for s in (after.smells if after else [])}
     added = [s for k, s in after_smells.items() if k not in before_smells]
@@ -433,7 +529,7 @@ def compare_file(
             or (after is not None and after.error is not None and (before is None or before.error is None))
         ):
             verdict = "fail"
-        elif worse or added:
+        elif worse or added or duplicates:
             verdict = "warn"
     functions_worse = _functions_worse(before, after, thresholds)
     if not detail:
@@ -448,6 +544,7 @@ def compare_file(
         smells_fixed=fixed,
         smells_worse=worse,
         functions_worse=functions_worse,
+        duplicates_added=duplicates if detail else duplicates[:5],
         verdict=verdict,
     )
 
@@ -503,6 +600,10 @@ def _delta_summary(files: list[FileDelta], verdict: Verdict, base: str, target: 
         bits += [f"new {s.kind.value} in {s.function or 'module'} ({s.metric} {s.value})" for s in f.smells_added[:3]]
         bits += [
             f"worse {s.kind.value} in {s.function or 'module'} ({s.metric} now {s.value})" for s in f.smells_worse[:3]
+        ]
+        bits += [
+            f"lines {d.line}-{d.end_line} copy `{d.other_path}:{d.other_line}`; reuse it"
+            for d in f.duplicates_added[:3]
         ]
         bits += [f"fixed {s.kind.value} in {s.function or 'module'}" for s in f.smells_fixed[:3]]
         lines.append(f"- {f.verdict} `{f.path}`: " + "; ".join(bits))

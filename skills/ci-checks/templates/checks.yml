@@ -1,4 +1,4 @@
-# Copy to .github/workflows/checks.yml. Runs ruff, git-secrets and zizmor on every pull request and push to main.
+# Copy to .github/workflows/checks.yml. Runs ruff, git-secrets, zizmor and code-health on every pull request and push to main.
 # Actions are pinned to full commit SHAs, with the release in a comment. Update pins on purpose, not by tag.
 name: checks
 
@@ -63,3 +63,19 @@ jobs:
           version: "1.33.1"
           advanced-security: false
           annotations: true
+
+  # code-health scores the Python files each push or pull request changed, before and after, and reports what
+  # got worse in the job summary and as annotations on the changed lines. Warn mode, the default, never fails
+  # the job; CODEHEALTH_GATE_IS_FAIL: "true" fails it when a file's health drops (ci-checks skill, section 4).
+  # The action and the codehealth server it runs come from one commit of the plugin repo, pinned by its SHA.
+  code-health:
+    runs-on: ubuntu-latest
+    env:
+      CODEHEALTH_GATE_IS_FAIL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the delta compares with an earlier commit
+          persist-credentials: false
+      - name: code-health delta
+        uses: seanreed1111/claude-plugins-for-python-devs/plugins/code-health/action@5ea14b244230a7e666479d549eaa1e4d76030d7d

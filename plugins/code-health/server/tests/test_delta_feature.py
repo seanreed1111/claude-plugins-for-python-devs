@@ -61,7 +61,8 @@ def exits_with(state: dict[str, object], code: int) -> None:
     repo = state["repo"]
     assert isinstance(repo, Repo)
     try:
-        main(["--repo", str(repo.root), "delta", "--gate", str(state["gate"])])
+        gate_is_fail = "true" if state["gate"] == "fail" else "false"
+        main(["--repo", str(repo.root), "delta", "--gate-is-fail", gate_is_fail])
         actual = 0
     except SystemExit as exc:
         actual = int(exc.code or 0)

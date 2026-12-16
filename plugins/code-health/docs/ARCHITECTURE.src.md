@@ -96,6 +96,8 @@ The four analyses, and what each one costs:
 plugins/code-health/
   .claude-plugin/plugin.json     plugin manifest (no "version": CI forbids it)
   .mcp.json                      how Claude Code starts the server
+  action/action.yml              the CI action: codehealth delta on each pull request and push
+  action/report.py               turns the delta's JSON into a job summary and annotations
   commands/health.md             /code-health:health, a shortcut into the review skill
   commands/hotspots.md           /code-health:hotspots, a shortcut into the triage skill
   skills/code-health-review/     "is this change OK?" playbook
@@ -266,7 +268,7 @@ Configuration is a pydantic-settings model, {{server/src/codehealth/config.py|cl
 
 ```mermaid
 flowchart LR
-    I["1. init overrides<br/>(e.g. CLI --gate)"] --> E["2. CODEHEALTH_* env<br/>nested with __"]
+    I["1. init overrides<br/>(e.g. CLI --gate-is-fail)"] --> E["2. CODEHEALTH_* env<br/>nested with __"]
     E --> P["3. [tool.codehealth] in the<br/>analysed repo's pyproject.toml"]
     P --> D["4. field defaults"]
     X["dotenv and secrets files:<br/>not read"]:::off
@@ -283,7 +285,7 @@ Dotenv and secret-file sources are deliberately left out of the returned tuple (
 |---|---|---|
 | `include` / `exclude` | `**/*.py` / `.venv`, `venv`, `node_modules`, `migrations`, `build`, `dist`, `__pycache__` | file selection ({{server/src/codehealth/analysis.py|def _selected(}}) |
 | `hotspot_window` | `12 months ago` | hotspots, coupling |
-| `gate` | `warn` | CLI exit code for `delta` |
+| `gate_is_fail` | `false` | CLI exit code for `delta`. The older `gate = "warn"\|"fail"` is still read when `gate_is_fail` is not set in any source ({{server/src/codehealth/config.py|def _read_older_gate(}}) |
 | `bulk_commit_files` | 30 | history filter |
 | `coupling_min_shared` / `coupling_min_percent` | 5 / 30.0 | coupling |
 | `base_branches` | `main`, `master`, `origin/main`, `origin/master` | default delta base |
@@ -310,7 +312,8 @@ flowchart TD
     LM --> SORT["sort smells: biggest penalty first, then line"]
     SORT --> SC["score = max(1, 10 - sum of penalties)"]
     SC --> BAND["band_for(score)"]
-    BAND --> FH["FileHealth"]
+    BAND --> BH["block_hashes(): every run of<br/>duplicate_statements statements, hashed<br/>(none in test files)"]
+    BH --> FH["FileHealth"]
 ```
 
 The entry point is {{server/src/codehealth/analyzer.py|def analyze(self, path}}. A file that does not parse is not an exception: it comes back with `score=None` and an `error` string ({{server/src/codehealth/analyzer.py|except (SyntaxError, ValueError)}}), sorts first in reviews and fails a delta.
@@ -365,6 +368,12 @@ Severity is decided in {{server/src/codehealth/analyzer.py|def _smell(}}: a smel
 | `brain_method` | 2.0 | all of the first, second and fifth rows | always | 3.0 |
 | `large_module` | 1.0 | over 600 lines | 900 or more | 1.0 / 1.5 |
 | `large_assertion_block` | 0.5 | over 8 asserts in a row, in a test | 12 or more | 0.5 / 0.75 |
+
+### Statement windows for the duplicate check
+
+{{server/src/codehealth/analyzer.py|def block_hashes(}} records, for every statement list in a non-test file (module, class and function bodies, and the blocks inside `if`, `for`, `try` and the rest), each run of `duplicate_statements` consecutive statements (6 by default) as a `BlockHash`: a short hash, the first and last line, the enclosing function and a window number. Imports and docstrings are left out first ({{server/src/codehealth/analyzer.py|def _skipped(}}), and a window made only of fields or constants, such as a run of `name: str = Field(...)` lines, is not recorded ({{server/src/codehealth/analyzer.py|def _declaration(}}).
+
+The hash is taken over each statement's `ast.dump` with variable and parameter names blanked ({{server/src/codehealth/analyzer.py|class _Template(}}), plus the first-seen number of each name across the window ({{server/src/codehealth/analyzer.py|def _window_hash(}}). So a copy that only renamed its variables, consistently, has the same hash, while names that are called, attribute names and constants must match. Each statement is turned into a template once, so the cost is linear in the file. The windows carry no score; [section 11](#11-delta_review-did-this-change-make-it-worse) uses them.
 
 Penalties are rounded to two places when stored ({{server/src/codehealth/analyzer.py|penalty=round(}}), which is why 1.125 shows as 1.12.
 
@@ -479,14 +488,15 @@ flowchart TD
     T --> D["history.diff(base, target)<br/>keep entries whose new or old path is selected"]
     D --> BL["blob_at(base, old path) unless added<br/>blob_at(target, path) unless deleted"]
     BL --> H["health_of(before), health_of(after)"]
-    H --> CF["compare_file() per entry"]
+    H --> DU["_duplicates(): health_of(unchanged files),<br/>count each window at base and target"]
+    DU --> CF["compare_file() per entry"]
     CF --> S["sort fail, warn, pass; overall verdict = worst"]
     S --> R["DeltaResult with gate from settings"]
 ```
 
 **The default base** ({{server/src/codehealth/analysis.py|def default_base(}}) is the merge-base of `HEAD` with the first of `main`, `master`, `origin/main`, `origin/master` that exists. On a feature branch this covers everything the branch did plus uncommitted edits. On `main` itself the merge-base is `HEAD`, so the delta shows only uncommitted work. With none of those branches, it falls back to `HEAD`.
 
-**Targets.** `worktree` (the default) compares the base with the files on disk, so committed and uncommitted changes and new untracked files are all included. `staged` compares with the index, which is what a pre-commit check wants. Any other value is treated as a ref, which is how a pull request is checked (`base=main`, `target=feature`). Only changed files are scored, which is why the delta is fast on large repos.
+**Targets.** `worktree` (the default) compares the base with the files on disk, so committed and uncommitted changes and new untracked files are all included. `staged` compares with the index, which is what a pre-commit check wants. Any other value is treated as a ref, which is how a pull request is checked (`base=main`, `target=feature`). Only changed files are scored, which is why the delta is fast on large repos. The duplicate check also reads the windows of the unchanged files, from the cache after the first run, so the first delta in a repo analyses every file once.
 
 ### The verdict for one file
 
@@ -497,12 +507,12 @@ flowchart TD
     D{"status deleted?"} -- yes --> PASS["pass"]
     D -- no --> F{"score dropped?<br/>OR a new red smell?<br/>(added red, or worse and newly red)<br/>OR stopped parsing?"}
     F -- yes --> FAIL["fail"]
-    F -- no --> W{"any smell worse<br/>OR any smell added?"}
+    F -- no --> W{"any smell worse<br/>OR any smell added<br/>OR statements copied?"}
     W -- yes --> WARN["warn"]
     W -- no --> PASS
 ```
 
-The `fail` checks are at {{server/src/codehealth/analysis.py|dropped = score_before}} and {{server/src/codehealth/analysis.py|new_red = [}}; `warn` is {{server/src/codehealth/analysis.py|elif worse or added:}}. Because penalties are steps, the realistic cases are:
+The `fail` checks are at {{server/src/codehealth/analysis.py|dropped = score_before}} and {{server/src/codehealth/analysis.py|new_red = [}}; `warn` is {{server/src/codehealth/analysis.py|elif worse or added or duplicates:}}. Because penalties are steps, the realistic cases are:
 
 | Change | Score | Verdict |
 |---|---|---|
@@ -513,12 +523,23 @@ The `fail` checks are at {{server/src/codehealth/analysis.py|dropped = score_bef
 | A new file with a red smell | no before score | `fail` |
 | A smell is fixed | rises | `pass`, with the fix listed |
 | The file no longer parses | becomes `None` | `fail` |
+| The change copies 6 or more statements of code found elsewhere | unchanged | `warn`, naming the other copy |
 
 Note that a new warn smell in an existing file **fails** rather than warns, because it lowers the score. The `warn` for an added smell is reached for new files, or when another smell was fixed in the same change so the score did not drop.
 
 **Functions that got worse.** Separately from smells, {{server/src/codehealth/analysis.py|def _functions_worse(}} lists functions whose cyclomatic complexity, nesting, length, arguments, bool ops or bumps went up **and** now sit at 80 percent or more of their threshold ({{server/src/codehealth/analysis.py|near_limit = value >= limit * 0.8}}). This catches a function creeping towards a smell before it becomes one. Without `detail`, five are kept per file.
 
-**Verdict and gate are different things.** The verdict describes the change; the gate decides what the CLI does about it. `DeltaResult` carries both, and `codehealth delta` exits 1 only when `gate` is `fail` and the verdict is `fail` ({{server/src/codehealth/cli.py|return 1 if delta.gate == "fail"}}). The MCP tool never fails a call because of the verdict.
+### Duplicate blocks
+
+{{server/src/codehealth/analysis.py|def _duplicates(}} answers "did this change add a copy of code the repo already has?". Unchanged files are the same at the base and the target, so their windows (one cached `health_of` pass) count toward both; the changed files' windows count toward the base before the change and toward the target after it. {{server/src/codehealth/analysis.py|def new_duplicates(}} then keeps a window of a changed file only when:
+
+- it occurs at least twice at the target and more often than at the base, so moving a function to another file, or keeping an old copy, is never reported;
+- it is one of the file's new copies: as many copies of that window as the file had at the base are treated as old, first ones first;
+- another copy lies outside the block itself, which a run of same-shaped statements would otherwise match.
+
+Overlapping windows (a copied run of 8 statements is three windows of 6) are merged into one `DuplicateBlock` with the first and last line, and a block inside another reported block is dropped. Each block names one other copy (`other_path`, `other_line`), preferring an unchanged file. The check only ever warns: it changes no score and adds no smell, because a repeated block is sometimes right and the person reading the review decides. `duplicate_statements = 0` turns it off, and test files never take part.
+
+**Verdict and gate are different things.** The verdict describes the change; the gate decides what the CLI does about it. `DeltaResult` carries both, and `codehealth delta` exits 1 only when the gate is `fail` (`gate_is_fail = true`; the result reports it as `gate: "fail"`) and the verdict is `fail` ({{server/src/codehealth/cli.py|return 1 if delta.gate == "fail"}}). The MCP tool never fails a call because of the verdict.
 
 ## 12. Reading history: renames and bulk commits
 
@@ -659,7 +680,15 @@ classDiagram
         +list~Smell~ smells_fixed
         +list~Smell~ smells_worse
         +list~FunctionChange~ functions_worse
+        +list~DuplicateBlock~ duplicates_added
         +str verdict
+    }
+    class DuplicateBlock {
+        +int line
+        +int end_line
+        +str function
+        +str other_path
+        +int other_line
     }
     class FunctionChange {
         +str function
@@ -709,6 +738,7 @@ classDiagram
     DeltaResult "1" *-- "many" FileDelta
     FileDelta "1" *-- "many" Smell
     FileDelta "1" *-- "many" FunctionChange
+    FileDelta "1" *-- "many" DuplicateBlock
     HotspotsResult "1" *-- "many" Hotspot
     CouplingResult "1" *-- "many" CouplingPair
     CouplingResult "1" *-- "many" MissingTestChange
@@ -731,15 +761,41 @@ Over MCP a `CodeHealthError` becomes a `ToolError`, so the call returns `isError
 
 ## 17. The CLI
 
-{{server/src/codehealth/cli.py|class Cli(}} is a pydantic-settings `BaseSettings` with one `CliSubCommand` per analysis plus `mcp`, so every option is a typed flag in kebab case. Global options are `--repo` (default `.`) and `--log-level`. {{server/src/codehealth/cli.py|def _run(}} dispatches on the subcommand type and calls the same `build()` and `CodeHealth` methods as the server; `delta` also accepts `--staged` and `--gate`, which is passed to `build` as an override. {{server/src/codehealth/cli.py|def _emit(}} prints the markdown summary, or the whole model with `--format json`.
+{{server/src/codehealth/cli.py|class Cli(}} is a pydantic-settings `BaseSettings` with one `CliSubCommand` per analysis plus `mcp`, so every option is a typed flag in kebab case. Global options are `--repo` (default `.`) and `--log-level`. {{server/src/codehealth/cli.py|def _run(}} dispatches on the subcommand type and calls the same `build()` and `CodeHealth` methods as the server; `delta` also accepts `--staged` and `--gate-is-fail true|false` (or the older `--gate warn|fail`), which {{server/src/codehealth/cli.py|def _gate_override(}} passes to `build` as an override. {{server/src/codehealth/cli.py|def _emit(}} prints the markdown summary, or the whole model with `--format json`.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Success, including a failed delta under `gate = warn` |
-| 1 | `delta` with `gate = fail` and a failing file |
+| 0 | Success, including a failed delta under `gate_is_fail = false` |
+| 1 | `delta` with `gate_is_fail = true` and a failing file |
 | 2 | A `CodeHealthError` (CH001 to CH004) |
 
 The CLI is also reachable without installing the plugin: `uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth --help`.
+
+### In CI: the composite action
+
+Cloud coding sessions can't install plugins, so the delta also runs in GitHub Actions, where it checks every push whoever wrote it. {{action/action.yml|using: composite}} is a composite action with two steps: it installs a pinned uv ({{action/action.yml|astral-sh/setup-uv@}}), then runs the CLI from the `server/` folder next to it ({{action/action.yml|uv run --frozen --no-dev}}) with `--format json`, and hands the result to {{action/report.py}}.
+
+```mermaid
+flowchart LR
+    EV["pull_request or push"] --> CO["actions/checkout<br/>fetch-depth: 0"]
+    CO --> BASE{"event"}
+    BASE -- "pull_request" --> PR["base = HEAD^1<br/>(the merge commit's base side)"]
+    BASE -- "push" --> PU["base = github.event.before"]
+    BASE -- "other, or no earlier commit" --> DEF["no --base: merge-base with main"]
+    PR & PU & DEF --> D["codehealth delta --target HEAD --format json"]
+    D --> R["report.py"]
+    R --> SUM["job summary: mode, base, verdict, table"]
+    R --> ANN["::warning / ::error on changed lines"]
+    D --> EXIT["exit code: 0 pass or warn mode,<br/>1 fail mode and a failed file, 2 error"]
+```
+
+- **One pin for both.** The action runs the server from `../server` relative to the action's own folder ({{action/action.yml|SERVER: }}), so from the same commit as the action, so a caller's single SHA fixes the steps and the analysis together. The plugin itself tracks the latest commit; CI deliberately does not, so a push here can't change another repo's checks.
+- **The base.** {{action/action.yml|case "$EVENT_NAME" in}} picks it: a pull request's checkout is a merge commit, and its first parent is the base branch as merged, so the diff is exactly the pull request; a push compares with the commit it replaced, unless that is all zeros (a new branch) or missing from the history, in which case the CLI's own default applies. A shallow clone stops the step with an error, since the base would be missing.
+- **The gate is the CLI's.** The action passes no gate flag. `codehealth delta` reads `CODEHEALTH_GATE_IS_FAIL`, then `[tool.codehealth] gate_is_fail` ([section 6](#6-configuration)), so CI and a local run agree, and the step's exit code is the CLI's ([the table above](#17-the-cli)).
+- **Report.** {{action/report.py|def summary_markdown(}} appends the mode, the base, the CLI's summary and a table of changed files to `$GITHUB_STEP_SUMMARY`. {{action/report.py|def annotations(}} prints one workflow command per new smell, worse smell, copied block and unparsable file, as an error only for a failed file in fail mode. {{action/report.py|def escape_property(}} and {{action/report.py|def escape_data(}} encode the values, so a path or name can't end a command early. It uses only the standard library and runs on the runner's `python3 -I`.
+- **Its own environment.** `UV_PROJECT_ENVIRONMENT` puts the server's venv under `$RUNNER_TEMP`, out of the checked-out repo.
+
+The marketplace repo runs the action on its own changes from the commit under test (`uses: $/plugins/code-health/action`, the `code-health` job in `.github/workflows/checks.yml`), and `python-dev-toolkit`'s `ci-checks` template adds it, pinned, to other repos. For anyone else, {{../../templates/github-actions/python-checks.yml}} is a standalone workflow to copy, with the same pin; a test keeps the two pins equal.
 
 ## 18. The plugin surface: skills, commands and python-dev-toolkit
 
@@ -782,6 +838,7 @@ flowchart LR
         TA["test_analyzer.py<br/>metrics, smells, boundaries, bands"]
         TGL["test_globs.py"]
         TPL["test_git.py: parse_log"]
+        TCF["test_config.py: gate_is_fail and the older gate"]
     end
     subgraph Fakes["Core over in-memory fakes"]
         FH["FakeHistory + FakeCache"] --> TAN["test_analysis.py<br/>compare_file, hotspots, coupling"]
@@ -801,6 +858,7 @@ flowchart LR
 - {{server/tests/conftest.py|class Repo:}} creates throwaway git repos with a deterministic clock and commits. An autouse fixture points `CODEHEALTH_CACHE_DIR` at a temp folder so tests never touch `~/.cache` ({{server/tests/conftest.py|def isolated_cache(}}).
 - {{server/tests/test_server.py|async def test_lists_four_read_only_tools}} drives the real `MCPServer` through the SDK's in-memory client and checks that all four tools are read-only and have output schemas.
 - {{server/tests/test_edge_cases.py}} holds one regression test for each sharp edge fixed in December 2026 (see [section 21](#21-known-limits-and-sharp-edges)).
+- {{../../tests/test_code_health_action.py}} covers the CI action, with the standard library only: escaping, which findings become warnings or errors, the summary, and, when uv is on `PATH`, the action's script itself on a scratch repo for a push in warn and fail mode. It runs in the `hooks` job; the `code-health` job then runs the real action on every push.
 - {{server/tests/features/delta.feature|Feature:}} states the delta's contract in Gherkin: a deliberately worsened function fails, flattening it passes with the fix listed, and the gate (not the verdict) decides the exit code.
 
 ## 20. Extending codehealth
@@ -840,6 +898,9 @@ Two of these change behaviour a user can see: naming an excluded file in `paths`
 - **No history cache.** `git log` is read on every hotspot or coupling call; this was well under a second on a 1,500-commit repo.
 - **Ranks are relative.** A hotspot's rank is scaled by the busiest file in the same result, so it compares files within one call, not across calls with a different `since` or `path_glob`.
 - **Numbered names follow source order.** If two same-named functions swap places, their `#n` suffixes swap too, and the delta reports that as one smell fixed and one added.
+- **Duplicates are syntactic.** The duplicate check matches statements with the same shape after renaming variables. It misses a copy that was reordered, partly rewritten or shorter than `duplicate_statements`, and it can match two pieces of boilerplate that happen to line up. That is why it only warns.
+- **CI updates only when the pin moves.** Repos run the action at the commit their workflow names, so a fix here reaches them only when someone updates the SHA (`ci-checks`, "Updating a pinned action").
+- **Annotations are capped.** {{action/report.py|MAX_ANNOTATIONS = 50}}, and GitHub keeps at most 10 warnings and 10 errors per step as annotations, so a large change shows its first findings on the lines; the job summary always lists every changed file up to {{action/report.py|MAX_TABLE_ROWS = 50}}.
 - **"now" is not a window.** Any `since` that git resolves to the current time, including `now` and `0 days ago`, is refused as `CH004`.
 
 ## 22. Quick index for agents
@@ -858,8 +919,9 @@ Two of these change behaviour a user can see: naming an excluded file in `paths`
 | Change a tool's schema or description | {{server/src/codehealth/server.py|async def code_health_review(}} and its siblings, plus `models.py` |
 | Change what Claude does with the results | {{skills/code-health-review/SKILL.md}}, {{skills/hotspot-triage/SKILL.md}} |
 | Change how the server starts | {{.mcp.json}} |
+| Change the CI check | {{action/action.yml}}, {{action/report.py}} |
 
-When you change behaviour, keep these in step: the plugin README's scoring and configuration tables, the skills' notes, the tool docstrings in `server.py` (Claude reads them), `ANALYZER_VERSION` for any scoring change, and this document's line references.
+When you change behaviour, keep these in step: the plugin README's scoring and configuration tables and its CI section, the skills' notes, the tool docstrings in `server.py` (Claude reads them), `ANALYZER_VERSION` for any scoring change, and this document's line references.
 
 ## 23. Keeping this document accurate
 

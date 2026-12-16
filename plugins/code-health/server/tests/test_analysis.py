@@ -224,3 +224,64 @@ def test_real_repo_hotspots_and_coupling(repo: Repo):
     assert spots.commits_analysed == 6
     pairs = service.coupling(since="10 years ago").pairs
     assert [(p.a, p.b, p.shared_commits) for p in pairs] == [("src/app/core.py", "src/app/io.py", 5)]
+
+
+# ---- duplicate blocks in the delta ------------------------------------------------------------
+
+HELPER = """
+def total(items, factor):
+    acc = 0
+    for item in items:
+        acc += item
+    acc = acc * factor
+    print(acc)
+    record(acc)
+    return acc
+"""
+
+COPIED = """
+def invoice_total(lines, rate):
+    s = 0
+    for line in lines:
+        s += line
+    s = s * rate
+    print(s)
+    record(s)
+    return s
+"""
+
+
+def test_delta_warns_on_a_copied_helper_and_names_the_original(repo: Repo):
+    repo.commit({"pkg/util.py": HELPER, "pkg/billing.py": samples.CLEAN})
+    repo.write("pkg/billing.py", samples.CLEAN + COPIED)
+    result = repo.service().delta(base="HEAD")
+    (f,) = result.files
+    assert f.verdict == "warn" and f.score_after == f.score_before == 10.0
+    (dup,) = f.duplicates_added
+    assert (dup.function, dup.other_path, dup.other_line) == ("invoice_total", "pkg/util.py", 3)
+    assert "copy `pkg/util.py:3`" in result.summary
+
+
+def test_delta_ignores_moved_and_existing_copies(repo: Repo):
+    repo.commit({"pkg/util.py": HELPER, "pkg/old.py": COPIED, "pkg/billing.py": samples.CLEAN})
+    repo.write("pkg/billing.py", samples.CLEAN + "\n\ndef extra():\n    return 1\n")  # old copies stay
+    repo.git("mv", "pkg/old.py", "pkg/moved.py")
+    repo.write("pkg/util.py", "")  # the helper moves to a new file
+    repo.write("pkg/helpers.py", HELPER)
+    result = repo.service().delta(base="HEAD")
+    assert all(f.duplicates_added == [] for f in result.files)
+    assert result.verdict == "pass"
+
+
+def test_delta_duplicate_check_can_be_turned_off(repo: Repo):
+    repo.commit({"pkg/util.py": HELPER, "pkg/billing.py": samples.CLEAN})
+    repo.write("pkg/billing.py", samples.CLEAN + COPIED)
+    result = repo.service(thresholds={"duplicate_statements": 0}).delta(base="HEAD")
+    assert [(f.duplicates_added, f.verdict) for f in result.files] == [([], "pass")]
+
+
+def test_a_copy_inside_the_same_file_reports_only_the_new_one(repo: Repo):
+    repo.commit({"pkg/util.py": HELPER})
+    repo.write("pkg/util.py", HELPER + COPIED)
+    (f,) = repo.service().delta(base="HEAD").files
+    assert [(d.function, d.other_line) for d in f.duplicates_added] == [("invoice_total", 3)]

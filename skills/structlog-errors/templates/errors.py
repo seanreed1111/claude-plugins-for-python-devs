@@ -1,6 +1,6 @@
 """Every error the app raises on purpose: a stable code, whether a retry can help, and what to do."""
 
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -17,6 +17,7 @@ class Category(StrEnum):
 @dataclass(frozen=True)
 class ErrorSpec:
     category: Category
+    _: KW_ONLY  # retryable and remediation are named at every use: ErrorSpec(cat, retryable=True, ...)
     retryable: bool
     remediation: str  # a template; filled from the error's context
 
@@ -30,16 +31,24 @@ class Code(StrEnum):
 
 CATALOG: dict[Code, ErrorSpec] = {
     Code.CONFIG_MISSING_KEY: ErrorSpec(
-        Category.CONFIG, False, "Set {key} in {file} or as env var {env_var}."
+        Category.CONFIG,
+        retryable=False,
+        remediation="Set {key} in {file} or as env var {env_var}.",
     ),
     Code.CONFIG_BAD_ADAPTER: ErrorSpec(
-        Category.CONFIG, False, "Set {key} to a known adapter name; got {value!r}."
+        Category.CONFIG,
+        retryable=False,
+        remediation="Set {key} to a known adapter name; got {value!r}.",
     ),
     Code.SOURCE_FETCH_FAILED: ErrorSpec(
-        Category.SOURCE, True, "Check that {url} is reachable; the item was skipped."
+        Category.SOURCE,
+        retryable=True,
+        remediation="Check that {url} is reachable; the item was skipped.",
     ),
     Code.STORE_WRITE_FAILED: ErrorSpec(
-        Category.PERSISTENCE, True, "Check that {path} is writable and not locked."
+        Category.PERSISTENCE,
+        retryable=True,
+        remediation="Check that {path} is writable and not locked.",
     ),
 }
 

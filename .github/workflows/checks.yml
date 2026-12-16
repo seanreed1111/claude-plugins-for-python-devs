@@ -1,4 +1,4 @@
-# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
+# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows and both workflow templates, the code-health CI action on this repo's own changes, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's and dev-blog's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
 # Same workflow as skills/ci-checks/templates/checks.yml, with ruff pinned here because this repo has no uv.lock.
 name: checks
 
@@ -47,7 +47,7 @@ jobs:
       - name: Scan history
         run: git secrets --scan-history
 
-  # Same job as the template's, and it also audits the template itself, so a risky pattern can't ship in ci-checks.
+  # Same job as the template's, and it also audits the two workflow templates, so a risky pattern can't ship in one.
   zizmor:
     runs-on: ubuntu-latest
     steps:
@@ -58,7 +58,7 @@ jobs:
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: "1.33.1"
-          inputs: . skills/ci-checks/templates/checks.yml
+          inputs: . skills/ci-checks/templates/checks.yml templates/github-actions/python-checks.yml
           advanced-security: false
           annotations: true
 
@@ -81,7 +81,23 @@ jobs:
       - name: ARCHITECTURE.md is current
         run: uv run --frozen python ../docs/build_architecture.py --check
 
-  # python-dev-toolkit's hook script, tested with the standard library only, like the script itself.
+  # code-health's CI action (plugins/code-health/action) on this repo's own changes, run from the commit being
+  # tested, so every change to the action is tried here first; other repos pin it to a commit (ci-checks template).
+  # Warn mode: findings go to the job summary and the changed lines, and never fail the job.
+  code-health:
+    runs-on: ubuntu-latest
+    env:
+      CODEHEALTH_GATE_IS_FAIL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the delta compares with an earlier commit
+          persist-credentials: false
+      - name: code-health delta
+        uses: $/plugins/code-health/action
+
+  # The tests in tests/: python-dev-toolkit's hook script and dev-blog's save hook script, tested with the
+  # standard library only, like the scripts themselves, plus the repo's other tooling.
   hooks:
     runs-on: ubuntu-latest
     steps:

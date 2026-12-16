@@ -4,7 +4,20 @@ A Claude Code plugin that brings three CodeScene ideas to your Python repos, loc
 
 This is v0 from the intent doc "Code health MCP server and plugin: intent" (December 2026).
 
-For how it works inside, with diagrams and links into the code, see the [architecture reference](docs/ARCHITECTURE.md).
+For how it works inside, with diagrams and links into the code, see the [architecture reference](docs/ARCHITECTURE.md). It is one of two plugins in the `seanreed1111` marketplace; the [repository README](../../README.md) covers both.
+
+## Contents
+
+- [Install](#install)
+- [What you get](#what-you-get)
+  - [Try it on a repo](#try-it-on-a-repo)
+- [Run it in CI](#run-it-in-ci)
+- [How it scores](#how-it-scores)
+- [Configuration](#configuration)
+- [Troubleshooting](#troubleshooting)
+- [Versions](#versions)
+- [Not in v0](#not-in-v0)
+- [Working on it](#working-on-it)
 
 ## Install
 
@@ -24,20 +37,21 @@ claude plugin install code-health@seanreed1111
 
 If you added the marketplace before this plugin existed, run `claude plugin marketplace update seanreed1111` first. The first time the server starts, `uv run` builds its environment inside the installed plugin from the committed `uv.lock` (a few seconds, needs the network once); after that it starts offline. Run `/mcp` to see `plugin:code-health:codehealth` connected.
 
-It installs at user scope, so it works in every repo. It is separate from `python-dev-toolkit` and works without it, but the skills hand test gaps to `python-dev-toolkit`'s `ai-code-test-gaps` skill and `ai-code-validator` agent when that plugin is installed, so install both.
+It installs at user scope, so it works in every repo. Like `python-dev-toolkit`, it pins no version: each install tracks the latest commit on `main`, and `claude plugin update code-health@seanreed1111` (or the marketplace's auto-update) picks up new pushes. It is separate from `python-dev-toolkit` and works without it, but the skills hand test gaps to `python-dev-toolkit`'s `ai-code-test-gaps` skill and `ai-code-validator` agent when that plugin is installed, so install both.
 
 ## What you get
 
 | Part | Name in Claude Code | What it does |
 |---|---|---|
 | MCP tool | `code_health_review` | Score (1 to 10, green/yellow/red) and smells per file: function, line, metric, value, threshold |
-| MCP tool | `delta_review` | Changed files scored at the base and the target; smells added, made worse and fixed; functions that got worse; verdict `pass`, `warn` or `fail` |
+| MCP tool | `delta_review` | Changed files scored at the base and the target; smells added, made worse and fixed; functions that got worse; blocks that copy code found elsewhere; verdict `pass`, `warn` or `fail` |
 | MCP tool | `list_hotspots` | Files ranked by change frequency x (10 - health), with commits, churn and trend over the window |
 | MCP tool | `change_coupling` | File pairs that change together, and source files that changed without their tests |
 | Skill | `/code-health:code-health-review` | Runs the delta before a commit or PR and explains each decline with a fix |
 | Skill | `/code-health:hotspot-triage` | Top three refactoring targets with the reason and payoff |
 | Command | `/code-health:health [staged \| <base-ref>]` | Shortcut for the review skill |
 | Command | `/code-health:hotspots [glob \| since]` | Shortcut for triage |
+| CI action | `plugins/code-health/action` | The delta check on every pull request and push, in warn or fail mode ([Run it in CI](#run-it-in-ci)) |
 
 The tools only read. Their full names are `mcp__plugin_code-health_codehealth__<tool>`; to stop the permission prompts, add `"mcp__plugin_code-health_codehealth__*"` to `permissions.allow` in your settings. The two skills already pre-approve the tools they call.
 
@@ -56,11 +70,35 @@ uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#s
 codehealth review                      # every included file, worst first
 codehealth review src/pkg --detail     # one folder, every smell
 codehealth delta                       # this branch + uncommitted edits vs merge-base with main
-codehealth delta --staged --gate fail  # before a commit; exits 1 on a failed file
+codehealth delta --staged --gate-is-fail true  # before a commit; exits 1 on a failed file
 codehealth hotspots --since "6 months ago"
 codehealth coupling --path src/pkg/core.py
 codehealth --repo ../other-repo review --format json
 ```
+
+## Run it in CI
+
+The same delta check runs in GitHub Actions through the composite action in [`action/`](action/action.yml), for repos and sessions where the plugin isn't installed. It scores the Python files each pull request or push changed, before and after, writes a table to the job summary and puts each new or worse smell, and each copied block, on the changed line as an annotation:
+
+```yaml
+  code-health:
+    runs-on: ubuntu-latest
+    env:
+      CODEHEALTH_GATE_IS_FAIL: "false" # "true": fail the job when a file's health drops
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the delta compares with an earlier commit
+          persist-credentials: false
+      - name: code-health delta
+        uses: seanreed1111/claude-plugins-for-python-devs/plugins/code-health/action@5ea14b244230a7e666479d549eaa1e4d76030d7d
+```
+
+- **What it compares:** a pull request with its base branch as merged, a push with the commit it replaced; otherwise the merge-base with `main`.
+- **Warn or fail:** the gate is the [configuration](#configuration) setting `gate_is_fail`, so `CODEHEALTH_GATE_IS_FAIL` in the job, then `[tool.codehealth]`, then warn. Warn mode never fails the job. Fail mode fails it on a `fail` verdict. An error in codehealth itself always fails it.
+- **Pinned by SHA:** the action runs the server in `server/` from its own commit, so one SHA pins both, and a later push here can't change another repo's CI. That is the opposite of the plugin itself, which tracks the latest commit; update the pin on purpose.
+
+For a whole workflow to copy, with ruff and zizmor beside this job and comments on what to change, take [`templates/github-actions/python-checks.yml`](../../templates/github-actions/python-checks.yml). The `ci-checks` skill in `python-dev-toolkit` adds this job to every repo it sets up, in warn mode, and says how to switch it to fail mode and update the pin. This repository runs the action on its own changes from the commit under test (`uses: $/plugins/code-health/action` in `.github/workflows/checks.yml`).
 
 ## How it scores
 
@@ -78,7 +116,9 @@ Each function is parsed with Python's `ast`. The file score starts at 10 and los
 | Large module | Lines in the file | over 600 | 1.0 |
 | Large assertion block | Consecutive asserts in one test function | over 8 | 0.5 |
 
-**Delta verdicts**, per file and overall: `fail` when the score drops, a new red smell appears or the file stops parsing; `warn` when an existing smell gets worse without changing the score, or a new file has smells; `pass` otherwise. Penalties are steps rather than a slope precisely so "a bit worse" warns and "crossed a line" fails.
+**Delta verdicts**, per file and overall: `fail` when the score drops, a new red smell appears or the file stops parsing; `warn` when an existing smell gets worse without changing the score, a new file has smells, or the change adds a block that copies code found elsewhere; `pass` otherwise. Penalties are steps rather than a slope precisely so "a bit worse" warns and "crossed a line" fails.
+
+**Duplicate blocks**: the delta also warns when a change adds 6 or more statements in a row (`duplicate_statements`) that match code elsewhere in the repo, after renaming variables, and names the other copy so you can call it instead. Imports, docstrings, runs of plain fields or constants, and test files don't count. Moving code or keeping an existing copy is not reported, only new copies. It never changes a score. The first delta in a repo reads every file once to collect the windows; after that they come from the cache.
 
 **Hotspots**: one `git log --numstat -M` pass over the window; renames are followed; commits touching more than 30 analysed Python files are skipped as bulk changes. `rank = commits / max commits x (10 - health)`. Trend compares today's health with the last commit before the window.
 
@@ -86,14 +126,14 @@ Each function is parsed with Python's `ast`. The file score starts at 10 and los
 
 ## Configuration
 
-Everything has a default; a repo with no config works. Put overrides in the analysed repo's `pyproject.toml`, or set `CODEHEALTH_*` environment variables (for example `CODEHEALTH_GATE=fail`, `CODEHEALTH_THRESHOLDS__NESTING=5`), which win over the file:
+Everything has a default; a repo with no config works. Put overrides in the analysed repo's `pyproject.toml`, or set `CODEHEALTH_*` environment variables (for example `CODEHEALTH_GATE_IS_FAIL=true`, `CODEHEALTH_THRESHOLDS__NESTING=5`), which win over the file:
 
 ```toml
 [tool.codehealth]
 include = ["src/**/*.py", "tests/**/*.py"]   # default: every .py file
 exclude = ["**/migrations/**"]               # replaces the default list (.venv, venv, build, dist, migrations, ...)
 hotspot_window = "12 months ago"             # any git --since value
-gate = "warn"                                # "fail": codehealth delta exits 1 on a failed file
+gate_is_fail = false                         # true: codehealth delta exits 1 on a failed file
 bulk_commit_files = 30
 coupling_min_shared = 5
 coupling_min_percent = 30
@@ -109,11 +149,14 @@ function_lines = 70
 arguments = 5
 module_lines = 600
 asserts = 8
+duplicate_statements = 6   # 0 turns the duplicate check off
 ```
+
+The older `gate = "warn"` or `"fail"` (`CODEHEALTH_GATE`, `delta --gate`) is still read when `gate_is_fail` is not set anywhere.
 
 An unknown key fails with error `CH003`, so typos don't pass silently. A `since` or `hotspot_window` git can't read fails with `CH004`.
 
-**Cache**: one SQLite file per repo under `~/.cache/codehealth/<repo id>/`, keyed by git blob id plus the analyzer version and thresholds, so identical content is never analysed twice, across branches, history and uncommitted files. Nothing is written into the repo. Delete the folder to reset it; set `cache = false` to turn it off.
+**Cache**: one SQLite file per repo under `~/.cache/codehealth/<repo id>/`, keyed by git blob id plus the analyzer version and thresholds, so identical content is never analysed twice, across branches, history and uncommitted files. Nothing is written into the repo. Delete the folder to reset it; set `cache = false` to turn it off, or `cache_dir` (`CODEHEALTH_CACHE_DIR`) to keep it somewhere else.
 
 ## Troubleshooting
 
@@ -165,14 +208,14 @@ Checked December 2026. The server's dependencies are pinned in `server/uv.lock`.
 
 ## Not in v0
 
-From the intent doc's later phases: the GitHub Action and job summary, a pre-commit hook, `function_xray`, `health_trend`, goals, the `refactor-hotspot`, `coupling-check` and `health-gate-setup` skills, and the opt-in PostToolUse edit hook. Also not yet: a history cache (git log is re-read each call; it was well under a second on a 1,500-commit repo), duplication and cohesion smells, and other languages.
+From the intent doc's later phases: a pre-commit hook, `function_xray`, `health_trend`, goals, the `refactor-hotspot`, `coupling-check` and `health-gate-setup` skills, and the opt-in PostToolUse edit hook. Also not yet: a history cache (git log is re-read each call; it was well under a second on a 1,500-commit repo), cohesion smells, duplication as a scored smell (copied blocks only warn in the delta today), and other languages. The GitHub Actions action and job summary, once on this list, now ship in [`action/`](action/action.yml).
 
 ## Working on it
 
 ```bash
 cd plugins/code-health/server
 uv sync
-uv run pytest -q          # 98 tests: analyzer, git adapter, analyses, MCP server in memory, CLI, BDD feature, regressions
+uv run pytest -q          # 118 tests: analyzer, git adapter, analyses, MCP server in memory, CLI, BDD feature, regressions
 uv run ruff check . && uv run ruff format --check .
 uv run ty check
 uv run codehealth --repo /path/to/repo review
@@ -192,6 +235,7 @@ plugins/code-health/
   skills/code-health-review/SKILL.md
   skills/hotspot-triage/SKILL.md
   commands/health.md, hotspots.md
+  action/action.yml, report.py  # the CI action: delta on each push and PR, job summary, annotations
   docs/ARCHITECTURE.md          # architecture reference (generated from ARCHITECTURE.src.md)
   server/                       # the codehealth uv project
     src/codehealth/

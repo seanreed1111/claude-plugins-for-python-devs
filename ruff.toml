@@ -3,7 +3,7 @@ target-version = "py312"
 extend-exclude = ["*.md"]
 
 [lint]
-extend-select = ["I", "B", "UP"]
+extend-select = ["I", "B", "UP", "FBT", "ERA001"]  # FBT and ERA001 as in the python-project-setup template
 
 [lint.isort]
 known-first-party = ["yourpkg"]  # the placeholder package name in the templates
@@ -11,3 +11,5 @@ known-first-party = ["yourpkg"]  # the placeholder package name in the templates
 [lint.per-file-ignores]
 # The deliberately broken example that the ai-code-test-gaps skill reviews.
 "skills/ai-code-test-gaps/templates/invoice_client_before.py" = ["BLE001"]
+# pytest passes parametrized and fixture values by keyword, as in the python-project-setup template.
+"**/test_*.py" = ["FBT001", "FBT002"]

@@ -97,8 +97,10 @@ async def delta_review(
 ) -> DeltaResult:
     """Did this change make the code worse? Scores each changed Python file at the base and the
     target, lists smells added, made worse and fixed, and functions that got worse. Verdict per file
-    and overall: fail (score dropped or a new red smell), warn (an existing smell got worse, or a new
-    file has smells) or pass. Only the changed files are analysed, so it is fast."""
+    and overall: fail (score dropped or a new red smell), warn (an existing smell got worse, a new file
+    has smells, or the change added 6+ statements that copy code elsewhere in the repo, named in
+    duplicates_added) or pass. Only the changed files are scored; other files are read once for the duplicate check
+    and cached."""
     return await _call(repo, lambda s: s.delta(base=base, target=target, detail=detail))
 
 
