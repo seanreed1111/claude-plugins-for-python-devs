@@ -3,7 +3,7 @@
 
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: eleven skills, one subagent, five hook events and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: twelve skills, one subagent, five hook events and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
@@ -152,7 +152,8 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | [`skills/pytest/SKILL.md`](../skills/pytest/SKILL.md) | writes, fixes or reviews pytest tests | none | `async-http`, `ai-code-test-gaps` |
 | [`skills/gherkin-pytest-bdd/SKILL.md`](../skills/gherkin-pytest-bdd/SKILL.md) | writes `.feature` files and pytest-bdd steps | none | none |
 | [`skills/protocol-adapter/SKILL.md`](../skills/protocol-adapter/SKILL.md) | adds a `typing.Protocol` or an implementation of one | none | `structlog-errors`, `pytest` |
-| [`skills/python-project-setup/SKILL.md`](../skills/python-project-setup/SKILL.md) | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings, README | `pyproject-template.toml`, `settings.py`, `cli.py`, `README-template.md` | `async-http`, `ai-code-test-gaps`, `ci-checks` |
+| [`skills/python-project-setup/SKILL.md`](../skills/python-project-setup/SKILL.md) | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings, README | `pyproject-template.toml`, `settings.py`, `cli.py`, `README-template.md` | `async-http`, `ai-code-test-gaps`, `ci-checks`, `beads-setup` |
+| [`skills/beads-setup/SKILL.md`](../skills/beads-setup/SKILL.md) | creates a new repository, or mentions beads, `bd` or tracking issues in the repo: checks `bd` is installed, installs it for the OS if not, runs `bd init` | none | none |
 | [`skills/ci-checks/SKILL.md`](../skills/ci-checks/SKILL.md) | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `git-secrets-setup.sh` | none (its template runs `code-health`'s CI action) |
 | [`skills/async-http/SKILL.md`](../skills/async-http/SKILL.md) | builds an API or makes HTTP calls | `api.py`, `test_api.py` | `pytest` |
 | [`skills/structlog-errors/SKILL.md`](../skills/structlog-errors/SKILL.md) | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
@@ -161,12 +162,13 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | [`skills/architecture-reference/SKILL.md`](../skills/architecture-reference/SKILL.md) | asks for an architecture reference, ARCHITECTURE.md or deep dive of the repository's own code | `build_architecture.py`, `ARCHITECTURE.src.md` | `create-investigation` (for topics outside the repo), `ci-checks` (for the check job) |
 | [`skills/postmortem-writing/SKILL.md`](../skills/postmortem-writing/SKILL.md) | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
 
-The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example [`skills/python-project-setup/SKILL.md::83`](../skills/python-project-setup/SKILL.md#L83) hands new repos to `ci-checks`):
+The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example [`skills/python-project-setup/SKILL.md::87`](../skills/python-project-setup/SKILL.md#L87) hands new repos to `ci-checks`):
 
 ```mermaid
 flowchart TD
     setup["python-project-setup"]
     ci["ci-checks"]
+    beads["beads-setup"]
     http["async-http"]
     pytest["pytest"]
     gaps["ai-code-test-gaps"]
@@ -181,6 +183,7 @@ flowchart TD
     hook(["Stop hook"])
 
     setup --> ci
+    setup --> beads
     setup --> http
     setup --> gaps
     pytest --> http
@@ -195,6 +198,7 @@ flowchart TD
     hook --> val
     arch --> ci
     rules -- "names" --> arch
+    rules -- "names" --> beads
     val -- "uses as its checklist" --> gaps
 ```
 
@@ -202,7 +206,7 @@ flowchart TD
 
 `gherkin-pytest-bdd`, `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ([`skills/create-investigation/SKILL.md::25`](../skills/create-investigation/SKILL.md#L25)).
 
-`architecture-reference` documents the repository's own code, where `create-investigation` researches a topic from outside sources; each description sends the other kind of request to the other skill. It writes to `docs/` at the repository root unless the user or the project names another folder ([`skills/architecture-reference/SKILL.md::29`](../skills/architecture-reference/SKILL.md#L29)), and it is the one skill a standing rule names, so the user's rule for architecture references holds even when a request doesn't match its description ([section 10](#10-standing-rules-the-context-hook)). It ships a general copy of this document's builder ([`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py)), which projects add with a CI job, so their references get the same guarantee as this one ([`skills/architecture-reference/SKILL.md::39`](../skills/architecture-reference/SKILL.md#L39)).
+`architecture-reference` documents the repository's own code, where `create-investigation` researches a topic from outside sources; each description sends the other kind of request to the other skill. It writes to `docs/` at the repository root unless the user or the project names another folder ([`skills/architecture-reference/SKILL.md::29`](../skills/architecture-reference/SKILL.md#L29)), and a standing rule names it, so the user's rule for architecture references holds even when a request doesn't match its description ([section 10](#10-standing-rules-the-context-hook)). It ships a general copy of this document's builder ([`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py)), which projects add with a CI job, so their references get the same guarantee as this one ([`skills/architecture-reference/SKILL.md::39`](../skills/architecture-reference/SKILL.md#L39)).
 
 ## 6. Templates
 
@@ -327,7 +331,7 @@ Why a hook rather than another mechanism, given what a plugin can ship:
 | An output style forced by the plugin | Replaces the user's own output style and drops Claude Code's coding instructions |
 | **A SessionStart and SubagentStart hook** | Runs on every session start, resume, `/clear` and compaction, and on every subagent. Chosen |
 
-The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 680 words today, well under the 10,000-character cap on added context. Today it holds five rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a `bool` whose name reads true when it is `true`, with whichever verb fits (`LAYOUT_IS_HORIZONTAL`, `CACHE_USES_REDIS`, `LOGIN_REQUIRES_MFA`), `false` as the safe default and no negative names, while a choice that can grow past two (an adapter name) stays a `Literal[...]`; and a README is written for hiring managers first and developers second, in a fixed order (title and one plain sentence, "Why this exists", "Tech stack at a glance" with versions, then how it works, setup, usage, testing and CI, and the license), with every claim matching the code; and a tutorial is simple in language but never in substance, built on one running example, each section saying first what it will do, growing from the simplest working version one step at a time with an updated diagram after each step, with current best practices, package versions and a ✅/❌ dos and don'ts section, saved where the user says. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`, the third into `python-project-setup`, its [`skills/python-project-setup/templates/settings.py`](../skills/python-project-setup/templates/settings.py) template and `protocol-adapter`, the fourth into `python-project-setup` and its [`skills/python-project-setup/templates/README-template.md`](../skills/python-project-setup/templates/README-template.md) template), so it holds even with `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false`. The fifth, for tutorials, lives only in the rules file, since no skill writes tutorials.
+The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 780 words today, well under the 10,000-character cap on added context. Today it holds six rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a `bool` whose name reads true when it is `true`, with whichever verb fits (`LAYOUT_IS_HORIZONTAL`, `CACHE_USES_REDIS`, `LOGIN_REQUIRES_MFA`), `false` as the safe default and no negative names, while a choice that can grow past two (an adapter name) stays a `Literal[...]`; and a README is written for hiring managers first and developers second, in a fixed order (title and one plain sentence, "Why this exists", "Tech stack at a glance" with versions, then how it works, setup, usage, testing and CI, and the license), with every claim matching the code; and a tutorial is simple in language but never in substance, built on one running example, each section saying first what it will do, growing from the simplest working version one step at a time with an updated diagram after each step, with current best practices, package versions and a ✅/❌ dos and don'ts section, saved where the user says; and a new repository tracks its issues with Beads: check that `bd` is installed, install it for the OS if it isn't, run `bd init`, and track work with `bd` rather than markdown TODO lists. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`, the third into `python-project-setup`, its [`skills/python-project-setup/templates/settings.py`](../skills/python-project-setup/templates/settings.py) template and `protocol-adapter`, the fourth into `python-project-setup` and its [`skills/python-project-setup/templates/README-template.md`](../skills/python-project-setup/templates/README-template.md) template), so it holds even with `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false`. The fifth, for tutorials, lives only in the rules file, since no skill writes tutorials. The sixth, for Beads, is written into `python-project-setup` (a step of [`skills/python-project-setup/SKILL.md::14`](../skills/python-project-setup/SKILL.md#L14) and its new-repo checklist), and the rule names [`skills/beads-setup/SKILL.md`](../skills/beads-setup/SKILL.md), which holds the install commands for each OS and the `bd init` steps.
 
 ## 11. The edit hook: checks after every Python edit
 
