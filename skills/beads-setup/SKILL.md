@@ -1,11 +1,11 @@
 ---
 name: beads-setup
-description: Use when creating a new repository or a new project, so it gets Beads (the `bd` issue tracker) - first check whether `bd` is installed, install it for the user's OS if it isn't, then run `bd init` in the repo. Also use when the user mentions beads or `bd`, asks to track issues, tasks or work in the repo, when `bd` is "command not found", or when a repo has a `.beads/` folder and work needs planning or tracking.
+description: Use when work needs Beads (the `bd` issue tracker) and `bd` may not be installed - before tracking a plan or a new project's steps in beads, when `bd --version` fails or `bd` is "command not found", or when the user asks to install or set up beads. Checks whether `bd` is installed, installs it for the user's OS if it isn't, then hands off to the beads standing rule, which asks the user before `bd init`.
 ---
 
-# Beads setup: check, install, init
+# Beads setup: check and install `bd`
 
-Beads (`bd`) is an issue tracker that lives in the repository: issues sit in a local Dolt database under `.beads/`, and agents read and update them with the `bd` CLI instead of keeping markdown TODO lists. The user wants every new repository to use it. This skill is the order to do that in: **check that `bd` is installed, install it if it isn't, then `bd init` the repo.**
+Beads (`bd`) is an issue tracker that lives in the repository: issues sit in a local Dolt database under `.beads/`, and agents read and update them with the `bd` CLI instead of keeping markdown TODO lists. The user's standing rule says how beads is used: planned work is tracked in `bd`, `bd init` runs only after the user says yes, and beads' configuration and git hooks path are left alone. That rule also says to install `bd` when it's missing. This skill is the install part: **check that `bd` is installed, install it for the OS if it isn't, then follow the standing rule.**
 
 Versions this skill was checked against (December 2026):
 
@@ -18,16 +18,15 @@ Beads changes fast. Before you state version-specific behaviour, check the insta
 
 ## 0. Read the project first
 
-- Is there a `.beads/` folder already? Then the repo uses Beads: skip to section 4, and only run `bd init` if section 3's check says the database is missing.
 - The project's `CLAUDE.md` and `AGENTS.md`: if they say how issues are tracked, or that the repo uses another tracker, the project's rule wins. Ask the user before adding Beads beside another tracker.
-- Is the folder a git repository (`git rev-parse --show-toplevel`)? `bd init` installs git hooks, so run `git init` first (`uv init` already does this for a new Python project).
+- Is there a `.beads/` folder already? Then the repo is set up: once `bd` works, use it as the standing rule says, and never run `bd init` there again.
 
 ## 1. Check that `bd` is installed
 
 Run this first, every time, before installing anything:
 
 ```bash
-bd version
+bd --version
 ```
 
 - It prints `bd version 1.x.y (...)`: `bd` is installed. Go to section 3. If it's much older than the version in the table above, tell the user and suggest the upgrade steps in the installation guide ("Updating bd"); don't upgrade unasked, because an upgrade can include a database migration.
@@ -35,7 +34,7 @@ bd version
 
 ## 2. Install `bd` when it's missing
 
-Pick the method by OS. All of these install a prebuilt release binary that supports Beads' embedded database, so no Go, C compiler or Dolt install is needed. Claude Code asks the user to approve each install command; say in one line what you're about to install and how.
+Say in one line what you're about to install and how; Claude Code then asks the user to approve the command. Pick the method by OS. All of these install a prebuilt release binary that supports Beads' embedded database, so no Go, C compiler or Dolt install is needed.
 
 **Windows (PowerShell):**
 
@@ -43,7 +42,7 @@ Pick the method by OS. All of these install a prebuilt release binary that suppo
 irm https://raw.githubusercontent.com/gastownhall/beads/main/install.ps1 | iex
 ```
 
-The script downloads the latest Windows release ZIP, checks it against the release's `checksums.txt`, and installs `bd.exe`. If it warns that its folder isn't on `PATH`, add that folder (the script prints the `setx` line), then open a new terminal. Allow `bd.exe` loopback traffic if a firewall asks: Beads talks to its database over `127.0.0.1`. If Node.js is already installed, `npm install -g @beads/bd` works too; note that it installs `bd` as a `bd.cmd` shim, so code that starts it with Node's `execFile` or `spawn` needs `shell: true`.
+The script downloads the latest Windows release ZIP, checks it against the release's `checksums.txt`, and installs `bd.exe`. If it warns that its folder isn't on `PATH`, add that folder (the script prints the `setx` line), then open a new terminal. Allow `bd.exe` loopback traffic if a firewall asks: Beads talks to its database over `127.0.0.1`. If Node.js is already installed, `npm install -g @beads/bd` works too; it installs `bd` as a `bd.cmd` shim, so code that starts it with Node's `execFile` or `spawn` needs `shell: true`.
 
 **macOS and Linux with Homebrew** (Beads' recommended method):
 
@@ -64,80 +63,37 @@ The script detects the platform, downloads the release archive and checks it aga
 Then confirm, in a new shell if `PATH` changed:
 
 ```bash
-bd version
-bd help
+bd --version
 ```
 
-If `bd version` still fails, stop and tell the user what happened, with the installer's last lines. Don't try another installer on top without saying so.
+If it still fails, stop and tell the user what happened, with the installer's last lines. Don't try another installer on top without saying so, and don't switch to another tracker.
 
-## 3. Initialize Beads in the repository
+## 3. Hand off to the standing rule
 
-From the repository root, after the first files are in place (for a Python project, after `uv init` and the `.gitignore` from the `python-project-setup` template):
+With `bd` working, follow the user's beads standing rule. In short:
+
+- In a git repository with no `.beads/`, ask the user for a yes, then run `bd init --non-interactive --skip-agents`. Never run it unasked, outside a git repository, or a second time. It adds `.beads/` (with its own `.gitignore` for the Dolt data and lock files), appends a Beads block to `.gitignore` (or leaves it alone if the `python-project-setup` gitignore template already has one), and points git's `core.hooksPath` at `.beads/hooks`. `--skip-agents` keeps it from writing `AGENTS.md`, `CLAUDE.md` or other agent files.
+- Track the plan's steps as issues: `bd create`, `bd dep add`, claim before starting, close with a reason, `--json` when parsing output.
+- Leave beads' configuration, its `.beads/` files and the git hooks path alone.
+
+`bd` sends anonymous usage metrics (which commands run, the `bd` version and OS; no issue text, paths or identity), and `bd metrics off` turns them off. Mention this once when you first install `bd` for the user; whether to turn them off is their call.
+
+## 4. Check before you finish
 
 ```bash
-bd init --init-if-missing --quiet
+bd --version               # installed and on PATH
+bd ready                   # in a repo with .beads/: the database opens
 ```
 
-- `--init-if-missing` makes it safe to run twice: on a repo that's already set up it does nothing and exits 0. Never use `--force`, `--reinit-local` or `--discard-remote` unless the user asks: they replace existing issue data.
-- The issue prefix defaults to the folder name (issues look like `my-project-a1b`). Pass `--prefix <name>` if the user wants another.
-- From a script or Claude Code's shell (no terminal), `bd init` runs non-interactively and takes the defaults: role `maintainer`, no auto-export.
+## 5. Dos and don'ts
 
-What `bd init` adds, all meant to be committed:
-
-| Path | What it is |
-|---|---|
-| `.beads/` | `config.yaml`, `metadata.json`, the git hooks, and its own `.gitignore` that keeps the Dolt data and lock files out of git |
-| `.gitignore` | A "Beads / Dolt files (added by bd init)" block. If the `python-project-setup` gitignore template is already there, `bd init` sees its Beads block and adds nothing |
-| `AGENTS.md`, `CLAUDE.md` | A short Beads section between `BEGIN/END BEADS INTEGRATION` markers. Existing files keep their content; the section is added |
-| `.claude/settings.json` | A SessionStart hook that runs `bd prime`, so each Claude Code session starts with the Beads workflow (about 1-2k tokens) |
-| `.agents/`, `.codex/`, `.cursor/` | The same integration for Codex and Cursor |
-
-It also sets git's `core.hooksPath` to `.beads/hooks` in the local clone. Hooks in `.git/hooks` stop running there, so if the project later adds another git-hook tool (pre-commit, husky), wire it through `.beads/hooks` or check that its hooks still fire.
-
-Then check the integration and commit:
-
-```bash
-bd setup claude --check
-git add .beads .gitignore AGENTS.md CLAUDE.md .claude .agents .codex .cursor
-git commit -m "Track issues with Beads"
-```
-
-`bd` sends anonymous usage metrics (which commands run, the `bd` version and OS; no issue text, paths or identity). `bd metrics off` turns them off. Mention this to the user once when you first install or init Beads for them; it's their call.
-
-## 4. Use Beads for the work
-
-In a repo with `.beads/`, track work in `bd`, not in markdown TODO lists or ad hoc notes:
-
-```bash
-bd ready                         # issues with no open blockers: what to work on next
-bd create "Title" -t task -p 2   # new issue (type defaults to task; priority 0-4, 0 highest)
-bd show <id>                     # details
-bd update <id> --claim           # take it before starting
-bd close <id>                    # done
-bd prime                         # the full workflow, if the session didn't get it at start
-```
-
-Create an issue for work that won't be finished in this session or that you find along the way, and close the ones you finish. `bd <command> --help` has the rest.
-
-## 5. Check before you finish
-
-```bash
-bd version                 # installed and on PATH
-bd setup claude --check    # Claude Code hook and CLAUDE.md section present
-bd ready                   # the database opens
-git status --short         # the files from section 3 are committed
-```
-
-## 6. Dos and don'ts
-
-✅ Run `bd version` before any install, and look for an existing binary off `PATH` before installing a second one.
+✅ Run `bd --version` before any install, and look for an existing binary off `PATH` before installing a second one.
 ✅ Use the PowerShell installer on Windows and Homebrew or the install script elsewhere: prebuilt, checksum-verified, embedded-database capable.
-✅ Run `bd init --init-if-missing` so a repeat run is harmless.
-✅ Commit `.beads/` (minus what its own `.gitignore` excludes) and the agent files `bd init` writes.
+✅ Say what you're installing before you run the installer.
 ✅ Tell the user about the anonymous metrics and `bd metrics off` the first time.
 
 ❌ Don't `go install` bd or build it from source for normal use: the plain build can't open the embedded database.
 ❌ Don't clone the Beads repository into the project; Beads is installed system-wide and the project only holds `.beads/`.
-❌ Don't re-init over existing data (`--force`, `--reinit-local`, `--discard-remote`) or upgrade `bd` without the user asking.
-❌ Don't keep a parallel TODO list in markdown once the repo has Beads.
-❌ Don't commit `.beads/embeddeddolt/`, `.dolt/` or lock files; `.beads/.gitignore` and the gitignore template already exclude them.
+❌ Don't run `bd init` without the user's yes, and never with `--force`, `--reinit-local` or `--discard-remote`.
+❌ Don't upgrade `bd` unasked, or change beads' configuration or git hooks path.
+❌ Don't fall back to markdown TODO lists or another tracker when `bd` won't install; say so plainly.
