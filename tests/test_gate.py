@@ -673,6 +673,18 @@ class Switches(unittest.TestCase):
             self.gate.context(payload, self.project)
         self.assertIn("Two-way environment variables are booleans", out.getvalue())
 
+    def test_the_context_tells_claude_to_use_beads_and_to_ask_before_init(
+        self,
+    ) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.gate.context({"hook_event_name": "SessionStart"}, self.project)
+        text = out.getvalue()
+        self.assertIn("Track planned work in beads", text)
+        self.assertIn("ask the user for a yes before running `bd init", text)
+        self.assertIn("never run it a second time", text)
+        self.assertIn("Never change beads' configuration", text)
+
 
 class PluginFiles(unittest.TestCase):
     """The agent prompt and hooks.json say what the speed work relies on."""
