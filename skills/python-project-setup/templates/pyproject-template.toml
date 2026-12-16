@@ -7,7 +7,10 @@ dynamic = ["version"]             # from src/yourpkg/__about__.py via hatch
 description = "One line on what it does."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["pydantic-settings", "structlog"]
+dependencies = [
+    "pydantic-settings>=2.16.0",  # 2.16.0 is the first release with env_file_depth
+    "structlog",
+]
 
 [project.scripts]
 yourpkg = "yourpkg.cli:main"
