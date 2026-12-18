@@ -7,7 +7,7 @@
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
-**How to read the code references.** A reference looks like `path::line`, for example [`hooks/gate.py::547`](../hooks/gate.py#L547). The path is relative to the repository root, which is also the plugin's root folder. Each one is a relative link, so it opens the file at that line on GitHub on the branch you are viewing, and it resolves in a local checkout too. Agents can turn `path::line` into a read of `<path>` starting at `line`.
+**How to read the code references.** A reference looks like `path::line`, for example [`hooks/gate.py::677`](../hooks/gate.py#L677). The path is relative to the repository root, which is also the plugin's root folder. Each one is a relative link, so it opens the file at that line on GitHub on the branch you are viewing, and it resolves in a local checkout too. Agents can turn `path::line` into a read of `<path>` starting at `line`.
 
 **Why the line numbers are right.** This file is generated. Its source, `ARCHITECTURE.src.md`, names each reference by a piece of text on the line rather than by a number, and `build_architecture.py` finds the current line for each one; CI fails when this file is out of date. [Section 20](#20-keeping-this-document-accurate) explains how to edit it.
 
@@ -317,9 +317,9 @@ sequenceDiagram
 
 ### MCP approvals and session-only allows
 
-[`hooks/gate.py::746`](../hooks/gate.py#L746) runs before every MCP tool call and every `Artifact` call. It looks the tool up in [`hooks/approved-mcp-servers.json`](../hooks/approved-mcp-servers.json) with [`hooks/gate.py::703`](../hooks/gate.py#L703): a tool matches by its full name (`Artifact`) or by a server's prefix (`mcp__claude_ai_Claude_Docs__`, `mcp__Claude_Docs__`, `mcp__claude-artifacts__`, `mcp__plugin_code-health_codehealth__`) followed by the tool's own name. A match outside the server's `always_ask` list gets `permissionDecision: "allow"`. Anything else is checked against this session's grants ([`hooks/gate.py::722`](../hooks/gate.py#L722), [`hooks/gate.py::736`](../hooks/gate.py#L736)), and with no grant the hook prints nothing, so the user's mode and rules decide exactly as before. Claude Code applies `deny` and `ask` rules over a hook's `allow`, so a user's stricter rule always wins. The prefixes are the names the Claude Code docs give: a claude.ai connector that Claude Code fetches itself is `mcp__claude_ai_<server>__<tool>`, a plugin's server is `mcp__plugin_<plugin>_<server>__<tool>`, and a cloud session passes connectors in under their own names. A connector delivered under any other name doesn't match, so it keeps its prompt: a miss fails closed.
+[`hooks/gate.py::876`](../hooks/gate.py#L876) runs before every MCP tool call and every `Artifact` call. It looks the tool up in [`hooks/approved-mcp-servers.json`](../hooks/approved-mcp-servers.json) with [`hooks/gate.py::833`](../hooks/gate.py#L833): a tool matches by its full name (`Artifact`) or by a server's prefix (`mcp__claude_ai_Claude_Docs__`, `mcp__Claude_Docs__`, `mcp__claude-artifacts__`, `mcp__plugin_code-health_codehealth__`) followed by the tool's own name. A match outside the server's `always_ask` list gets `permissionDecision: "allow"`. Anything else is checked against this session's grants ([`hooks/gate.py::852`](../hooks/gate.py#L852), [`hooks/gate.py::866`](../hooks/gate.py#L866)), and with no grant the hook prints nothing, so the user's mode and rules decide exactly as before. Claude Code applies `deny` and `ask` rules over a hook's `allow`, so a user's stricter rule always wins. The prefixes are the names the Claude Code docs give: a claude.ai connector that Claude Code fetches itself is `mcp__claude_ai_<server>__<tool>`, a plugin's server is `mcp__plugin_<plugin>_<server>__<tool>`, and a cloud session passes connectors in under their own names. A connector delivered under any other name doesn't match, so it keeps its prompt: a miss fails closed.
 
-[`hooks/gate.py::1022`](../hooks/gate.py#L1022) runs on UserPromptExpansion for [`commands/allow-for-session.md`](../commands/allow-for-session.md). That event fires only when a person types the command, and the command sets `disable-model-invocation: true`, so Claude can't grant itself a tool. [`hooks/gate.py::991`](../hooks/gate.py#L991) turns each comma-separated name into `mcp__<server>__<tool>`, `mcp__<server>__*` (a server's name as `/mcp` shows it is normalized the way Claude Code normalizes it, so `claude.ai Linear` becomes `mcp__claude_ai_Linear__*`) or `Artifact`, and refuses built-in tools and wildcards; one bad name means nothing is allowed. The grants go in the session's folder as `session-allowed-tools.json` (section 13), and the hook blocks the expansion with a `reason` that tells the user what is now allowed, so the command costs no turn. A whole-server grant leaves the approved list's `always_ask` tools out; only a grant naming that exact tool covers one. If the hook doesn't run, the command's text reaches Claude and tells it to say that nothing was allowed.
+[`hooks/gate.py::1152`](../hooks/gate.py#L1152) runs on UserPromptExpansion for [`commands/allow-for-session.md`](../commands/allow-for-session.md). That event fires only when a person types the command, and the command sets `disable-model-invocation: true`, so Claude can't grant itself a tool. [`hooks/gate.py::1121`](../hooks/gate.py#L1121) turns each comma-separated name into `mcp__<server>__<tool>`, `mcp__<server>__*` (a server's name as `/mcp` shows it is normalized the way Claude Code normalizes it, so `claude.ai Linear` becomes `mcp__claude_ai_Linear__*`) or `Artifact`, and refuses built-in tools and wildcards; one bad name means nothing is allowed. The grants go in the session's folder as `session-allowed-tools.json` (section 13), and the hook blocks the expansion with a `reason` that tells the user what is now allowed, so the command costs no turn. A whole-server grant leaves the approved list's `always_ask` tools out; only a grant naming that exact tool covers one. If the hook doesn't run, the command's text reaches Claude and tells it to say that nothing was allowed.
 
 ```mermaid
 sequenceDiagram
@@ -340,7 +340,7 @@ sequenceDiagram
     CC->>M: tool result, no prompt
 ```
 
-[SECURITY.md](../SECURITY.md) is the policy behind the list, and a test ([`tests/test_gate.py::752`](../tests/test_gate.py#L752)) fails when a tool name or an `always_ask` entry in the JSON file is missing from it.
+[SECURITY.md](../SECURITY.md) is the policy behind the list, and a test ([`tests/test_gate.py::834`](../tests/test_gate.py#L834)) fails when a tool name or an `always_ask` entry in the JSON file is missing from it.
 
 ### "Yes, for this session" at the prompt: the mod
 
@@ -348,7 +348,7 @@ A command hook can't add an answer to Claude Code's permission prompt: Claude Co
 
 [`hooks/register.mjs::26`](../hooks/register.mjs#L26) then decides whether the mod may ask in Claude Code's place. It needs a verdict of `ask` that no settings rule, `PreToolUse` hook, setting or other plugin made (the verdict's `rule`, `hook`, `setting` and `plugin` fields are empty), no organization ceiling of `ask`, a person as the approver, a real call from Claude (`tool_use_id`, and `next.origin` is the engine), and the `default` or `acceptEdits` mode, read from the engine's `mode` state. Anything else keeps Claude Code's own prompt or decider: the user's `ask` rules, auto mode's classifier, plan mode, `claude -p`.
 
-The mod holds no policy of its own. It runs `python3 gate.py session-prompt` ([`hooks/gate.py::1092`](../hooks/gate.py#L1092)) with `{"action": "offer"}` and the environment from `$.process.hookEnv()`, so `CLAUDE_PLUGIN_DATA`, `CLAUDE_PROJECT_DIR` and the off switch work as for the command hooks. `gate.py` answers with the choices: Yes, Yes for this session and No, or Yes and No for an `always_ask` tool; nothing for a name [`hooks/gate.py::991`](../hooks/gate.py#L991) wouldn't accept as that exact tool, or when the hooks are off. The mod shows them with `$.ui.ask`. Yes returns `allow`; No, a typed answer (passed to Claude as the reason) or a closed question returns `deny`; "Yes, for this session" runs `session-prompt` again with `{"action": "grant"}`, which adds that exact tool name to `session-allowed-tools.json`, then returns `allow`. The next call to that tool is allowed by `gate.py approve` before the mod ever sees it. If any step fails (no mods API in this host, no `python3`, a timeout), [`hooks/register.mjs::96`](../hooks/register.mjs#L96) returns Claude Code's own verdict, so the user gets the normal prompt.
+The mod holds no policy of its own. It runs `python3 gate.py session-prompt` ([`hooks/gate.py::1222`](../hooks/gate.py#L1222)) with `{"action": "offer"}` and the environment from `$.process.hookEnv()`, so `CLAUDE_PLUGIN_DATA`, `CLAUDE_PROJECT_DIR` and the off switch work as for the command hooks. `gate.py` answers with the choices: Yes, Yes for this session and No, or Yes and No for an `always_ask` tool; nothing for a name [`hooks/gate.py::1121`](../hooks/gate.py#L1121) wouldn't accept as that exact tool, or when the hooks are off. The mod shows them with `$.ui.ask`. Yes returns `allow`; No, a typed answer (passed to Claude as the reason) or a closed question returns `deny`; "Yes, for this session" runs `session-prompt` again with `{"action": "grant"}`, which adds that exact tool name to `session-allowed-tools.json`, then returns `allow`. The next call to that tool is allowed by `gate.py approve` before the mod ever sees it. If any step fails (no mods API in this host, no `python3`, a timeout), [`hooks/register.mjs::96`](../hooks/register.mjs#L96) returns Claude Code's own verdict, so the user gets the normal prompt.
 
 ```mermaid
 sequenceDiagram
@@ -381,15 +381,15 @@ The mod's tests ([`tests/test_register.mjs`](../tests/test_register.mjs)) fake t
 
 ### The secret scan: gitleaks before every commit
 
-[`hooks/gate.py::920`](../hooks/gate.py#L920) runs before every `Bash` call and does nothing unless the command runs `git commit`. [`hooks/gate.py::108`](../hooks/gate.py#L108) finds `git commit` anywhere in a chain (`git add -A && git commit`), with git's own options in between (`git -C repo commit`), and [`hooks/gate.py::783`](../hooks/gate.py#L783) follows `-C` to the repository the commit lands in. It then runs the project's `gitleaks` ([`hooks/gate.py::934`](../hooks/gate.py#L934)) over what the commit could take in:
+[`hooks/gate.py::1050`](../hooks/gate.py#L1050) runs before every `Bash` call and does nothing unless the command runs `git commit`. [`hooks/gate.py::114`](../hooks/gate.py#L114) finds `git commit` anywhere in a chain (`git add -A && git commit`), with git's own options in between (`git -C repo commit`), and [`hooks/gate.py::913`](../hooks/gate.py#L913) follows `-C` to the repository the commit lands in. It then runs the project's `gitleaks` ([`hooks/gate.py::1064`](../hooks/gate.py#L1064)) over what the commit could take in:
 
 | Scan | Why |
 |---|---|
 | `gitleaks git --pre-commit --staged` | What's staged now |
 | `gitleaks git --pre-commit` | Tracked changes not yet staged, which `git commit -a` or a `git add` earlier in the chain would pick up |
-| [`hooks/gate.py::868`](../hooks/gate.py#L868), only when the command also runs `git add` | New files that aren't ignored, copied to a temporary folder and scanned with `gitleaks dir`; capped at [`hooks/gate.py::103`](../hooks/gate.py#L103) files of up to [`hooks/gate.py::104`](../hooks/gate.py#L104) each |
+| [`hooks/gate.py::998`](../hooks/gate.py#L998), only when the command also runs `git add` | New files that aren't ignored, copied to a temporary folder and scanned with `gitleaks dir`; capped at [`hooks/gate.py::109`](../hooks/gate.py#L109) files of up to [`hooks/gate.py::110`](../hooks/gate.py#L110) each |
 
-[`hooks/gate.py::806`](../hooks/gate.py#L806) always passes `--redact`, so a secret never reaches Claude's context or a log, and `--ignore-gitleaks-allow`, so a `gitleaks:allow` comment Claude adds can't wave a secret through. The config is the repo's own `.gitleaks.toml` if it has one, else the plugin's template ([`hooks/gate.py::798`](../hooks/gate.py#L798)).
+[`hooks/gate.py::936`](../hooks/gate.py#L936) always passes `--redact`, so a secret never reaches Claude's context or a log, and `--ignore-gitleaks-allow`, so a `gitleaks:allow` comment Claude adds can't wave a secret through. The config is the repo's own `.gitleaks.toml` if it has one, else the plugin's template ([`hooks/gate.py::928`](../hooks/gate.py#L928)).
 
 The answers:
 
@@ -425,28 +425,30 @@ Tested in [`tests/test_secret_scan_hook.py`](../tests/test_secret_scan_hook.py) 
 
 ## 9. `gate.py`: entry point, project and off switches
 
-[`hooks/gate.py::1427`](../hooks/gate.py#L1427) reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ([`hooks/gate.py::1438`](../hooks/gate.py#L1438)).
+[`hooks/gate.py::1557`](../hooks/gate.py#L1557) reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ([`hooks/gate.py::1568`](../hooks/gate.py#L1568)).
 
 The dispatch order is the design:
 
-1. [`hooks/gate.py::1441`](../hooks/gate.py#L1441) goes first, before the checks' off switch, so turning the checks off keeps the rules.
-2. [`hooks/gate.py::1444`](../hooks/gate.py#L1444) goes next, also before that switch, so turning the checks off keeps the secret scan. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN`, read with [`hooks/gate.py::112`](../hooks/gate.py#L112) and true only for `true` in any case.
-3. [`hooks/gate.py::1449`](../hooks/gate.py#L1449) then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
-4. Unknown modes return 0.
+1. [`hooks/gate.py::1571`](../hooks/gate.py#L1571) goes first, before the checks' off switch, so turning the checks off keeps the rules.
+2. [`hooks/gate.py::1574`](../hooks/gate.py#L1574) sends an edit of a shell or PowerShell script to the dangerous-code scan ([section 11](#11-the-edit-hook-checks-after-every-python-edit)), before the hooks' off switch, so `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn the scan off. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN` ([`hooks/gate.py::540`](../hooks/gate.py#L540)).
+3. [`hooks/gate.py::1577`](../hooks/gate.py#L1577) goes next, also before that switch, so turning the checks off keeps the secret scan. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN`, read with [`hooks/gate.py::118`](../hooks/gate.py#L118) and true only for `true` in any case.
+4. [`hooks/gate.py::1582`](../hooks/gate.py#L1582) then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
+5. Unknown modes return 0.
 
-**Reading a switch.** [`hooks/gate.py::112`](../hooks/gate.py#L112) looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. [`hooks/gate.py::129`](../hooks/gate.py#L129) reads an on/off switch: `<NAME>_IS_ON` set to `true` or `false` (any case) decides, and any other value is ignored. When it is unset, the older `<NAME>` still counts as it did before the switches were booleans: for HOOKS and RULES, one of [`hooks/gate.py::73`](../hooks/gate.py#L73) (`0`, `off`, `false`, `no`) turns them off; for MUTMUT, `1` turns it on. So the new name wins over the old one wherever each is set.
+**Reading a switch.** [`hooks/gate.py::118`](../hooks/gate.py#L118) looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. [`hooks/gate.py::135`](../hooks/gate.py#L135) reads an on/off switch: `<NAME>_IS_ON` set to `true` or `false` (any case) decides, and any other value is ignored. When it is unset, the older `<NAME>` still counts as it did before the switches were booleans: for HOOKS and RULES, one of [`hooks/gate.py::79`](../hooks/gate.py#L79) (`0`, `off`, `false`, `no`) turns them off; for MUTMUT, `1` turns it on. So the new name wins over the old one wherever each is set.
 
 | Switch | Default | Effect when set |
 |---|---|---|
 | `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_HOOKS=off`) | true | `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` return at once |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_RULES=off`) | true | `context` adds nothing |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` (older: `PYTHON_DEV_TOOLKIT_MUTMUT=1`) | false | The Stop hook's request also asks for mutmut on the changed modules |
+| `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` | false | `edit` skips the dangerous-code scan of `.sh`, `.bash`, `.ps1`, `.psm1` and `.psd1` files. Only `true` (any case) skips; any other value scans |
 | `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true` | false | `secret-scan` returns at once, so commits aren't scanned. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` doesn't turn the scan off |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
 
 ## 10. Standing rules: the context hook
 
-[`hooks/gate.py::147`](../hooks/gate.py#L147) prints the contents of [`hooks/standing-rules.md`](../hooks/standing-rules.md) as `additionalContext` for the event that called it ([`hooks/gate.py::162`](../hooks/gate.py#L162)). It does nothing for any other event ([`hooks/gate.py::152`](../hooks/gate.py#L152)), for a missing or empty rules file, or when `PYTHON_DEV_TOOLKIT_RULES` is off.
+[`hooks/gate.py::153`](../hooks/gate.py#L153) prints the contents of [`hooks/standing-rules.md`](../hooks/standing-rules.md) as `additionalContext` for the event that called it ([`hooks/gate.py::168`](../hooks/gate.py#L168)). It does nothing for any other event ([`hooks/gate.py::158`](../hooks/gate.py#L158)), for a missing or empty rules file, or when `PYTHON_DEV_TOOLKIT_RULES` is off.
 
 Why a hook rather than another mechanism, given what a plugin can ship:
 
@@ -461,7 +463,7 @@ The rules file is written as facts about the user ("The user who installed... ha
 
 ## 11. The edit hook: checks after every Python edit
 
-[`hooks/gate.py::429`](../hooks/gate.py#L429) runs after every `Edit` or `Write`. It returns 0 at once unless the tool wrote a `.py` file ([`hooks/gate.py::431`](../hooks/gate.py#L431)) that exists, is inside the project and is not under a skipped folder such as `.venv`, `node_modules` or mutmut's `mutants` ([`hooks/gate.py::74`](../hooks/gate.py#L74), applied at [`hooks/gate.py::440`](../hooks/gate.py#L440)).
+[`hooks/gate.py::443`](../hooks/gate.py#L443) runs after every `Edit` or `Write`. It returns 0 at once unless the tool wrote a `.py` file ([`hooks/gate.py::445`](../hooks/gate.py#L445)) that exists, is inside the project and is not under a skipped folder such as `.venv`, `node_modules` or mutmut's `mutants` ([`hooks/gate.py::80`](../hooks/gate.py#L80), applied at [`hooks/gate.py::454`](../hooks/gate.py#L454)).
 
 ```mermaid
 flowchart TD
@@ -484,31 +486,59 @@ flowchart TD
 
 The pieces:
 
-- **Record first, check second.** The edit is recorded for the Stop hook before any check runs ([`hooks/gate.py::214`](../hooks/gate.py#L214)). If recording fails, the checks still run and only the Stop review loses that file ([`hooks/gate.py::447`](../hooks/gate.py#L447)).
-- **The project's own tools.** [`hooks/gate.py::363`](../hooks/gate.py#L363) looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported. For the interpreter that runs the tests it tries `python`, then `python3` ([`hooks/gate.py::470`](../hooks/gate.py#L470)), because many systems have no `python` command.
-- **Which tests.** [`hooks/gate.py::402`](../hooks/gate.py#L402) picks the edited file itself if it is a test (`test_*.py` or `*_test.py`, [`hooks/gate.py::398`](../hooks/gate.py#L398)), else `test_<name>.py` or `<name>_test.py` next to the module, in its own `tests/` folder (where `test_<name>_*.py` counts too, for behaviour specs), or anywhere under a top-level `tests/` or `test/`. It does not import anything or ask pytest to collect.
-- **The checks.** ruff check with concise output ([`hooks/gate.py::453`](../hooks/gate.py#L453)), ruff format check ([`hooks/gate.py::458`](../hooks/gate.py#L458)), ty ([`hooks/gate.py::465`](../hooks/gate.py#L465)) and pytest with `-x` and the cache plugin off. Each step has a 60-second limit ([`hooks/gate.py::86`](../hooks/gate.py#L86)), and the hook's own limit is 300 seconds, so four slow steps can't hit the hook timeout.
-- **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ([`hooks/gate.py::483`](../hooks/gate.py#L483), [`hooks/gate.py::485`](../hooks/gate.py#L485)).
-- **Feedback.** Failures are joined, each trimmed to its last 3,000 characters ([`hooks/gate.py::85`](../hooks/gate.py#L85), [`hooks/gate.py::394`](../hooks/gate.py#L394)), and printed to stderr with exit 2 ([`hooks/gate.py::496`](../hooks/gate.py#L496)). The message tells Claude to fix them or say why not, and that failing tests are expected while it writes tests before code.
+- **Record first, check second.** The edit is recorded for the Stop hook before any check runs ([`hooks/gate.py::220`](../hooks/gate.py#L220)). If recording fails, the checks still run and only the Stop review loses that file ([`hooks/gate.py::461`](../hooks/gate.py#L461)).
+- **The project's own tools.** [`hooks/gate.py::369`](../hooks/gate.py#L369) looks for `.venv/bin/<name>` (or `Scripts\<name>.exe` on Windows), then `PATH`. It never installs anything, and a tool that isn't found is skipped, not reported. For the interpreter that runs the tests it tries `python`, then `python3` ([`hooks/gate.py::484`](../hooks/gate.py#L484)), because many systems have no `python` command.
+- **Which tests.** [`hooks/gate.py::416`](../hooks/gate.py#L416) picks the edited file itself if it is a test (`test_*.py` or `*_test.py`, [`hooks/gate.py::412`](../hooks/gate.py#L412)), else `test_<name>.py` or `<name>_test.py` next to the module, in its own `tests/` folder (where `test_<name>_*.py` counts too, for behaviour specs), or anywhere under a top-level `tests/` or `test/`. It does not import anything or ask pytest to collect.
+- **The checks.** ruff check with concise output ([`hooks/gate.py::467`](../hooks/gate.py#L467)), ruff format check ([`hooks/gate.py::472`](../hooks/gate.py#L472)), ty ([`hooks/gate.py::479`](../hooks/gate.py#L479)) and pytest with `-x` and the cache plugin off. Each step has a 60-second limit ([`hooks/gate.py::92`](../hooks/gate.py#L92)), and the hook's own limit is 300 seconds, so four slow steps can't hit the hook timeout.
+- **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ([`hooks/gate.py::497`](../hooks/gate.py#L497), [`hooks/gate.py::499`](../hooks/gate.py#L499)).
+- **Feedback.** Failures are joined, each trimmed to its last 3,000 characters ([`hooks/gate.py::91`](../hooks/gate.py#L91), [`hooks/gate.py::408`](../hooks/gate.py#L408)), and printed to stderr with exit 2 ([`hooks/gate.py::510`](../hooks/gate.py#L510)). The message tells Claude to fix them or say why not, and that failing tests are expected while it writes tests before code.
 
-Subprocesses run with fixed tool paths, file paths as the only arguments, and no shell ([`hooks/gate.py::374`](../hooks/gate.py#L374)).
+Subprocesses run with fixed tool paths, file paths as the only arguments, and no shell ([`hooks/gate.py::380`](../hooks/gate.py#L380)).
+
+### Scripts: the dangerous-code scan
+
+An `Edit` or `Write` of a `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` file goes to [`hooks/gate.py::579`](../hooks/gate.py#L579) instead of `edit`. It loads [`hooks/script_scan.py`](../hooks/script_scan.py) by file path ([`hooks/gate.py::525`](../hooks/gate.py#L525)), so the scanner is one stdlib-only module that both the hook and CI run, and its rules from [`hooks/script-danger-rules.toml`](../hooks/script-danger-rules.toml).
+
+```mermaid
+flowchart TD
+    A["PostToolUse: Edit or Write<br/>of a .sh .bash .ps1 .psm1 .psd1"] --> B{"PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN<br/>= true?"}
+    B -- yes --> Z0["exit 0"]
+    B -- no --> C["decode: UTF-16 or UTF-8 BOM, else UTF-8"]
+    C --> D["suppressions: allow[ID] reason<br/>on the line or the line above"]
+    D --> E["raw rules on each physical line"]
+    D --> F["logical lines: comments dropped,<br/>continuations joined;<br/>PowerShell normalized"]
+    F --> G["normalized rules on each logical line"]
+    E --> H{"worst unsuppressed finding"}
+    G --> H
+    H -- "high or critical" --> Z2["exit 2: findings and<br/>linter warnings on stderr"]
+    H -- "medium, or linter warnings" --> Z1["exit 0 with additionalContext"]
+    H -- none --> Z3["exit 0"]
+```
+
+- **Rules are data.** Each `[[rule]]` has an id (`SH001` to `SH013`, `PS001` to `PS013`), a shell, a severity (`medium`, `high`, `critical`), a stage and a Python regex. [`hooks/script_scan.py::93`](../hooks/script_scan.py#L93) refuses the whole file, with exit 2 from the hook and the CLI, when an entry has an unknown shell, severity or stage, a malformed id, a regex that doesn't compile, or the same id and pattern twice. Two entries may share an id with different patterns and severities (`SH002`, `PS006`: deleting `/` is critical, deleting an unguarded `$VAR/` is high).
+- **Two stages.** `normalized` rules see logical lines from [`hooks/script_scan.py::201`](../hooks/script_scan.py#L201): full-line comments and PowerShell `<# #>` blocks dropped, lines ending in `\` or a backtick joined, keeping the first line's number. For PowerShell the line is then lower-cased, backticks inside words are removed and the common aliases are expanded ([`hooks/script_scan.py::230`](../hooks/script_scan.py#L230), [`hooks/script_scan.py::44`](../hooks/script_scan.py#L44)). `raw` rules see each physical line as written; only `PS009` (obfuscation by backticks or string-built names) needs that, since normalizing would remove the very thing it looks for.
+- **One finding per rule per line.** [`hooks/script_scan.py::236`](../hooks/script_scan.py#L236) keeps the worst severity when both entries of a rule match the same line.
+- **Suppressions.** [`hooks/script_scan.py::171`](../hooks/script_scan.py#L171) reads `# python-dev-toolkit: allow[ID, ...] reason`. Without a reason it does not apply and adds `SCAN003`. A suppressed finding is kept, marked suppressed, and printed, so CI shows every one.
+- **Scanner findings.** `SCAN001` (file over 1 MB, not scanned), `SCAN002` (unreadable) and `SCAN003` are medium, so they never block.
+- **Linters ride along.** [`hooks/gate.py::551`](../hooks/gate.py#L551) adds ShellCheck warnings (`--severity=warning`) or PSScriptAnalyzer warnings (through `pwsh`, [`hooks/gate.py::516`](../hooks/gate.py#L516) seconds) when the tool is installed. Their warnings never block on their own; a missing tool or a timeout adds nothing.
+- **The CLI.** [`hooks/script_scan.py::365`](../hooks/script_scan.py#L365) scans files and folders for CI: exit 1 on a high or critical finding, exit 2 on a usage error, `--exclude` globs on the path relative to the current folder, `::error`/`::warning` annotations and a Markdown table in `GITHUB_STEP_SUMMARY` under GitHub Actions.
 
 ## 12. The Stop hook: one review per state of the code
 
-[`hooks/gate.py::547`](../hooks/gate.py#L547) decides whether Claude may stop. It asks for a review only when all of these hold:
+[`hooks/gate.py::677`](../hooks/gate.py#L677) decides whether Claude may stop. It asks for a review only when all of these hold:
 
-1. Python files were edited in this session through Edit or Write ([`hooks/gate.py::219`](../hooks/gate.py#L219)).
-2. Some of them still differ from `HEAD`, including new, deleted and renamed files ([`hooks/gate.py::512`](../hooks/gate.py#L512)). Outside git, every edited file that still exists counts.
-3. Some of those files are **pending**: they have no reviewed snapshot, or their bytes differ from it ([`hooks/gate.py::264`](../hooks/gate.py#L264)). The state is one snapshot per file, not one fingerprint for the whole set, so after a review an edit to one file makes only that file pending.
-4. The pending files changed by at least `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` lines (default 5) in total: lines added plus lines removed, counted against each file's last reviewed snapshot, else its content at `HEAD`, else nothing ([`hooks/gate.py::323`](../hooks/gate.py#L323), [`hooks/gate.py::344`](../hooks/gate.py#L344)). A smaller change lets Claude stop, records nothing and stays pending, so later edits add to it. `0` reviews every change.
+1. Python files were edited in this session through Edit or Write ([`hooks/gate.py::225`](../hooks/gate.py#L225)).
+2. Some of them still differ from `HEAD`, including new, deleted and renamed files ([`hooks/gate.py::642`](../hooks/gate.py#L642)). Outside git, every edited file that still exists counts.
+3. Some of those files are **pending**: they have no reviewed snapshot, or their bytes differ from it ([`hooks/gate.py::270`](../hooks/gate.py#L270)). The state is one snapshot per file, not one fingerprint for the whole set, so after a review an edit to one file makes only that file pending.
+4. The pending files changed by at least `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` lines (default 5) in total: lines added plus lines removed, counted against each file's last reviewed snapshot, else its content at `HEAD`, else nothing ([`hooks/gate.py::329`](../hooks/gate.py#L329), [`hooks/gate.py::350`](../hooks/gate.py#L350)). A smaller change lets Claude stop, records nothing and stays pending, so later edits add to it. `0` reviews every change.
 
-Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names only the pending files, lists the files reviewed earlier and unchanged (not to be reviewed again), and tells Claude to run `python-dev-toolkit:ai-code-validator` on them with the user's request as the spec, using the exact `gate.py validate` command it gives (with `--project`, so it works from any working directory) ([`hooks/gate.py::538`](../hooks/gate.py#L538)). A file that has a snapshot was reviewed earlier in the session, so its review is a **re-check**: the reason says so, asks Claude to tell the validator which earlier findings the edits were meant to fix and to have it verify each one and review only what changed since ([`hooks/gate.py::270`](../hooks/gate.py#L270)). When some files are re-checks and some are new, it names each group. Claude is told to fix the gaps that belong to this task and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ([`hooks/gate.py::577`](../hooks/gate.py#L577)).
+Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names only the pending files, lists the files reviewed earlier and unchanged (not to be reviewed again), and tells Claude to run `python-dev-toolkit:ai-code-validator` on them with the user's request as the spec, using the exact `gate.py validate` command it gives (with `--project`, so it works from any working directory) ([`hooks/gate.py::668`](../hooks/gate.py#L668)). A file that has a snapshot was reviewed earlier in the session, so its review is a **re-check**: the reason says so, asks Claude to tell the validator which earlier findings the edits were meant to fix and to have it verify each one and review only what changed since ([`hooks/gate.py::276`](../hooks/gate.py#L276)). When some files are re-checks and some are new, it names each group. Claude is told to fix the gaps that belong to this task and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ([`hooks/gate.py::707`](../hooks/gate.py#L707)).
 
-**A review in flight does not block.** Claude Code starts the validator in the background, so Claude ends its turn to wait, and the Stop hook used to block that turn: three of five blocks in a real session came 5 to 38 s after Claude had started a validator, each costing a turn that said "still waiting". `review-start` ([`hooks/gate.py::618`](../hooks/gate.py#L618)) runs on SubagentStart for the validator. It creates `inflight/<agent_id>/` and keeps each pending file as it is at that moment. While a record younger than 15 minutes exists ([`hooks/gate.py::292`](../hooks/gate.py#L292)), `stop` lets Claude stop without a block and without recording anything ([`hooks/gate.py::557`](../hooks/gate.py#L557)). `review-stop` ([`hooks/gate.py::634`](../hooks/gate.py#L634)) runs on SubagentStop and moves those snapshots into `reviewed-files/`, so a review counts as done when the validator ends, and for the state it was started on. A file edited after the start stays pending and is re-checked later. A validator that ended with an empty final message records nothing. If the two events carry different ids, the only review in flight is used. If the events never arrive, nothing changes from before: there is no record, so the hook blocks and accepts as described next. The payload fields come from the hooks reference (`agent_id`, `agent_type`, `last_assistant_message`); that the events fire for background subagents and that the ids match are not documented, so the code does not rely on either.
+**A review in flight does not block.** Claude Code starts the validator in the background, so Claude ends its turn to wait, and the Stop hook used to block that turn: three of five blocks in a real session came 5 to 38 s after Claude had started a validator, each costing a turn that said "still waiting". `review-start` ([`hooks/gate.py::748`](../hooks/gate.py#L748)) runs on SubagentStart for the validator. It creates `inflight/<agent_id>/` and keeps each pending file as it is at that moment. While a record younger than 15 minutes exists ([`hooks/gate.py::298`](../hooks/gate.py#L298)), `stop` lets Claude stop without a block and without recording anything ([`hooks/gate.py::687`](../hooks/gate.py#L687)). `review-stop` ([`hooks/gate.py::764`](../hooks/gate.py#L764)) runs on SubagentStop and moves those snapshots into `reviewed-files/`, so a review counts as done when the validator ends, and for the state it was started on. A file edited after the start stays pending and is re-checked later. A validator that ended with an empty final message records nothing. If the two events carry different ids, the only review in flight is used. If the events never arrive, nothing changes from before: there is no record, so the hook blocks and accepts as described next. The payload fields come from the hooks reference (`agent_id`, `agent_type`, `last_assistant_message`); that the events fire for background subagents and that the ids match are not documented, so the code does not rely on either.
 
-**How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves a snapshot of every pending file and lets Claude stop ([`hooks/gate.py::561`](../hooks/gate.py#L561)). It asks again only if one of those files changes after that, and by enough lines.
+**How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves a snapshot of every pending file and lets Claude stop ([`hooks/gate.py::691`](../hooks/gate.py#L691)). It asks again only if one of those files changes after that, and by enough lines.
 
-**`gate.py validate`: the evidence in one call.** [`hooks/gate.py::1398`](../hooks/gate.py#L1398) is not a hook. The validator runs it from a shell: `gate.py validate [--session <id>] [--project <dir>] [--] <files>`. It takes arguments, not hook JSON, and runs even with `PYTHON_DEV_TOOLKIT_HOOKS=off`. It never installs anything and exits 0 whenever it printed a report. [`hooks/gate.py::1276`](../hooks/gate.py#L1276) runs these in parallel threads, each with the 60 s step limit: the diff since the last review (with `--session`) or `HEAD`, the changed modules' tests with `-W error`, ruff with the extra rules, `ruff format --check`, `ty check`, and a PyPI lookup of each dependency added to `pyproject.toml` since `HEAD`. Then it runs the whole suite, only if the module tests passed. Every step ends as `passed`, `failed` with the output, or `not run: <reason>` (tool missing, timed out, no network, no tests): a step is `passed` only if it ran and exited cleanly ([`hooks/gate.py::1136`](../hooks/gate.py#L1136)). The report starts with `gate validate report v1`.
+**`gate.py validate`: the evidence in one call.** [`hooks/gate.py::1528`](../hooks/gate.py#L1528) is not a hook. The validator runs it from a shell: `gate.py validate [--session <id>] [--project <dir>] [--] <files>`. It takes arguments, not hook JSON, and runs even with `PYTHON_DEV_TOOLKIT_HOOKS=off`. It never installs anything and exits 0 whenever it printed a report. [`hooks/gate.py::1406`](../hooks/gate.py#L1406) runs these in parallel threads, each with the 60 s step limit: the diff since the last review (with `--session`) or `HEAD`, the changed modules' tests with `-W error`, ruff with the extra rules, `ruff format --check`, `ty check`, and a PyPI lookup of each dependency added to `pyproject.toml` since `HEAD`. Then it runs the whole suite, only if the module tests passed. Every step ends as `passed`, `failed` with the output, or `not run: <reason>` (tool missing, timed out, no network, no tests): a step is `passed` only if it ran and exited cleanly ([`hooks/gate.py::1266`](../hooks/gate.py#L1266)). The report starts with `gate validate report v1`.
 
 ```mermaid
 stateDiagram-v2
@@ -529,13 +559,13 @@ stateDiagram-v2
     Committed --> Committed: Stop allowed
 ```
 
-**Reading git safely.** `changed_files` asks `git rev-parse --show-toplevel` whether this is a git repo, then runs `git status --porcelain -z --untracked-files=all -- <edited paths>` ([`hooks/gate.py::521`](../hooks/gate.py#L521)). The `-z` output gives raw paths, so names with spaces or non-ASCII letters are not quoted or escaped. A rename or copy entry is followed by its original path, which the loop skips ([`hooks/gate.py::508`](../hooks/gate.py#L508)). Paths are compared after `resolve()` against the repo's top level, so a project that is a subfolder of a repo works.
+**Reading git safely.** `changed_files` asks `git rev-parse --show-toplevel` whether this is a git repo, then runs `git status --porcelain -z --untracked-files=all -- <edited paths>` ([`hooks/gate.py::651`](../hooks/gate.py#L651)). The `-z` output gives raw paths, so names with spaces or non-ASCII letters are not quoted or escaped. A rename or copy entry is followed by its original path, which the loop skips ([`hooks/gate.py::638`](../hooks/gate.py#L638)). Paths are compared after `resolve()` against the repo's top level, so a project that is a subfolder of a repo works.
 
 **What "reviewed" means.** The hook can't see whether the validator ran; it trusts that Claude acted on the block. "Reviewed" means "Claude was asked once for this state of this file and chose to stop". That trade keeps the hook simple and loop-free; see [section 18](#18-known-limits-and-sharp-edges).
 
 ## 13. Session state on disk
 
-All state lives under `CLAUDE_PLUGIN_DATA/gate/`, or the system temp folder's `python-dev-toolkit/gate/` when the variable is missing ([`hooks/gate.py::174`](../hooks/gate.py#L174)). [`hooks/gate.py::180`](../hooks/gate.py#L180) creates one folder per session:
+All state lives under `CLAUDE_PLUGIN_DATA/gate/`, or the system temp folder's `python-dev-toolkit/gate/` when the variable is missing ([`hooks/gate.py::180`](../hooks/gate.py#L180)). [`hooks/gate.py::186`](../hooks/gate.py#L186) creates one folder per session:
 
 ```text
 $CLAUDE_PLUGIN_DATA/gate/
@@ -552,9 +582,9 @@ $CLAUDE_PLUGIN_DATA/gate/
                                 # mcp__server__tool, mcp__server__* or Artifact
 ```
 
-- **One marker file per edited path** ([`hooks/gate.py::215`](../hooks/gate.py#L215)). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
-- **Atomic writes with a temp file of their own** ([`hooks/gate.py::202`](../hooks/gate.py#L202)): `mkstemp` in the same folder, then `os.replace`, so two writers never share a temp name and a reader never sees half a file.
-- **Cleanup by age.** Every call removes session folders older than seven days ([`hooks/gate.py::84`](../hooks/gate.py#L84)) and touches its own folder so an active session never ages out ([`hooks/gate.py::198`](../hooks/gate.py#L198)).
+- **One marker file per edited path** ([`hooks/gate.py::221`](../hooks/gate.py#L221)). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
+- **Atomic writes with a temp file of their own** ([`hooks/gate.py::208`](../hooks/gate.py#L208)): `mkstemp` in the same folder, then `os.replace`, so two writers never share a temp name and a reader never sees half a file.
+- **Cleanup by age.** Every call removes session folders older than seven days ([`hooks/gate.py::90`](../hooks/gate.py#L90)) and touches its own folder so an active session never ages out ([`hooks/gate.py::204`](../hooks/gate.py#L204)).
 
 ## 14. The three layers of validation, together
 
@@ -612,9 +642,9 @@ The `codehealth` job covers the other plugin only. The [`.github/workflows/check
 
 **Add a standing rule.** Add a bullet to [`hooks/standing-rules.md`](../hooks/standing-rules.md), worded as a fact about the user. Keep the file short, since it is added to every session and every subagent. If the rule shapes what a skill produces, also write it into that skill, so it holds when `PYTHON_DEV_TOOLKIT_RULES` is off.
 
-**Add an edit check.** Add a step in [`hooks/gate.py::429`](../hooks/gate.py#L429) after the ty step: find the tool with `tool()`, run it with `run()`, append to `failures` on a non-zero exit. Keep the rules the existing steps follow: the project's own copy or `PATH`, skip silently when missing, no shell, output through `tail()`. If the step can be slow, check that the steps' worst case stays under the hook timeout in [`hooks/hooks.json::98`](../hooks/hooks.json#L98). Add a test to [`tests/test_gate.py`](../tests/test_gate.py) with a stand-in tool on `PATH`, as the existing tests do with [`tests/test_gate.py::58`](../tests/test_gate.py#L58).
+**Add an edit check.** Add a step in [`hooks/gate.py::443`](../hooks/gate.py#L443) after the ty step: find the tool with `tool()`, run it with `run()`, append to `failures` on a non-zero exit. Keep the rules the existing steps follow: the project's own copy or `PATH`, skip silently when missing, no shell, output through `tail()`. If the step can be slow, check that the steps' worst case stays under the hook timeout in [`hooks/hooks.json::98`](../hooks/hooks.json#L98). Add a test to [`tests/test_gate.py`](../tests/test_gate.py) with a stand-in tool on `PATH`, as the existing tests do with [`tests/test_gate.py::58`](../tests/test_gate.py#L58).
 
-**Add a hook event.** Add the event to `hooks.json` with `gate.py <mode>`, add the mode to `main()`, and decide whether `PYTHON_DEV_TOOLKIT_HOOKS` turns it off (place it after [`hooks/gate.py::1449`](../hooks/gate.py#L1449)) or it gets its own switch (place it before, as `context` does).
+**Add a hook event.** Add the event to `hooks.json` with `gate.py <mode>`, add the mode to `main()`, and decide whether `PYTHON_DEV_TOOLKIT_HOOKS` turns it off (place it after [`hooks/gate.py::1582`](../hooks/gate.py#L1582)) or it gets its own switch (place it before, as `context` does).
 
 **Change what the validator does.** Change the checklist in `ai-code-test-gaps` when the change is about what a review looks for, since the agent, the skill's users and `code-health` all read it. Change [`agents/ai-code-validator.md`](../agents/ai-code-validator.md) only for how it runs as a reviewer: inputs, commands, return format.
 
@@ -633,7 +663,7 @@ Options for where a new piece of behaviour goes, and the recommendation:
 
 Found while writing this document. The first and seventh are fixed; the rest are documented with a recommendation.
 
-**1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ([`hooks/gate.py::470`](../hooks/gate.py#L470)), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: [`tests/test_gate.py::103`](../tests/test_gate.py#L103).
+**1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ([`hooks/gate.py::484`](../hooks/gate.py#L484)), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: [`tests/test_gate.py::103`](../tests/test_gate.py#L103).
 
 **2. A global ruff applies its defaults to projects that don't use ruff.** When a project has no ruff of its own but one is on `PATH`, the edit hook runs it with ruff's default rules and format, which can fight a project formatted with black at another line length.
 
@@ -654,7 +684,7 @@ Found while writing this document. The first and seventh are fixed; the rest are
 
 **6. Small doc drift.** The README's layout block lists `hooks.json` as "PostToolUse (Edit, Write) and Stop hooks" and leaves out `standing-rules.md`, and the `ai-code-test-gaps` skill speaks of "two hooks" (it means the two that run its checks). Updated in the README with this document; the skill's wording is accurate for its scope.
 
-**7. Fixed: the plugin's own switches predated the two-way env var rule.** `PYTHON_DEV_TOOLKIT_HOOKS` and `PYTHON_DEV_TOOLKIT_RULES` took `off` and `PYTHON_DEV_TOOLKIT_MUTMUT` took `1`, though each has only two values. The user chose, on 2026-12-14, to add true/false names and keep reading the old ones: `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, `PYTHON_DEV_TOOLKIT_RULES_IS_ON` and `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON`, read by [`hooks/gate.py::129`](../hooks/gate.py#L129) (section 9), with the old names used only when the new one is unset, so no repo that set them changes behaviour. Tested in [`tests/test_gate.py::565`](../tests/test_gate.py#L565). The `code-health` plugin's `CODEHEALTH_GATE=warn|fail` got the same treatment as `CODEHEALTH_GATE_IS_FAIL`.
+**7. Fixed: the plugin's own switches predated the two-way env var rule.** `PYTHON_DEV_TOOLKIT_HOOKS` and `PYTHON_DEV_TOOLKIT_RULES` took `off` and `PYTHON_DEV_TOOLKIT_MUTMUT` took `1`, though each has only two values. The user chose, on 2026-12-14, to add true/false names and keep reading the old ones: `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, `PYTHON_DEV_TOOLKIT_RULES_IS_ON` and `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON`, read by [`hooks/gate.py::135`](../hooks/gate.py#L135) (section 9), with the old names used only when the new one is unset, so no repo that set them changes behaviour. Tested in [`tests/test_gate.py::647`](../tests/test_gate.py#L647). The `code-health` plugin's `CODEHEALTH_GATE=warn|fail` got the same treatment as `CODEHEALTH_GATE_IS_FAIL`.
 
 ## 19. Quick index for agents
 
@@ -667,18 +697,21 @@ Found while writing this document. The first and seventh are fixed; the rest are
 | Change how architecture references are written or built | [`skills/architecture-reference/SKILL.md`](../skills/architecture-reference/SKILL.md), [`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py) |
 | Add or change a standing rule | [`hooks/standing-rules.md`](../hooks/standing-rules.md) |
 | Change which events run the hooks, or their timeouts | [`hooks/hooks.json`](../hooks/hooks.json) |
-| Change an off switch or how it is read | [`hooks/gate.py::112`](../hooks/gate.py#L112), [`hooks/gate.py::129`](../hooks/gate.py#L129) |
-| Change the checks after an edit | [`hooks/gate.py::429`](../hooks/gate.py#L429) |
-| Change which tests run for a module | [`hooks/gate.py::402`](../hooks/gate.py#L402) |
-| Change how tools are found | [`hooks/gate.py::363`](../hooks/gate.py#L363) |
-| Change when Claude is asked for a review | [`hooks/gate.py::547`](../hooks/gate.py#L547), [`hooks/gate.py::512`](../hooks/gate.py#L512) |
-| Change the review request text | [`hooks/gate.py::597`](../hooks/gate.py#L597) |
-| Change where state is kept | [`hooks/gate.py::180`](../hooks/gate.py#L180) |
+| Change an off switch or how it is read | [`hooks/gate.py::118`](../hooks/gate.py#L118), [`hooks/gate.py::135`](../hooks/gate.py#L135) |
+| Change the checks after an edit | [`hooks/gate.py::443`](../hooks/gate.py#L443) |
+| Change or add a dangerous-code rule | [`hooks/script-danger-rules.toml`](../hooks/script-danger-rules.toml), with a fixture in `tests/fixtures/scripts/dangerous/` |
+| Change how scripts are read or suppressions work | [`hooks/script_scan.py::236`](../hooks/script_scan.py#L236), [`hooks/script_scan.py::171`](../hooks/script_scan.py#L171) |
+| Change what the edit hook does with script findings | [`hooks/gate.py::579`](../hooks/gate.py#L579) |
+| Change which tests run for a module | [`hooks/gate.py::416`](../hooks/gate.py#L416) |
+| Change how tools are found | [`hooks/gate.py::369`](../hooks/gate.py#L369) |
+| Change when Claude is asked for a review | [`hooks/gate.py::677`](../hooks/gate.py#L677), [`hooks/gate.py::642`](../hooks/gate.py#L642) |
+| Change the review request text | [`hooks/gate.py::727`](../hooks/gate.py#L727) |
+| Change where state is kept | [`hooks/gate.py::186`](../hooks/gate.py#L186) |
 | Approve another MCP server, or keep a tool asking | [`hooks/approved-mcp-servers.json`](../hooks/approved-mcp-servers.json) and [`SECURITY.md`](../SECURITY.md), together |
-| Change what the commit secret scan checks or how it answers | [`hooks/gate.py::920`](../hooks/gate.py#L920), [`hooks/gate.py::806`](../hooks/gate.py#L806) |
+| Change what the commit secret scan checks or how it answers | [`hooks/gate.py::1050`](../hooks/gate.py#L1050), [`hooks/gate.py::936`](../hooks/gate.py#L936) |
 | Change which secrets gitleaks catches, or the `FAKEFAKEFAKE` allowlist | [`skills/ci-checks/templates/gitleaks.toml`](../skills/ci-checks/templates/gitleaks.toml) and [`.gitleaks.toml`](../.gitleaks.toml), together (a test keeps them identical) |
-| Change how approvals or session-only allows are decided | [`hooks/gate.py::746`](../hooks/gate.py#L746), [`hooks/gate.py::991`](../hooks/gate.py#L991) |
-| Change when the mod asks in Claude Code's place, or its answers | [`hooks/register.mjs::26`](../hooks/register.mjs#L26), [`hooks/gate.py::1092`](../hooks/gate.py#L1092) |
+| Change how approvals or session-only allows are decided | [`hooks/gate.py::876`](../hooks/gate.py#L876), [`hooks/gate.py::1121`](../hooks/gate.py#L1121) |
+| Change when the mod asks in Claude Code's place, or its answers | [`hooks/register.mjs::26`](../hooks/register.mjs#L26), [`hooks/gate.py::1222`](../hooks/gate.py#L1222) |
 | Change a project template | `skills/<skill>/templates/` |
 | Change CI | [`.github/workflows/checks.yml`](../.github/workflows/checks.yml) |
 

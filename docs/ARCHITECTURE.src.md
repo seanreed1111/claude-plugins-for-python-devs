@@ -427,9 +427,10 @@ Tested in {{tests/test_secret_scan_hook.py}} with a stand-in `gitleaks` that rec
 The dispatch order is the design:
 
 1. {{hooks/gate.py|if mode == "context":}} goes first, before the checks' off switch, so turning the checks off keeps the rules.
-2. {{hooks/gate.py|if mode == "secret-scan":}} goes next, also before that switch, so turning the checks off keeps the secret scan. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN`, read with {{hooks/gate.py|def setting(}} and true only for `true` in any case.
-3. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
-4. Unknown modes return 0.
+2. {{hooks/gate.py|if mode == "edit" and is_script_edit(payload):}} sends an edit of a shell or PowerShell script to the dangerous-code scan ([section 11](#11-the-edit-hook-checks-after-every-python-edit)), before the hooks' off switch, so `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn the scan off. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN` ({{hooks/gate.py|def script_scan_skipped(}}).
+3. {{hooks/gate.py|if mode == "secret-scan":}} goes next, also before that switch, so turning the checks off keeps the secret scan. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN`, read with {{hooks/gate.py|def setting(}} and true only for `true` in any case.
+4. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
+5. Unknown modes return 0.
 
 **Reading a switch.** {{hooks/gate.py|def setting(}} looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. {{hooks/gate.py|def is_on(}} reads an on/off switch: `<NAME>_IS_ON` set to `true` or `false` (any case) decides, and any other value is ignored. When it is unset, the older `<NAME>` still counts as it did before the switches were booleans: for HOOKS and RULES, one of {{hooks/gate.py|OFF_VALUES = }} (`0`, `off`, `false`, `no`) turns them off; for MUTMUT, `1` turns it on. So the new name wins over the old one wherever each is set.
 
@@ -438,6 +439,7 @@ The dispatch order is the design:
 | `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_HOOKS=off`) | true | `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` return at once |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_RULES=off`) | true | `context` adds nothing |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` (older: `PYTHON_DEV_TOOLKIT_MUTMUT=1`) | false | The Stop hook's request also asks for mutmut on the changed modules |
+| `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` | false | `edit` skips the dangerous-code scan of `.sh`, `.bash`, `.ps1`, `.psm1` and `.psd1` files. Only `true` (any case) skips; any other value scans |
 | `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true` | false | `secret-scan` returns at once, so commits aren't scanned. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` doesn't turn the scan off |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
 
@@ -486,9 +488,37 @@ The pieces:
 - **Which tests.** {{hooks/gate.py|def tests_for(}} picks the edited file itself if it is a test (`test_*.py` or `*_test.py`, {{hooks/gate.py|def is_test_file(}}), else `test_<name>.py` or `<name>_test.py` next to the module, in its own `tests/` folder (where `test_<name>_*.py` counts too, for behaviour specs), or anywhere under a top-level `tests/` or `test/`. It does not import anything or ask pytest to collect.
 - **The checks.** ruff check with concise output ({{hooks/gate.py|"check", "--quiet", "--output-format", "concise"}}), ruff format check ({{hooks/gate.py|"format", "--check", "--quiet"}}), ty ({{hooks/gate.py|run([*ty, "check", str(path)], project)}}) and pytest with `-x` and the cache plugin off. Each step has a 60-second limit ({{hooks/gate.py|STEP_TIMEOUT = }}), and the hook's own limit is 300 seconds, so four slow steps can't hit the hook timeout.
 - **Two pytest exits are not failures.** Exit 5 means no tests were collected, and "No module named pytest" means the interpreter has no pytest to run them with ({{hooks/gate.py|"No module named pytest" in out|1}}, {{hooks/gate.py|elif code not in (0, 5)}}).
-- **Feedback.** Failures are joined, each trimmed to its last 3,000 characters ({{hooks/gate.py|OUTPUT_LIMIT = }}, {{hooks/gate.py|def tail(}}), and printed to stderr with exit 2 ({{hooks/gate.py|return 2}}). The message tells Claude to fix them or say why not, and that failing tests are expected while it writes tests before code.
+- **Feedback.** Failures are joined, each trimmed to its last 3,000 characters ({{hooks/gate.py|OUTPUT_LIMIT = }}, {{hooks/gate.py|def tail(}}), and printed to stderr with exit 2 ({{hooks/gate.py|return 2|1}}). The message tells Claude to fix them or say why not, and that failing tests are expected while it writes tests before code.
 
 Subprocesses run with fixed tool paths, file paths as the only arguments, and no shell ({{hooks/gate.py|def run(}}).
+
+### Scripts: the dangerous-code scan
+
+An `Edit` or `Write` of a `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` file goes to {{hooks/gate.py|def edit_script(}} instead of `edit`. It loads {{hooks/script_scan.py}} by file path ({{hooks/gate.py|def load_script_scan(}}), so the scanner is one stdlib-only module that both the hook and CI run, and its rules from {{hooks/script-danger-rules.toml}}.
+
+```mermaid
+flowchart TD
+    A["PostToolUse: Edit or Write<br/>of a .sh .bash .ps1 .psm1 .psd1"] --> B{"PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN<br/>= true?"}
+    B -- yes --> Z0["exit 0"]
+    B -- no --> C["decode: UTF-16 or UTF-8 BOM, else UTF-8"]
+    C --> D["suppressions: allow[ID] reason<br/>on the line or the line above"]
+    D --> E["raw rules on each physical line"]
+    D --> F["logical lines: comments dropped,<br/>continuations joined;<br/>PowerShell normalized"]
+    F --> G["normalized rules on each logical line"]
+    E --> H{"worst unsuppressed finding"}
+    G --> H
+    H -- "high or critical" --> Z2["exit 2: findings and<br/>linter warnings on stderr"]
+    H -- "medium, or linter warnings" --> Z1["exit 0 with additionalContext"]
+    H -- none --> Z3["exit 0"]
+```
+
+- **Rules are data.** Each `[[rule]]` has an id (`SH001` to `SH013`, `PS001` to `PS013`), a shell, a severity (`medium`, `high`, `critical`), a stage and a Python regex. {{hooks/script_scan.py|def load_rules(}} refuses the whole file, with exit 2 from the hook and the CLI, when an entry has an unknown shell, severity or stage, a malformed id, a regex that doesn't compile, or the same id and pattern twice. Two entries may share an id with different patterns and severities (`SH002`, `PS006`: deleting `/` is critical, deleting an unguarded `$VAR/` is high).
+- **Two stages.** `normalized` rules see logical lines from {{hooks/script_scan.py|def logical_lines(}}: full-line comments and PowerShell `<# #>` blocks dropped, lines ending in `\` or a backtick joined, keeping the first line's number. For PowerShell the line is then lower-cased, backticks inside words are removed and the common aliases are expanded ({{hooks/script_scan.py|def normalize_ps(}}, {{hooks/script_scan.py|PS_ALIASES = }}). `raw` rules see each physical line as written; only `PS009` (obfuscation by backticks or string-built names) needs that, since normalizing would remove the very thing it looks for.
+- **One finding per rule per line.** {{hooks/script_scan.py|def scan_text(}} keeps the worst severity when both entries of a rule match the same line.
+- **Suppressions.** {{hooks/script_scan.py|def suppressions(}} reads `# python-dev-toolkit: allow[ID, ...] reason`. Without a reason it does not apply and adds `SCAN003`. A suppressed finding is kept, marked suppressed, and printed, so CI shows every one.
+- **Scanner findings.** `SCAN001` (file over 1 MB, not scanned), `SCAN002` (unreadable) and `SCAN003` are medium, so they never block.
+- **Linters ride along.** {{hooks/gate.py|def linter_warnings(}} adds ShellCheck warnings (`--severity=warning`) or PSScriptAnalyzer warnings (through `pwsh`, {{hooks/gate.py|PSSA_TIMEOUT = }} seconds) when the tool is installed. Their warnings never block on their own; a missing tool or a timeout adds nothing.
+- **The CLI.** {{hooks/script_scan.py|def check(}} scans files and folders for CI: exit 1 on a high or critical finding, exit 2 on a usage error, `--exclude` globs on the path relative to the current folder, `::error`/`::warning` annotations and a Markdown table in `GITHUB_STEP_SUMMARY` under GitHub Actions.
 
 ## 12. The Stop hook: one review per state of the code
 
@@ -666,6 +696,9 @@ Found while writing this document. The first and seventh are fixed; the rest are
 | Change which events run the hooks, or their timeouts | {{hooks/hooks.json}} |
 | Change an off switch or how it is read | {{hooks/gate.py|def setting(}}, {{hooks/gate.py|def is_on(}} |
 | Change the checks after an edit | {{hooks/gate.py|def edit(}} |
+| Change or add a dangerous-code rule | {{hooks/script-danger-rules.toml}}, with a fixture in `tests/fixtures/scripts/dangerous/` |
+| Change how scripts are read or suppressions work | {{hooks/script_scan.py|def scan_text(}}, {{hooks/script_scan.py|def suppressions(}} |
+| Change what the edit hook does with script findings | {{hooks/gate.py|def edit_script(}} |
 | Change which tests run for a module | {{hooks/gate.py|def tests_for(}} |
 | Change how tools are found | {{hooks/gate.py|def tool(}} |
 | Change when Claude is asked for a review | {{hooks/gate.py|def stop(}}, {{hooks/gate.py|def changed_files(}} |

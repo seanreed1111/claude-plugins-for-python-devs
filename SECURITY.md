@@ -11,6 +11,7 @@ This policy covers the plugins in this repository: which MCP servers and tools `
 - [Changing the approved list](#changing-the-approved-list)
 - [Why a hook, and not settings rules](#why-a-hook-and-not-settings-rules)
 - [Secrets in commits](#secrets-in-commits)
+- [Dangerous-code scan for scripts](#dangerous-code-scan-for-scripts)
 
 ## Reporting a vulnerability
 
@@ -123,3 +124,16 @@ Before Claude runs `git commit`, a `PreToolUse` hook (`gate.py secret-scan`) sca
 A fake secret in a test must contain `FAKEFAKEFAKE`. The config's one allowlist lets a value through only when the value itself contains that marker; a file path or comment with the marker excuses nothing. With no gitleaks installed, you're asked whether to commit unchecked.
 
 This guards commits Claude makes with its `Bash` tool. It doesn't see commits you make yourself or ones a script makes, so this repo's CI and the `ci-checks` template also run gitleaks over the whole history. `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true` turns the hook off in a repo; `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` doesn't.
+
+## Dangerous-code scan for scripts
+
+After Claude edits or writes a `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` file, the edit hook runs [`hooks/script_scan.py`](hooks/script_scan.py) on it. The scanner needs only Python 3.11 or later and reads its rules from [`hooks/script-danger-rules.toml`](hooks/script-danger-rules.toml): 13 rules for shell scripts (`SH001` to `SH013`) and 13 for PowerShell (`PS001` to `PS013`).
+
+- **What it looks for:** a download piped into a shell or `Invoke-Expression`, encoded or obfuscated commands, recursive deletes of `/`, `~` or an unguarded variable, secrets read and sent over the network, reverse shells, disk wipes, persistence (shell profiles, cron, scheduled tasks, Run keys), turning off TLS checks or Defender, force pushes to `main`, and hiding the tracks afterwards.
+- **How it reads PowerShell:** lower-case, with backticks inside names removed and the common aliases (`iex`, `irm`, `iwr` and others) expanded, so `I`e`X` and `IEX` are caught. Lines joined with `\` or a backtick are read as one line, and full-line comments are skipped.
+- **What happens:** a critical or high finding sends the file's findings back to Claude, which changes the code or tells you why it is needed. A medium finding is a note in Claude's context. Nothing is deleted or rewritten by the hook.
+- **Allowing a line on purpose:** add `# python-dev-toolkit: allow[SH001] <reason>` at the end of the line, or alone on the line above it. Several ids go in one bracket, `allow[SH001, SH009]`. The reason is required: a suppression without one does not apply and is itself reported as `SCAN003`. Suppressed findings are still printed, so a reviewer sees each one.
+- **From the command line:** `python3 hooks/script_scan.py check [--exclude GLOB] PATH...` scans files and folders, exits 1 on a high or critical finding and 2 on a usage error or a bad rules file.
+- **Turning it off:** set `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` in the environment or in the `env` block of the repository's `.claude/settings.json`. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn it off. That is a change from before the scan existed: a repository with the hooks off now gets script findings too, until this switch is set.
+
+The scan is a pattern check, not a sandbox. It catches common dangerous shapes in files Claude writes; it does not see commands Claude runs directly, and a determined author can hide code from any list of patterns.

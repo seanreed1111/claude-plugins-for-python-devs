@@ -6,7 +6,10 @@ file) to Claude's context. Turn it off in one repo with `PYTHON_DEV_TOOLKIT_RULE
 
 `gate.py edit` runs on PostToolUse for Edit and Write. For a `.py` file it runs ruff, ty and the
 file's tests with the project's own tools, and feeds any failure back to Claude. It also records
-the file as edited in this session.
+the file as edited in this session. For a `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` file it scans for
+dangerous code with `script_scan.py` (rules in `script-danger-rules.toml`), plus ShellCheck or
+PSScriptAnalyzer when installed: a high or critical finding fails the check, medium findings and linter
+warnings are a note for Claude. SECURITY.md describes the rules and the inline suppression.
 
 `gate.py stop` runs on Stop. If Python files edited in this session still differ from HEAD and
 haven't been reviewed in their current state, it blocks the stop once and asks Claude to run the
@@ -41,7 +44,9 @@ list keeps asking about) and records a "Yes, for this session" in the same file 
 `/python-dev-toolkit:allow-for-session`.
 
 All of these are on by default and return at once when there is nothing to check. Turn them off in one
-repo with `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`. Each switch is read from the environment or from the
+repo with `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`. The script scan has its own switch:
+`PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` turns it off, and `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`
+does not (a change from before the scan existed, when that switch turned off every check). Each switch is read from the environment or from the
 `env` block of the repo's `.claude/settings.json` or `.claude/settings.local.json`. On/off switches
 take `true` or `false`; the older names without `_IS_ON` (`PYTHON_DEV_TOOLKIT_HOOKS=off`,
 `PYTHON_DEV_TOOLKIT_RULES=off`, `PYTHON_DEV_TOOLKIT_MUTMUT=1`) are still read when the new one is unset.
@@ -55,6 +60,7 @@ import argparse
 import concurrent.futures
 import difflib
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -371,7 +377,14 @@ def tool(project: Path, name: str) -> list[str] | None:
     return [found] if found else None
 
 
-def run(command: list[str], cwd: Path) -> tuple[int, str]:
+def run(
+    command: list[str],
+    cwd: Path,
+    *,
+    timeout: float = STEP_TIMEOUT,
+    env: dict[str, str] | None = None,
+) -> tuple[int, str]:
+    """Run a command; `env` adds variables to this process's environment for it."""
     try:
         # Fixed tool paths; the only arguments are file paths, and no shell is involved.
         done = subprocess.run(
@@ -381,11 +394,12 @@ def run(command: list[str], cwd: Path) -> tuple[int, str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=STEP_TIMEOUT,
+            timeout=timeout,
             check=False,
+            env={**os.environ, **env} if env else None,
         )
     except subprocess.TimeoutExpired:
-        return 1, f"timed out after {STEP_TIMEOUT}s"
+        return 1, f"timed out after {timeout:g}s"
     except OSError as exc:
         return 1, str(exc)
     return done.returncode, (done.stdout + done.stderr).rstrip()
@@ -494,6 +508,122 @@ def edit(payload: dict, project: Path) -> int:
         file=sys.stderr,
     )
     return 2
+
+
+# Script scan (PostToolUse for .sh and .ps1 edits). Its own switch: HOOKS_IS_ON=false leaves it on.
+
+SCRIPT_SCAN_SWITCH = "PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN"
+PSSA_TIMEOUT = 30
+PSSA_COMMAND = (
+    "$ErrorActionPreference = 'Stop'; "
+    "Invoke-ScriptAnalyzer -Path $env:PDT_SCAN_PATH -Severity Warning,Error | "
+    "ForEach-Object { '{0}:{1}: {2} {3}: {4}' -f $_.ScriptName, $_.Line, $_.RuleName, $_.Severity, $_.Message }"
+)
+SHELLCHECK_LINE = re.compile(r"^.+?:\d+:\d+: \w+: .+$")
+
+
+def load_script_scan():
+    """hooks/script_scan.py, loaded by path so it works however gate.py was started."""
+    module = sys.modules.get("script_scan")
+    if module is None:
+        spec = importlib.util.spec_from_file_location(
+            "script_scan", Path(__file__).with_name("script_scan.py")
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError("hooks/script_scan.py is missing")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["script_scan"] = module
+        spec.loader.exec_module(module)
+    return module
+
+
+def script_scan_skipped(project: Path) -> bool:
+    """True only when PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN is `true`; any other value scans."""
+    return (setting(project, SCRIPT_SCAN_SWITCH) or "").strip().lower() == "true"
+
+
+def is_script_edit(payload: dict) -> bool:
+    """An Edit or Write of a .sh, .bash, .ps1, .psm1 or .psd1 file."""
+    raw = str((payload.get("tool_input") or {}).get("file_path") or "")
+    return bool(raw) and load_script_scan().shell_for(raw) is not None
+
+
+def linter_warnings(project: Path, path: Path, shell: str) -> list[str]:
+    """ShellCheck or PSScriptAnalyzer warnings when the tool is installed. A missing tool or module, a
+    failure with no findings, or a timeout adds nothing. Never changes the hook's exit code."""
+    if shell == "sh":
+        shellcheck = tool(project, "shellcheck")
+        if not shellcheck:
+            return []
+        code, out = run(
+            [*shellcheck, "--severity=warning", "--format=gcc", str(path)], project
+        )
+        if code not in (0, 1):
+            return []
+        return [line for line in out.splitlines() if SHELLCHECK_LINE.match(line)]
+    pwsh = tool(project, "pwsh")
+    if not pwsh:
+        return []
+    # The path goes in through the environment, never into the command string.
+    code, out = run(
+        [*pwsh, "-NoProfile", "-NonInteractive", "-Command", PSSA_COMMAND],
+        project,
+        timeout=PSSA_TIMEOUT,
+        env={"PDT_SCAN_PATH": str(path)},
+    )
+    if code:
+        return []
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def edit_script(payload: dict, project: Path) -> int:
+    """PostToolUse for a script edit: scan it for dangerous code, then run the linters if installed.
+
+    High or critical findings fail the check (exit 2, like a ruff failure); medium findings and
+    linter warnings go to Claude as a note. A clean script gives no output.
+    """
+    if script_scan_skipped(project):
+        return 0
+    raw = str((payload.get("tool_input") or {}).get("file_path") or "")
+    path = Path(raw)
+    if not path.is_absolute():
+        path = Path(payload.get("cwd") or project) / path
+    path = path.resolve()
+    if not path.is_file():
+        return 0
+    scanner = load_script_scan()
+    shell = scanner.shell_for(path)
+    try:
+        findings = scanner.scan_file(path, scanner.load_rules())
+    except ValueError as exc:
+        print(
+            f"python-dev-toolkit script scan: invalid rules file: {exc}",
+            file=sys.stderr,
+        )
+        return 2
+    active = [f for f in findings if not f.suppressed]
+    lines = [scanner.format_finding(str(path), f) for f in active]
+    warnings = linter_warnings(project, path, shell)
+    if scanner.worst(active) in ("high", "critical"):
+        print(
+            f"python-dev-toolkit script scan found dangerous code in {path}. Change it, or tell the "
+            "user why it is needed. If the user wants it on purpose, mark the line with "
+            "`# python-dev-toolkit: allow[<id>] <reason>`; CI lists every suppression.\n\n"
+            + "\n".join(lines + warnings),
+            file=sys.stderr,
+        )
+        return 2
+    if not lines and not warnings:
+        return 0
+    note = (
+        "python-dev-toolkit script scan notes for "
+        + str(path)
+        + ":\n"
+        + "\n".join(lines + warnings)
+    )
+    output = {"hookEventName": "PostToolUse", "additionalContext": note}
+    print(json.dumps({"hookSpecificOutput": output}))
+    return 0
 
 
 def porcelain_paths(out: str) -> list[str]:
@@ -1440,6 +1570,9 @@ def main() -> int:
     # The rules have their own switch, so turning the checks off keeps them.
     if mode == "context":
         return context(payload, project)
+    # The script scan has its own switch too, so turning the checks off keeps it.
+    if mode == "edit" and is_script_edit(payload):
+        return edit_script(payload, project)
     # So does the secret scan: it guards commits even when the checks are off.
     if mode == "secret-scan":
         skip = setting(project, "PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN") or ""
