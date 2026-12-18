@@ -26,7 +26,7 @@ For a reference on how the code in this repository works, use `architecture-refe
 
 - Default root: `investigations/` in the current project (create it if missing), unless `CLAUDE.md` names another docs folder.
 - Subfolder: a short kebab-case slug of the topic (e.g. `event-driven-ingestion`).
-- File: a descriptive kebab-case name (e.g. `reference-architecture.md`).
+- File: a descriptive kebab-case name (e.g. `reference-architecture.md`), and a title, that say plainly what the document is, as the user's standing rule on document names asks; never a generic name like `doc.md`, `notes`, `Untitled` or `v2`.
 - If the file already exists, don't overwrite it unless the user asked for a regeneration. Otherwise add `-2`, `-3`, and so on.
 - If the user gave a target folder, use it instead.
 
