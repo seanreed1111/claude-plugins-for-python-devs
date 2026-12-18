@@ -54,6 +54,11 @@ class ScriptScanAction(unittest.TestCase):
     def test_linters_are_pinned_and_warn_only(self) -> None:
         self.assertIn("-Version 1.25.0", self.text)
         self.assertNotIn("::error", self.text)
+        # Runners start bash with -e, so a linter's own exit 1 would fail the step.
+        shellcheck = next(
+            b for b in run_blocks(self.text) if "shellcheck --severity" in b
+        )
+        self.assertIn("set +e", shellcheck)
 
     def test_every_action_is_pinned_by_commit(self) -> None:
         uses = re.findall(r"^\s+(?:- )?uses: (\S+)", self.text, re.MULTILINE)

@@ -69,7 +69,8 @@ runs:
         SCAN_LIST: ${{ runner.temp }}/script-scan-files.txt
         SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
       run: |
-        set -uo pipefail
+        # Runners start bash with -e; a ShellCheck finding exits 1, and this step must never fail.
+        set +e -uo pipefail
         mapfile -t files < <(sed -n 's/^sh\t//p' "$SCAN_LIST")
         if [ "${#files[@]}" -eq 0 ]; then echo "No shell scripts to lint."; exit 0; fi
         archive="$RUNNER_TEMP/shellcheck-v0.12.0.linux.x86_64.tar.xz"
