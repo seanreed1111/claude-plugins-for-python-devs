@@ -56,7 +56,7 @@ class ScriptScanAction(unittest.TestCase):
         self.assertNotIn("::error", self.text)
         # Runners start bash with -e, so a linter's own exit 1 would fail the step.
         shellcheck = next(
-            b for b in run_blocks(self.text) if "shellcheck --severity" in b
+            b for b in run_blocks(self.text) if "--severity=warning --format=gcc" in b
         )
         self.assertIn("set +e", shellcheck)
 
