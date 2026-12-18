@@ -10,6 +10,7 @@ This policy covers the plugins in this repository: which MCP servers and tools `
 - [Turning approvals off](#turning-approvals-off)
 - [Changing the approved list](#changing-the-approved-list)
 - [Why a hook, and not settings rules](#why-a-hook-and-not-settings-rules)
+- [Secrets in commits](#secrets-in-commits)
 - [Dangerous-code scan for scripts](#dangerous-code-scan-for-scripts)
 
 ## Reporting a vulnerability
@@ -115,6 +116,14 @@ A plugin can't ship permission rules, so there were three ways to make an approv
 3. **Claude Code's own "don't ask again" choice**: one tool at a time, and it saves a rule that lasts.
 
 **Recommendation:** keep the hook. It's the only one of the three that applies the list everywhere the plugin is installed, and it leaves every stricter rule you set in charge. Use the session-only allow or the prompt's "Yes, for this session" for anything not on the list, and option 2 when you want a lasting approval in one repository.
+
+## Secrets in commits
+
+Before Claude runs `git commit`, a `PreToolUse` hook (`gate.py secret-scan`) scans what the commit could take in with your own [gitleaks](https://github.com/gitleaks/gitleaks) (8.30.1 is the tested version) and the repo's `.gitleaks.toml`, or the plugin's copy at [`skills/ci-checks/templates/gitleaks.toml`](skills/ci-checks/templates/gitleaks.toml). A finding stops the commit; the reason names the file, line and rule, and never the value, because the scan runs with `--redact`. The scan also ignores `gitleaks:allow` comments, so Claude can't wave its own finding through.
+
+A fake secret in a test must contain `FAKEFAKEFAKE`. The config's one allowlist lets a value through only when the value itself contains that marker; a file path or comment with the marker excuses nothing. With no gitleaks installed, you're asked whether to commit unchecked.
+
+This guards commits Claude makes with its `Bash` tool. It doesn't see commits you make yourself or ones a script makes, so this repo's CI and the `ci-checks` template also run gitleaks over the whole history. `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true` turns the hook off in a repo; `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` doesn't.
 
 ## Dangerous-code scan for scripts
 

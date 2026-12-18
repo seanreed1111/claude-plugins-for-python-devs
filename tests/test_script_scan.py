@@ -104,14 +104,9 @@ class DangerousFixtures(unittest.TestCase):
 
 
 class SafeScripts(unittest.TestCase):
-    def test_safe_fixtures_and_the_repos_own_script_raise_nothing_high_or_critical(
-        self,
-    ) -> None:
-        paths = [
-            *sorted((FIXTURES / "safe").iterdir()),
-            ROOT / "skills" / "ci-checks" / "templates" / "git-secrets-setup.sh",
-        ]
-        self.assertGreaterEqual(len(paths), 3)
+    def test_safe_fixtures_raise_nothing_high_or_critical(self) -> None:
+        paths = sorted((FIXTURES / "safe").iterdir())
+        self.assertGreaterEqual(len(paths), 2)
         for path in paths:
             with self.subTest(script=path.name):
                 findings = scan.scan_file(path, RULES)

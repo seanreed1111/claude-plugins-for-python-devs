@@ -12,7 +12,7 @@
 #   - Every action is pinned to a full commit SHA. A tag or branch can be moved to different code; a SHA can't.
 #   - `persist-credentials: false` on checkout, so the token isn't left in .git/config for later steps.
 #
-# For the full set this repository's ci-checks skill installs (adding a git-secrets scan of files and history,
+# For the full set this repository's ci-checks skill installs (adding a gitleaks scan of files and history,
 # and ruff read from uv.lock), see skills/ci-checks/templates/checks.yml.
 name: python-checks
 
