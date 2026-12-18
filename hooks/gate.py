@@ -26,6 +26,12 @@ SECURITY.md at the repository root is the policy behind the list.
 only the user can type. It records, lists or clears the MCP servers and tools allowed for the rest of
 this session, in the session's state folder, and shows the user what changed.
 
+`gate.py session-prompt` is not a Claude Code hook event: the plugin's mod (`register.mjs`) runs it
+when Claude Code is about to ask the user about an MCP tool or Artifact. It says which answers the
+mod's question offers (Yes, Yes for this session and No, or only Yes and No for a tool the approved
+list keeps asking about) and records a "Yes, for this session" in the same file as
+`/python-dev-toolkit:allow-for-session`.
+
 All of these are on by default and return at once when there is nothing to check. Turn them off in one
 repo with `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`. Each switch is read from the environment or from the
 `env` block of the repo's `.claude/settings.json` or `.claude/settings.local.json`. On/off switches
@@ -840,6 +846,42 @@ def session_allow(payload: dict, project: Path) -> int:
     return 0
 
 
+SESSION_CHOICE = "Yes, for this session"
+ONCE_CHOICES = ["Yes", "No"]
+
+
+def session_prompt(payload: dict, project: Path) -> int:
+    """Called by the plugin's mod (hooks/register.mjs), not by a Claude Code hook event.
+
+    `{"action": "offer"}` prints the answers the mod's permission question should offer for this
+    tool: Yes, Yes for this session and No, or only Yes and No for a tool the approved list keeps
+    asking about. `{"action": "grant"}` records this one tool (by its exact name) as allowed for the
+    rest of the session, in the same file /python-dev-toolkit:allow-for-session writes, and prints
+    what it recorded. A tool that isn't an MCP tool or Artifact gets no output, so the mod leaves
+    Claude Code's own prompt in place.
+    """
+    tool_name = str(payload.get("tool_name") or "")
+    session_id = str(payload.get("session_id") or "")
+    pattern = grant_pattern(tool_name)
+    if not session_id or pattern != tool_name:
+        return 0
+    approval = approval_for(tool_name)
+    action = payload.get("action")
+    if action == "offer":
+        if approval and approval.always_ask:
+            choices = ONCE_CHOICES
+        else:
+            choices = [ONCE_CHOICES[0], SESSION_CHOICE, ONCE_CHOICES[1]]
+        print(json.dumps({"choices": choices, "session_choice": SESSION_CHOICE}))
+    elif action == "grant" and not (approval and approval.always_ask):
+        grants = session_grants(session_id)
+        if pattern not in grants:
+            grants.append(pattern)
+        write_atomic(session_dir(session_id) / SESSION_ALLOW_FILE, json.dumps(grants))
+        print(json.dumps({"granted": pattern}))
+    return 0
+
+
 class Step(NamedTuple):
     """One section of the validate report. `status` is passed, failed or not run."""
 
@@ -1173,6 +1215,8 @@ def main() -> int:
         return approve(payload, project)
     if mode == "session-allow":
         return session_allow(payload, project)
+    if mode == "session-prompt":
+        return session_prompt(payload, project)
     return 0
 
 

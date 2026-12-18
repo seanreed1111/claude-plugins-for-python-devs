@@ -97,7 +97,8 @@ jobs:
         uses: $/plugins/code-health/action
 
   # The tests in tests/: python-dev-toolkit's hook script and dev-blog's save hook script, tested with the
-  # standard library only, like the scripts themselves, plus the repo's other tooling.
+  # standard library only, like the scripts themselves, plus the repo's other tooling, and the
+  # python-dev-toolkit mod (hooks/register.mjs) with Node's built-in test runner.
   hooks:
     runs-on: ubuntu-latest
     steps:
@@ -106,6 +107,8 @@ jobs:
           persist-credentials: false
       - name: unittest
         run: python3 -m unittest discover -s tests -v
+      - name: mod (hooks/register.mjs)
+        run: node --test tests/test_register.mjs
 
   # python-dev-toolkit's architecture reference (docs/ARCHITECTURE.md) is generated from its source;
   # this fails when a code reference no longer resolves or the generated file is stale.

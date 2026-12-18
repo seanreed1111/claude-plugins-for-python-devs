@@ -903,6 +903,61 @@ class McpApprovals(unittest.TestCase):
         text = (self.root / "commands" / "allow-for-session.md").read_text("utf-8")
         self.assertIn("disable-model-invocation: true", text.split("---")[1])
 
+    def session_prompt(
+        self, action: str, tool_name: str, session: str = "s1", **env: str
+    ) -> dict | None:
+        payload = {"action": action, "session_id": session, "tool_name": tool_name}
+        return self.hook("session-prompt", payload, **env)
+
+    def test_the_mod_offers_a_session_answer_except_for_still_ask_tools(self) -> None:
+        offer = self.session_prompt("offer", "mcp__claude_ai_Linear__list_issues")
+        self.assertEqual(offer["choices"], ["Yes", "Yes, for this session", "No"])
+        self.assertEqual(offer["session_choice"], "Yes, for this session")
+        for tool_name in (
+            "mcp__claude_ai_Claude_Docs__delete",
+            "mcp__claude-artifacts__delete_artifact",
+        ):
+            self.assertEqual(
+                self.session_prompt("offer", tool_name)["choices"],
+                ["Yes", "No"],
+                tool_name,
+            )
+        for tool_name in ("Bash", "Edit", "mcp__*", "mcp__github", ""):
+            self.assertIsNone(self.session_prompt("offer", tool_name), tool_name)
+        self.assertIsNone(
+            self.session_prompt("offer", "mcp__github__get_issue", session="")
+        )
+        self.assertIsNone(
+            self.session_prompt(
+                "offer",
+                "mcp__github__get_issue",
+                PYTHON_DEV_TOOLKIT_HOOKS_IS_ON="false",
+            )
+        )
+
+    def test_a_session_answer_allows_that_one_tool_for_this_session(self) -> None:
+        self.assertEqual(
+            self.session_prompt("grant", "mcp__github__get_issue"),
+            {"granted": "mcp__github__get_issue"},
+        )
+        self.assertEqual(self.decision("mcp__github__get_issue"), "allow")
+        self.assertIsNone(self.decision("mcp__github__create_issue"))
+        self.assertIsNone(self.decision("mcp__github__get_issue", session="s2"))
+        listed = self.allow_for_session("list")
+        self.assertIn("mcp__github__get_issue", listed["reason"])
+        self.assertIsNone(
+            self.session_prompt("grant", "mcp__claude_ai_Claude_Docs__delete")
+        )
+        self.assertIsNone(self.decision("mcp__claude_ai_Claude_Docs__delete"))
+        self.assertIsNone(self.session_prompt("grant", "Bash"))
+
+    def test_the_mod_is_loaded_and_matches_mcp_tools_and_artifact(self) -> None:
+        hooks_file = json.loads((self.root / "hooks" / "hooks.json").read_text("utf-8"))
+        self.assertEqual(hooks_file["modules"], ["./register.mjs"])
+        module = (self.root / "hooks" / "register.mjs").read_text("utf-8")
+        self.assertIn("export function register(on)", module)
+        self.assertIn("'session-prompt'", module)
+
     def test_security_md_names_every_approved_tool(self) -> None:
         policy = (self.root / "SECURITY.md").read_text("utf-8")
         data = json.loads(

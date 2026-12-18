@@ -1,11 +1,12 @@
 # Security policy
 
-This policy covers the plugins in this repository: which MCP servers and tools `python-dev-toolkit` approves, how the approval and the session-only allow work, and how to report a problem.
+This policy covers the plugins in this repository: which MCP servers and tools `python-dev-toolkit` approves, how the approval, the session-only allow and the plugin's permission question work, and how to report a problem.
 
 - [Reporting a vulnerability](#reporting-a-vulnerability)
 - [Approved MCP servers](#approved-mcp-servers)
 - [How an approval works](#how-an-approval-works)
 - [Allow a server or tool for this session only](#allow-a-server-or-tool-for-this-session-only)
+- [Answer "Yes, for this session" at the prompt](#answer-yes-for-this-session-at-the-prompt)
 - [Turning approvals off](#turning-approvals-off)
 - [Changing the approved list](#changing-the-approved-list)
 - [Why a hook, and not settings rules](#why-a-hook-and-not-settings-rules)
@@ -67,9 +68,36 @@ The rules for a session allow:
 
 The hook shows the result in place of sending the command to Claude, so it costs no turn. If the plugin's hooks are off, or `python3` isn't on `PATH`, the command reaches Claude instead, nothing is allowed, and Claude says so.
 
+## Answer "Yes, for this session" at the prompt
+
+When Claude Code is about to ask you about an MCP tool or `Artifact`, the plugin's mod, [`hooks/register.mjs`](hooks/register.mjs), asks in its place with three answers:
+
+| Answer | What happens |
+| :- | :- |
+| **Yes** | This call runs. The next call asks again. |
+| **Yes, for this session** | This call runs, and that one tool, by its exact name, doesn't ask again until the session ends. |
+| **No** | The call is refused. Anything you type instead of picking an answer is passed to Claude as your reason. |
+
+A plugin's command hooks can't add an answer to Claude Code's own prompt: Claude Code builds that prompt's choices itself. A mod can hold the call and ask its own question, so that's how the third answer is offered.
+
+The mod asks only where Claude Code would have asked a person and nothing else made the ask. Everything else keeps Claude Code's own prompt or decision:
+
+- **Your rules win.** A call that one of your `ask` rules makes ask, or that a `PreToolUse` hook asks about, gets Claude Code's normal prompt. A `deny` rule still refuses.
+- **Your organization wins.** A connector tool your organization set to `ask` keeps Claude Code's prompt.
+- **Only the default and acceptEdits modes.** Auto mode's classifier, plan mode, `dontAsk` and bypass mode decide as before.
+- **Only a person's prompt.** In `claude -p` and other hosted runs, and for calls another mod makes, nothing changes.
+- **The "Still asks" tools get Yes and No only.** "Yes, for this session" isn't offered for them.
+- **Only MCP tools and `Artifact`.** `Bash`, file edits and the other built-in tools keep Claude Code's own prompts.
+
+"Yes, for this session" is recorded in the same file as `/python-dev-toolkit:allow-for-session`, so `/python-dev-toolkit:allow-for-session list` shows it and `clear` ends it. `gate.py session-prompt` decides which answers a tool gets and records the session answer; the mod only asks.
+
+Mods need Claude Code v2.1.287 or later, and run in the terminal, the Code tab of the Desktop app and the VS Code extension. Where the mod can't load or fails, such as in cloud sessions or an older Claude Code, you see Claude Code's own prompt, as without the plugin. On a Team or Enterprise login, Claude Code's built-in guard for mods may limit what a user's mod can approve; it can't make the mod approve more.
+
+The session state is a file in the plugin's data folder, so anything that can write files as you can also write to it, as with any file in your home folder. The mod and the command add no other way in.
+
 ## Turning approvals off
 
-- **In one repository**: set `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` in the environment or in the `env` block of the repository's `.claude/settings.json`. That also turns off the edit checks and the review before Claude stops.
+- **In one repository**: set `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` in the environment or in the `env` block of the repository's `.claude/settings.json`. That also turns off the mod's question, the edit checks and the review before Claude stops.
 - **For one tool**: add an `ask` or `deny` rule for it. Those rules win over the hook.
 - **For one connector**: turn it off in `/mcp`, or use `disableClaudeAiConnectors` for all of them.
 
@@ -85,4 +113,4 @@ A plugin can't ship permission rules, so there were three ways to make an approv
 2. **`permissions.allow` rules in each repository's `.claude/settings.json`**: visible and per repository, but every repository needs them added by hand, and an allow rule for a whole server can't leave its delete tools asking.
 3. **Claude Code's own "don't ask again" choice**: one tool at a time, and it saves a rule that lasts.
 
-**Recommendation:** keep the hook. It's the only one of the three that applies the list everywhere the plugin is installed, and it leaves every stricter rule you set in charge. Use the session-only allow for anything not on the list, and option 2 when you want a lasting approval in one repository.
+**Recommendation:** keep the hook. It's the only one of the three that applies the list everywhere the plugin is installed, and it leaves every stricter rule you set in charge. Use the session-only allow or the prompt's "Yes, for this session" for anything not on the list, and option 2 when you want a lasting approval in one repository.
