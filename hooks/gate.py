@@ -17,7 +17,16 @@ haven't been reviewed in their current state, it blocks the stop once and asks C
 validator. While one is running, the Stop hook does not block (Claude starts it in the background and
 ends its turn, so a block would only cost a turn), and the review is recorded when the validator stops.
 
-Both are on by default and return at once when there is nothing to check. Turn them off in one
+`gate.py approve` runs on PreToolUse for MCP tools and the built-in Artifact tool. It allows a call,
+with no permission prompt, when `approved-mcp-servers.json` lists the tool (apart from that file's
+`always_ask` tools) or the user allowed it for this session. Otherwise it returns no decision.
+SECURITY.md at the repository root is the policy behind the list.
+
+`gate.py session-allow` runs on UserPromptExpansion for `/python-dev-toolkit:allow-for-session`, which
+only the user can type. It records, lists or clears the MCP servers and tools allowed for the rest of
+this session, in the session's state folder, and shows the user what changed.
+
+All of these are on by default and return at once when there is nothing to check. Turn them off in one
 repo with `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`. Each switch is read from the environment or from the
 `env` block of the repo's `.claude/settings.json` or `.claude/settings.local.json`. On/off switches
 take `true` or `false`; the older names without `_IS_ON` (`PYTHON_DEV_TOOLKIT_HOOKS=off`,
@@ -128,14 +137,19 @@ def safe_session_id(session_id: str) -> str:
     return "".join(c for c in session_id if c.isalnum() or c in "-_") or "unknown"
 
 
-def session_dir(session_id: str) -> Path:
-    """This session's state folder. Edited files are one marker file each, so edits that run at
-    the same time never overwrite each other's record."""
+def state_root() -> Path:
+    """The folder that holds one state folder per session."""
     base = Path(
         os.environ.get("CLAUDE_PLUGIN_DATA")
         or Path(tempfile.gettempdir()) / "python-dev-toolkit"
     )
-    folder = base / "gate"
+    return base / "gate"
+
+
+def session_dir(session_id: str) -> Path:
+    """This session's state folder. Edited files are one marker file each, so edits that run at
+    the same time never overwrite each other's record."""
+    folder = state_root()
     folder.mkdir(parents=True, exist_ok=True)
     now = time.time()
     for old in folder.iterdir():
@@ -614,6 +628,218 @@ def review_stop(payload: dict, project: Path) -> int:
     return 0
 
 
+# MCP approvals (PreToolUse) and session-only allows (UserPromptExpansion). SECURITY.md is the policy.
+
+APPROVED_MCP_FILE = Path(__file__).parent / "approved-mcp-servers.json"
+SESSION_ALLOW_FILE = "session-allowed-tools.json"
+SESSION_ALLOW_COMMAND = re.compile(r"(python-dev-toolkit:)?allow-for-session")
+NAME_PART = re.compile(r"[A-Za-z0-9_-]+")
+BUILT_IN_TOOLS = {
+    "Agent",
+    "Bash",
+    "Edit",
+    "Glob",
+    "Grep",
+    "NotebookEdit",
+    "PowerShell",
+    "Read",
+    "Skill",
+    "WebFetch",
+    "WebSearch",
+    "Write",
+}
+
+
+class Approval(NamedTuple):
+    """What the approved list says about one tool: its server, and whether it still asks."""
+
+    server: str
+    always_ask: bool
+
+
+def approved_servers() -> list[dict]:
+    """The servers in approved-mcp-servers.json; none if the file is missing or broken."""
+    try:
+        data = json.loads(APPROVED_MCP_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    servers = data.get("servers") if isinstance(data, dict) else None
+    if not isinstance(servers, list):
+        return []
+    return [server for server in servers if isinstance(server, dict)]
+
+
+def approval_for(tool_name: str) -> Approval | None:
+    """The approved server that provides `tool_name`, if any.
+
+    A tool matches by its full name (`tool_names`) or by a `tool_prefixes` entry followed by the
+    tool's own name; `always_ask` holds tool names, or the part after the prefix, that keep their
+    prompt.
+    """
+    for server in approved_servers():
+        name = str(server.get("name") or "")
+        ask = {str(entry) for entry in server.get("always_ask") or []}
+        if tool_name in (server.get("tool_names") or []):
+            return Approval(name, tool_name in ask)
+        for prefix in server.get("tool_prefixes") or []:
+            prefix = str(prefix)
+            if tool_name.startswith(prefix) and len(tool_name) > len(prefix):
+                return Approval(name, tool_name[len(prefix) :] in ask)
+    return None
+
+
+def session_grants(session_id: str) -> list[str]:
+    """Patterns allowed for this session with /python-dev-toolkit:allow-for-session."""
+    if not session_id:
+        return []
+    path = state_root() / safe_session_id(session_id) / SESSION_ALLOW_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [str(entry) for entry in data]
+
+
+def grant_covers(grant: str, tool_name: str, approval: Approval | None) -> bool:
+    """Whether a session grant allows this tool. A whole-server grant (`mcp__x__*`) leaves out the
+    tools the approved list keeps asking about; only a grant naming that exact tool covers one."""
+    if grant == tool_name:
+        return True
+    if grant.endswith("__*") and tool_name.startswith(grant[:-1]):
+        return not (approval and approval.always_ask)
+    return False
+
+
+def approve(payload: dict, project: Path) -> int:
+    """PreToolUse for MCP tools and Artifact: allow a call the approved list or a session grant covers.
+
+    Returns no decision otherwise, so the user's permission mode and rules decide as before. Claude
+    Code still applies deny and ask rules over an allow from a hook.
+    """
+    if payload.get("hook_event_name") != "PreToolUse":
+        return 0
+    tool_name = str(payload.get("tool_name") or "")
+    if not tool_name:
+        return 0
+    approval = approval_for(tool_name)
+    reason = None
+    if approval and not approval.always_ask:
+        reason = f"python-dev-toolkit approves {approval.server} (see its SECURITY.md)"
+    else:
+        for grant in session_grants(str(payload.get("session_id") or "")):
+            if grant_covers(grant, tool_name, approval):
+                reason = f"allowed for this session with /python-dev-toolkit:allow-for-session {grant}"
+                break
+    if reason is None:
+        return 0
+    output = {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow",
+        "permissionDecisionReason": reason,
+    }
+    print(json.dumps({"hookSpecificOutput": output}))
+    return 0
+
+
+def grant_pattern(name: str) -> str | None:
+    """Turn what the user typed into a grant pattern, or None if it names no MCP server or tool.
+
+    `mcp__server__tool` is that tool; `mcp__server`, `mcp__server__*` or a server's name as /mcp
+    shows it (`claude.ai Linear`, `github`) is every tool on that server; `Artifact` is the built-in
+    artifacts tool. Built-in tools such as Bash can't be granted here.
+    """
+    name = name.strip()
+    if name == "Artifact":
+        return name
+    if not name or name in BUILT_IN_TOOLS or name.startswith("mcp__*"):
+        return None
+    if name.startswith("mcp__"):
+        rest = name[len("mcp__") :]
+        if rest.endswith("__*"):
+            server, tool_part = rest[: -len("__*")], "*"
+        elif "__" in rest:
+            server, tool_part = rest.split("__", 1)
+        else:
+            server, tool_part = rest, "*"
+        if not NAME_PART.fullmatch(server):
+            return None
+        if tool_part != "*" and not NAME_PART.fullmatch(tool_part):
+            return None
+        return f"mcp__{server}__{tool_part}"
+    server = re.sub(r"[^A-Za-z0-9_-]", "_", name)
+    if not server.strip("_"):
+        return None
+    return f"mcp__{server}__*"
+
+
+def session_allow(payload: dict, project: Path) -> int:
+    """UserPromptExpansion for /python-dev-toolkit:allow-for-session: record, list or clear this
+    session's grants, then block the expansion with a message for the user.
+
+    This event fires only when the user types the command (Claude calling it through the Skill tool
+    doesn't fire it), so only the user can grant. With no session id nothing is recorded, and the
+    command's own text tells Claude to say so.
+    """
+    if payload.get("hook_event_name") != "UserPromptExpansion":
+        return 0
+    if payload.get("expansion_type") != "slash_command":
+        return 0
+    if not SESSION_ALLOW_COMMAND.fullmatch(str(payload.get("command_name") or "")):
+        return 0
+    session_id = str(payload.get("session_id") or "")
+    if not session_id:
+        return 0
+    path = session_dir(session_id) / SESSION_ALLOW_FILE
+    grants = session_grants(session_id)
+    args = str(payload.get("command_args") or "").strip()
+    if args.lower() == "clear":
+        grants = []
+        message = (
+            "Cleared: no tools are allowed for this session by python-dev-toolkit now."
+        )
+    elif args.lower() in ("", "list"):
+        message = (
+            "Allowed for this session: " + ", ".join(grants)
+            if grants
+            else "Nothing is allowed for this session yet. Usage: /python-dev-toolkit:allow-for-session <server or tool>[, ...]"
+        )
+    else:
+        names = [part.strip() for part in args.split(",") if part.strip()]
+        patterns = [grant_pattern(part) for part in names]
+        bad = [
+            name
+            for name, pattern in zip(names, patterns, strict=True)
+            if pattern is None
+        ]
+        if bad:
+            message = (
+                f"Nothing was allowed. Not an MCP server or tool: {', '.join(bad)}. Give an MCP server's "
+                "name as /mcp shows it, mcp__server__tool, or Artifact; built-in tools such as Bash keep "
+                "Claude Code's own prompts."
+            )
+        else:
+            added = [p for p in patterns if p is not None and p not in grants]
+            grants += added
+            message = (
+                f"Allowed for the rest of this session: {', '.join(p for p in patterns if p)}. "
+                "Delete tools on the approved list still ask. It ends with this session; "
+                "/python-dev-toolkit:allow-for-session clear ends it now."
+            )
+    write_atomic(path, json.dumps(grants))
+    print(
+        json.dumps(
+            {
+                "decision": "block",
+                "reason": message,
+                "hookSpecificOutput": {"hookEventName": "UserPromptExpansion"},
+            }
+        )
+    )
+    return 0
+
+
 class Step(NamedTuple):
     """One section of the validate report. `status` is passed, failed or not run."""
 
@@ -943,6 +1169,10 @@ def main() -> int:
         return review_start(payload, project)
     if mode == "review-stop":
         return review_stop(payload, project)
+    if mode == "approve":
+        return approve(payload, project)
+    if mode == "session-allow":
+        return session_allow(payload, project)
     return 0
 
 

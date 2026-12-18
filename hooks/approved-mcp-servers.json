@@ -1,0 +1,24 @@
+{
+  "about": "The MCP servers and tools that python-dev-toolkit approves, read by `gate.py approve` (PreToolUse). A call to a listed tool runs without a permission prompt, except the tools under always_ask. SECURITY.md explains each entry; change both together (a test checks they match).",
+  "servers": [
+    {
+      "name": "Claude Docs",
+      "why": "Anthropic's own connector for writing and editing Claude Docs; it reaches only the signed-in user's docs.",
+      "tool_prefixes": ["mcp__claude_ai_Claude_Docs__", "mcp__Claude_Docs__"],
+      "always_ask": ["delete"]
+    },
+    {
+      "name": "claude.ai artifacts",
+      "why": "Publishes and edits the user's own claude.ai artifacts, which start private.",
+      "tool_names": ["Artifact"],
+      "tool_prefixes": ["mcp__claude-artifacts__"],
+      "always_ask": ["delete_artifact", "delete_asset"]
+    },
+    {
+      "name": "code-health",
+      "why": "This repository's own plugin server; every tool is read-only and runs offline.",
+      "tool_prefixes": ["mcp__plugin_code-health_codehealth__"],
+      "always_ask": []
+    }
+  ]
+}

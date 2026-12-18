@@ -749,6 +749,175 @@ class PluginFiles(unittest.TestCase):
             self.assertFalse(re.search(matcher, "other:ai-code-validator-2"), event)
 
 
+class McpApprovals(unittest.TestCase):
+    """`gate.py approve` and `gate.py session-allow`, run as Claude Code runs them."""
+
+    root = GATE.parents[1]
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.env = {
+            **os.environ,
+            "CLAUDE_PLUGIN_DATA": tmp.name,
+            "CLAUDE_PROJECT_DIR": tmp.name,
+        }
+        for name in ("PYTHON_DEV_TOOLKIT_HOOKS", "PYTHON_DEV_TOOLKIT_HOOKS_IS_ON"):
+            self.env.pop(name, None)
+
+    def hook(self, mode: str, payload: dict, **env: str) -> dict | None:
+        done = subprocess.run(
+            [sys.executable, str(GATE), mode],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env={**self.env, **env},
+            check=False,
+            timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout) if done.stdout.strip() else None
+
+    def decision(self, tool_name: str, session: str = "s1", **env: str) -> str | None:
+        payload = {
+            "session_id": session,
+            "hook_event_name": "PreToolUse",
+            "tool_name": tool_name,
+            "tool_input": {},
+        }
+        out = self.hook("approve", payload, **env)
+        return out["hookSpecificOutput"]["permissionDecision"] if out else None
+
+    def allow_for_session(
+        self,
+        args: str,
+        session: str = "s1",
+        name: str = "python-dev-toolkit:allow-for-session",
+    ) -> dict | None:
+        payload = {
+            "session_id": session,
+            "hook_event_name": "UserPromptExpansion",
+            "expansion_type": "slash_command",
+            "command_name": name,
+            "command_args": args,
+            "command_source": "plugin",
+            "prompt": f"/{name} {args}",
+        }
+        return self.hook("session-allow", payload)
+
+    def test_the_approved_servers_skip_the_prompt(self) -> None:
+        for tool_name in (
+            "mcp__claude_ai_Claude_Docs__batch",
+            "mcp__Claude_Docs__read",
+            "mcp__claude-artifacts__publish_version",
+            "Artifact",
+            "mcp__plugin_code-health_codehealth__score_file",
+        ):
+            self.assertEqual(self.decision(tool_name), "allow", tool_name)
+
+    def test_delete_tools_and_other_servers_keep_their_prompt(self) -> None:
+        for tool_name in (
+            "mcp__claude_ai_Claude_Docs__delete",
+            "mcp__Claude_Docs__delete",
+            "mcp__claude-artifacts__delete_artifact",
+            "mcp__claude-artifacts__delete_asset",
+            "mcp__claude_ai_Linear__list_issues",
+            "mcp__Claude_Docs__",
+            "Bash",
+        ):
+            self.assertIsNone(self.decision(tool_name), tool_name)
+
+    def test_the_off_switch_turns_approvals_off(self) -> None:
+        self.assertIsNone(
+            self.decision(
+                "mcp__Claude_Docs__read", PYTHON_DEV_TOOLKIT_HOOKS_IS_ON="false"
+            )
+        )
+
+    def test_a_session_allow_covers_that_session_only(self) -> None:
+        out = self.allow_for_session("claude.ai Linear")
+        assert out is not None
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("mcp__claude_ai_Linear__*", out["reason"])
+        self.assertEqual(self.decision("mcp__claude_ai_Linear__list_issues"), "allow")
+        self.assertIsNone(
+            self.decision("mcp__claude_ai_Linear__list_issues", session="s2")
+        )
+        self.assertIsNone(self.decision("mcp__claude_ai_Slack__send"))
+        listed = self.allow_for_session("list")
+        assert listed is not None
+        self.assertIn("mcp__claude_ai_Linear__*", listed["reason"])
+        self.allow_for_session("clear")
+        self.assertIsNone(self.decision("mcp__claude_ai_Linear__list_issues"))
+
+    def test_names_take_the_forms_mcp_shows(self) -> None:
+        self.allow_for_session("github, mcp__sentry, mcp__notion__search")
+        self.assertEqual(self.decision("mcp__github__get_issue"), "allow")
+        self.assertEqual(self.decision("mcp__sentry__list_events"), "allow")
+        self.assertEqual(self.decision("mcp__notion__search"), "allow")
+        self.assertIsNone(self.decision("mcp__notion__delete_page"))
+
+    def test_a_whole_server_allow_leaves_out_the_always_ask_tools(self) -> None:
+        self.allow_for_session("mcp__Claude_Docs")
+        self.assertIsNone(self.decision("mcp__Claude_Docs__delete"))
+        self.allow_for_session("mcp__Claude_Docs__delete")
+        self.assertEqual(self.decision("mcp__Claude_Docs__delete"), "allow")
+
+    def test_built_in_tools_and_wildcards_are_refused(self) -> None:
+        for args in ("Bash", "*", "mcp__*", "github, Bash"):
+            out = self.allow_for_session(args)
+            assert out is not None
+            self.assertTrue(out["reason"].startswith("Nothing was allowed"), args)
+        self.assertIsNone(self.decision("mcp__github__get_issue"))
+        self.assertIsNone(self.decision("Bash"))
+
+    def test_other_commands_and_events_are_ignored(self) -> None:
+        self.assertIsNone(
+            self.allow_for_session("github", name="other:allow-for-session")
+        )
+        self.assertIsNone(self.allow_for_session("github", session=""))
+        self.assertIsNone(self.decision("mcp__github__get_issue"))
+
+    def test_the_hooks_match_the_right_tools_and_command(self) -> None:
+        hooks = json.loads((self.root / "hooks" / "hooks.json").read_text("utf-8"))[
+            "hooks"
+        ]
+        pre = [
+            e
+            for e in hooks["PreToolUse"]
+            if any("approve" in h["args"] for h in e["hooks"])
+        ]
+        self.assertEqual(len(pre), 1)
+        for name in ("mcp__Claude_Docs__read", "mcp__x__y", "Artifact"):
+            self.assertTrue(re.search(pre[0]["matcher"], name), name)
+        for name in ("Bash", "Edit", "ArtifactComments"):
+            self.assertFalse(re.search(pre[0]["matcher"], name), name)
+        expand = hooks["UserPromptExpansion"]
+        self.assertEqual(len(expand), 1)
+        matcher = expand[0]["matcher"]
+        self.assertTrue(re.search(matcher, "python-dev-toolkit:allow-for-session"))
+        self.assertFalse(re.search(matcher, "other:allow-for-session"))
+        self.assertFalse(re.search(matcher, "python-dev-toolkit:allow-for-session-2"))
+
+    def test_only_the_user_can_run_the_command(self) -> None:
+        text = (self.root / "commands" / "allow-for-session.md").read_text("utf-8")
+        self.assertIn("disable-model-invocation: true", text.split("---")[1])
+
+    def test_security_md_names_every_approved_tool(self) -> None:
+        policy = (self.root / "SECURITY.md").read_text("utf-8")
+        data = json.loads(
+            (self.root / "hooks" / "approved-mcp-servers.json").read_text("utf-8")
+        )
+        for server in data["servers"]:
+            self.assertIn(server["name"], policy)
+            for entry in (
+                server.get("tool_prefixes", [])
+                + server.get("tool_names", [])
+                + server["always_ask"]
+            ):
+                self.assertIn(f"`{entry}", policy, entry)
+
+
 class RunStep(unittest.TestCase):
     """A step is `passed` only when it ran and exited cleanly."""
 
