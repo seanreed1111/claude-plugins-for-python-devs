@@ -26,6 +26,14 @@ SECURITY.md at the repository root is the policy behind the list.
 only the user can type. It records, lists or clears the MCP servers and tools allowed for the rest of
 this session, in the session's state folder, and shows the user what changed.
 
+`gate.py secret-scan` runs on PreToolUse for Bash. When the command runs `git commit`, it scans what
+the commit would take in with gitleaks first: staged changes, other changes to tracked files (for
+`commit -a`), and new files when the same command also runs `git add`. A finding blocks the commit;
+a secret whose value contains FAKEFAKEFAKE is a test fake and passes. It uses the repo's own
+`.gitleaks.toml`, else the ci-checks template's. Without gitleaks on PATH it asks the user before the
+commit goes ahead. It has its own switch, so turning the other hooks off keeps it: skip it in one repo
+with `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true`.
+
 `gate.py session-prompt` is not a Claude Code hook event: the plugin's mod (`register.mjs`) runs it
 when Claude Code is about to ask the user about an MCP tool or Artifact. It says which answers the
 mod's question offers (Yes, Yes for this session and No, or only Yes and No for a tool the approved
@@ -82,6 +90,23 @@ VALIDATOR_AGENT = "ai-code-validator"
 DIFF_LIMIT = 20000
 REPORT_VERSION = "gate validate report v1"
 EXTRA_RUFF_RULES = "S,DTZ,ASYNC,BLE,PT,RUF006,FBT001,FBT002,ERA001"
+GITLEAKS_VERSION = "8.30.1"
+GITLEAKS_TEMPLATE = (
+    Path(__file__).resolve().parents[1]
+    / "skills"
+    / "ci-checks"
+    / "templates"
+    / "gitleaks.toml"
+)
+SECRET_SCAN_TIMEOUT = 60
+LEAK_EXIT_CODE = 99
+UNTRACKED_FILE_LIMIT = 2000
+UNTRACKED_SIZE_LIMIT = 5 * 1024 * 1024
+FINDINGS_SHOWN = 20
+# `git` with global options (`-C dir`, `-c key=value`, `--no-pager`, ...) and then the subcommand.
+GIT_OPTIONS = r"(?P<options>(?:\s+-[Cc]\s*\S+|\s+--[\w-]+(?:=\S+)?)*)"
+GIT_COMMIT = re.compile(r"(?:^|[\s;&|(])git" + GIT_OPTIONS + r"\s+commit(?![\w-])")
+GIT_ADD = re.compile(r"(?:^|[\s;&|(])git" + GIT_OPTIONS + r"\s+add(?![\w-])")
 
 
 def setting(project: Path, name: str) -> str | None:
@@ -749,6 +774,220 @@ def approve(payload: dict, project: Path) -> int:
     return 0
 
 
+class Leak(NamedTuple):
+    file: str
+    line: int
+    rule: str
+
+
+def commit_repo(command: str, cwd: Path) -> Path | None:
+    """The repository a `git commit` in `command` would commit to, or None for no commit."""
+    match = GIT_COMMIT.search(command)
+    if match is None:
+        return None
+    folder = cwd
+    change = re.search(r"-C\s*(\S+)", match.group("options"))
+    if change:
+        folder = cwd / change.group(1).strip("'\"")
+    code, out = run(["git", "rev-parse", "--show-toplevel"], folder)
+    if code != 0 or not out.strip():
+        return None
+    return Path(out.strip().splitlines()[-1])
+
+
+def gitleaks_config(repo: Path) -> Path | None:
+    """The repo's own `.gitleaks.toml`, else the ci-checks template's, which allows FAKEFAKEFAKE."""
+    own = repo / ".gitleaks.toml"
+    if own.is_file():
+        return own
+    return GITLEAKS_TEMPLATE if GITLEAKS_TEMPLATE.is_file() else None
+
+
+def run_gitleaks(
+    gitleaks: list[str], args: list[str], config: Path | None, cwd: Path
+) -> tuple[list[Leak], str | None]:
+    """Run one gitleaks scan. Returns its findings, or an error message if it couldn't scan."""
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "report.json"
+        command = [
+            *gitleaks,
+            *args,
+            "--no-banner",
+            "--redact",
+            # An inline gitleaks:allow comment can't wave a secret through.
+            "--ignore-gitleaks-allow",
+            "--log-level",
+            "error",
+            "--exit-code",
+            str(LEAK_EXIT_CODE),
+            "--report-format",
+            "json",
+            "--report-path",
+            str(report),
+        ]
+        if config is not None:
+            command += ["--config", str(config)]
+        try:
+            # Fixed arguments and a gitleaks found on PATH; no shell is involved.
+            done = subprocess.run(
+                command,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=SECRET_SCAN_TIMEOUT,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return [], f"gitleaks timed out after {SECRET_SCAN_TIMEOUT}s"
+        except OSError as exc:
+            return [], str(exc)
+        if done.returncode not in (0, LEAK_EXIT_CODE):
+            return [], tail((done.stdout + done.stderr).strip()) or (
+                f"gitleaks exited with {done.returncode}"
+            )
+        try:
+            findings = json.loads(report.read_text(encoding="utf-8") or "[]")
+        except (OSError, ValueError) as exc:
+            return [], f"couldn't read the gitleaks report: {exc}"
+    leaks = [
+        Leak(
+            str(f.get("File", "?")),
+            int(f.get("StartLine") or 0),
+            str(f.get("RuleID", "?")),
+        )
+        for f in findings
+        if isinstance(f, dict)
+    ]
+    if done.returncode == LEAK_EXIT_CODE and not leaks:
+        return [], "gitleaks reported leaks but its report was empty"
+    return leaks, None
+
+
+def scan_untracked(
+    gitleaks: list[str], config: Path | None, repo: Path
+) -> tuple[list[Leak], str | None]:
+    """Scan new, not ignored files, which a `git add` in the same command would commit."""
+    code, out = run(["git", "ls-files", "--others", "--exclude-standard", "-z"], repo)
+    if code != 0:
+        return [], out
+    names = [n for n in out.split("\0") if n]
+    if not names:
+        return [], None
+    if len(names) > UNTRACKED_FILE_LIMIT:
+        return (
+            [],
+            f"{len(names)} new files is more than this check scans ({UNTRACKED_FILE_LIMIT})",
+        )
+    with tempfile.TemporaryDirectory() as tmp:
+        copied = 0
+        for name in names:
+            source = repo / name
+            if not source.is_file() or source.is_symlink():
+                continue
+            if source.stat().st_size > UNTRACKED_SIZE_LIMIT:
+                continue
+            target = Path(tmp) / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+            copied += 1
+        if not copied:
+            return [], None
+        leaks, error = run_gitleaks(gitleaks, ["dir", tmp], config, repo)
+        prefix = Path(tmp)
+        return [
+            leak._replace(file=_relative_to(leak.file, prefix)) for leak in leaks
+        ], error
+
+
+def _relative_to(name: str, folder: Path) -> str:
+    try:
+        return Path(name).resolve().relative_to(folder.resolve()).as_posix()
+    except ValueError:
+        return name
+
+
+def pre_tool_decision(decision: str, reason: str) -> None:
+    output = {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": decision,
+        "permissionDecisionReason": reason,
+    }
+    print(json.dumps({"hookSpecificOutput": output}))
+
+
+def secret_scan(payload: dict, project: Path) -> int:
+    """PreToolUse for Bash: scan what a `git commit` would take in with gitleaks, and block a leak."""
+    if payload.get("hook_event_name") != "PreToolUse":
+        return 0
+    if payload.get("tool_name") != "Bash":
+        return 0
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str):
+        return 0
+    cwd = Path(str(payload.get("cwd") or project))
+    repo = commit_repo(command, cwd)
+    if repo is None:
+        return 0
+    gitleaks = tool(repo, "gitleaks")
+    if gitleaks is None:
+        pre_tool_decision(
+            "ask",
+            "gitleaks isn't installed, so python-dev-toolkit can't check this commit for secrets. "
+            f"Install gitleaks {GITLEAKS_VERSION} (brew install gitleaks, scoop install gitleaks, or "
+            f"the release for your system at https://github.com/gitleaks/gitleaks/releases/tag/v{GITLEAKS_VERSION}) "
+            "and commit again, or say yes to commit without the check.",
+        )
+        return 0
+    config = gitleaks_config(repo)
+    scans = [
+        (["git", "--pre-commit", "--staged", str(repo)], "staged changes"),
+        (["git", "--pre-commit", str(repo)], "changes not yet staged"),
+    ]
+    leaks: list[Leak] = []
+    errors: list[str] = []
+    for args, label in scans:
+        found, error = run_gitleaks(gitleaks, args, config, repo)
+        leaks += found
+        if error:
+            errors.append(f"{label}: {error}")
+    if GIT_ADD.search(command):
+        found, error = scan_untracked(gitleaks, config, repo)
+        leaks += found
+        if error:
+            errors.append(f"new files: {error}")
+    if leaks:
+        unique = sorted(set(leaks))
+        shown = "\n".join(
+            f"- {leak.file}:{leak.line} ({leak.rule})"
+            for leak in unique[:FINDINGS_SHOWN]
+        )
+        more = len(unique) - FINDINGS_SHOWN
+        if more > 0:
+            shown += f"\n- and {more} more"
+        pre_tool_decision(
+            "deny",
+            "gitleaks found what looks like a secret in the changes this commit would include, "
+            f"so the commit was stopped:\n{shown}\n"
+            "Take a real secret out of the code and read it from the environment or a secrets store "
+            "(and rotate it if it was ever pushed). A fake value for a test must contain FAKEFAKEFAKE, "
+            "for example sk-ant-api03-FAKEFAKEFAKE..., and then gitleaks lets it through. Don't add "
+            "allowlist entries or gitleaks:allow comments to get past this; ask the user if you "
+            "think it's a false positive.",
+        )
+        return 0
+    if errors:
+        pre_tool_decision(
+            "ask",
+            "gitleaks couldn't check this commit for secrets ("
+            + "; ".join(errors)
+            + "). Commit without the check?",
+        )
+    return 0
+
+
 def grant_pattern(name: str) -> str | None:
     """Turn what the user typed into a grant pattern, or None if it names no MCP server or tool.
 
@@ -1201,6 +1440,12 @@ def main() -> int:
     # The rules have their own switch, so turning the checks off keeps them.
     if mode == "context":
         return context(payload, project)
+    # So does the secret scan: it guards commits even when the checks are off.
+    if mode == "secret-scan":
+        skip = setting(project, "PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN") or ""
+        if skip.strip().lower() == "true":
+            return 0
+        return secret_scan(payload, project)
     if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):
         return 0
     if mode == "edit":
