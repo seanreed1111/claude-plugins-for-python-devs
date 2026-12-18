@@ -374,6 +374,13 @@ def check(argv: list[str]) -> int:
         metavar="GLOB",
         help="fnmatch glob matched against each path relative to the current folder",
     )
+    parser.add_argument(
+        "--list",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="also write each scanned script to FILE as `<sh|ps><TAB><path>`, one per line",
+    )
     parser.add_argument("--rules", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument("paths", nargs="+", metavar="PATH")
     try:
@@ -398,13 +405,16 @@ def check(argv: list[str]) -> int:
             return 2
         files += script_files(target)
     results: list[tuple[str, Finding]] = []
-    count = 0
+    scanned: list[str] = []
     for path in dict.fromkeys(files):
         name = display(path)
         if any(fnmatch.fnmatch(name, pattern) for pattern in args.exclude):
             continue
-        count += 1
+        scanned.append(f"{shell_for(path)}\t{name}")
         results += [(name, f) for f in scan_file(path, rules)]
+    count = len(scanned)
+    if args.list is not None:
+        args.list.write_text("".join(f"{line}\n" for line in scanned), encoding="utf-8")
 
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
     for name, finding in results:
@@ -430,7 +440,8 @@ def check(argv: list[str]) -> int:
 def main(argv: list[str]) -> int:
     if not argv or argv[0] != "check":
         print(
-            "usage: script_scan.py check [--exclude GLOB]... PATH...", file=sys.stderr
+            "usage: script_scan.py check [--exclude GLOB]... [--list FILE] PATH...",
+            file=sys.stderr,
         )
         return 2
     return check(argv[1:])

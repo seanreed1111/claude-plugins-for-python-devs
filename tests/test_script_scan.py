@@ -318,6 +318,15 @@ class CheckCommand(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout)
         self.assertNotIn("bad.sh", done.stdout)
 
+    def test_list_writes_the_scanned_scripts_for_the_linters(self) -> None:
+        (self.dir / "scripts" / "bad.sh").write_text("rm -rf /\n")
+        done = self.run_check("--exclude", "scripts/bad*", "--list", "files.txt", ".")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            (self.dir / "files.txt").read_text(encoding="utf-8"),
+            "sh\tscripts/clean.sh\nps\tscripts/notes.ps1\n",
+        )
+
     def test_usage_errors_and_a_bad_rules_file_exit_2(self) -> None:
         self.assertEqual(self.run_check().returncode, 2)
         self.assertEqual(self.run_check("missing-folder").returncode, 2)

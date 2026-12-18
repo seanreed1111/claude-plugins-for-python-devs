@@ -1,0 +1,129 @@
+# Dangerous-code scan for CI: runs python-dev-toolkit's hooks/script_scan.py over the repository's
+# .sh, .bash, .ps1, .psm1 and .psd1 files and fails on any high or critical finding. Findings show as
+# annotations and, with every suppression, in a table in the job summary.
+#
+# Use it after actions/checkout, pinned to a commit of this repository:
+#
+#   - uses: actions/checkout@<sha>
+#     with:
+#       persist-credentials: false
+#   - uses: seanreed1111/claude-plugins-for-python-devs/actions/script-scan@<sha>
+#     with:
+#       exclude: |
+#         tests/fixtures/*
+#
+# The scanner and its rules come from ../../hooks in the same commit as this file, so one SHA pins
+# both. ShellCheck 0.12.0 and PSScriptAnalyzer 1.25.0 then lint the same files in warn mode: their
+# findings are ::warning annotations and never fail the job.
+name: script-scan
+description: Fail on dangerous code in shell and PowerShell scripts; ShellCheck and PSScriptAnalyzer warn.
+
+inputs:
+  paths:
+    description: Files and folders to scan, separated by spaces or new lines.
+    required: false
+    default: "."
+  exclude:
+    description: Globs to skip, one per line, matched against each path relative to the workspace.
+    required: false
+    default: ""
+  runs-linters:
+    description: '"true" also runs ShellCheck and PSScriptAnalyzer in warn mode; "false" skips them.'
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python 3.12
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+
+    - name: script_scan.py check
+      id: scan
+      shell: bash
+      env:
+        SCANNER: ${{ github.action_path }}/../../hooks/script_scan.py
+        SCAN_PATHS: ${{ inputs.paths }}
+        SCAN_EXCLUDE: ${{ inputs.exclude }}
+        SCAN_LIST: ${{ runner.temp }}/script-scan-files.txt
+      run: |
+        set -euo pipefail
+        args=(check --list "$SCAN_LIST")
+        while IFS= read -r glob; do
+          glob="${glob#"${glob%%[![:space:]]*}"}"
+          glob="${glob%"${glob##*[![:space:]]}"}"
+          if [ -n "$glob" ]; then args+=(--exclude "$glob"); fi
+        done <<< "$SCAN_EXCLUDE"
+        read -r -d '' -a paths <<< "$SCAN_PATHS" || true
+        code=0
+        python3 -I "$SCANNER" "${args[@]}" "${paths[@]}" || code=$?
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$code" -ge 2 ]; then exit "$code"; fi
+
+    - name: ShellCheck 0.12.0 (warn only)
+      if: inputs.runs-linters == 'true'
+      shell: bash
+      env:
+        SCAN_LIST: ${{ runner.temp }}/script-scan-files.txt
+        SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+      run: |
+        # Runners start bash with -e; a ShellCheck finding exits 1, and this step must never fail.
+        set +e -uo pipefail
+        mapfile -t files < <(sed -n 's/^sh\t//p' "$SCAN_LIST")
+        if [ "${#files[@]}" -eq 0 ]; then echo "No shell scripts to lint."; exit 0; fi
+        archive="$RUNNER_TEMP/shellcheck-v0.12.0.linux.x86_64.tar.xz"
+        if ! curl -fsSL --retry 3 -o "$archive" \
+          https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz \
+          || ! echo "$SHELLCHECK_SHA256  $archive" | sha256sum -c --quiet \
+          || ! tar -xJf "$archive" -C "$RUNNER_TEMP"; then
+          echo "::warning title=ShellCheck::Could not download or verify ShellCheck 0.12.0, so shell scripts were not linted."
+          exit 0
+        fi
+        "$RUNNER_TEMP/shellcheck-v0.12.0/shellcheck" --severity=warning --format=gcc -- "${files[@]}" \
+          | while IFS= read -r line; do
+              echo "$line"
+              if [[ "$line" =~ ^(.+):([0-9]+):([0-9]+):\ (warning|error):\ (.*)$ ]]; then
+                message="${BASH_REMATCH[5]//%/%25}"
+                file="${BASH_REMATCH[1]//%/%25}"
+                file="${file//,/%2C}"
+                echo "::warning file=${file//:/%3A},line=${BASH_REMATCH[2]},col=${BASH_REMATCH[3]},title=ShellCheck::${message}"
+              fi
+            done
+        exit 0
+
+    - name: PSScriptAnalyzer 1.25.0 (warn only)
+      if: inputs.runs-linters == 'true'
+      shell: pwsh
+      env:
+        SCAN_LIST: ${{ runner.temp }}/script-scan-files.txt
+      run: |
+        $files = @(Get-Content -LiteralPath $env:SCAN_LIST | Where-Object { $_.StartsWith("ps`t") } | ForEach-Object { $_.Substring(3) })
+        if ($files.Count -eq 0) { Write-Output 'No PowerShell scripts to lint.'; exit 0 }
+        try {
+          Install-PSResource -Name PSScriptAnalyzer -Version 1.25.0 -TrustRepository -Quiet -ErrorAction Stop
+          Import-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -ErrorAction Stop
+        } catch {
+          Write-Output "::warning title=PSScriptAnalyzer::Could not install PSScriptAnalyzer 1.25.0, so PowerShell scripts were not linted."
+          exit 0
+        }
+        foreach ($file in $files) {
+          try {
+            Invoke-ScriptAnalyzer -Path $file -Severity Warning,Error -ErrorAction Stop | ForEach-Object {
+              $message = ($_.Message -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A')
+              $name = ($file -replace '%', '%25' -replace ':', '%3A' -replace ',', '%2C')
+              Write-Output ('{0}:{1}: {2} {3}: {4}' -f $file, $_.Line, $_.RuleName, $_.Severity, $_.Message)
+              Write-Output ('::warning file={0},line={1},title=PSScriptAnalyzer {2}::{3}' -f $name, $_.Line, $_.RuleName, $message)
+            }
+          } catch {
+            Write-Output "::warning file=$file,title=PSScriptAnalyzer::PSScriptAnalyzer could not lint this file."
+          }
+        }
+        exit 0
+
+    - name: Fail on high or critical findings
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.code }}
+      run: exit "$CODE"

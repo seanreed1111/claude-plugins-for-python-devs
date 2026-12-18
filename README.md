@@ -263,7 +263,8 @@ Test a hook change by piping sample hook input into it, for example `echo '{"ses
 | `zizmor` | Workflow security audit (zizmor 1.33.1) of `.github/workflows/`, the `ci-checks` template and `templates/github-actions/python-checks.yml` |
 | `codehealth` | The codehealth server's tests, `ty check`, and that `plugins/code-health/docs/ARCHITECTURE.md` is current (uv 0.11.32) |
 | `code-health` | code-health's CI action on this repo's own changes, from the commit under test, in warn mode |
-| `hooks` | The tests in `tests/`: the toolkit's hooks and its mod (Node's test runner), dev-blog's save hook, the architecture builder template, the code-health CI action and the templates' pins |
+| `script-scan` | The dangerous-code scan ([`actions/script-scan`](actions/script-scan/action.yml), from the commit under test) over this repo's shell and PowerShell scripts: fails on high or critical findings, lists suppressions in the job summary, and adds ShellCheck 0.12.0 and PSScriptAnalyzer 1.25.0 findings as warnings |
+| `hooks` | The tests in `tests/`: the toolkit's hooks and its mod (Node's test runner), the script scan and its CI action, dev-blog's save hook, the architecture builder template, the code-health CI action and the templates' pins |
 | `toolkit-architecture` | That `docs/ARCHITECTURE.md` is current |
 | `version-follows-commit` | That no `plugin.json` or `marketplace.json` entry sets `version` |
 
@@ -297,6 +298,8 @@ tests/
   test_architecture_builder.py  # tests for the architecture-reference skill's builder template
   test_code_health_action.py    # tests for code-health's CI action and the templates' pins
   test_dev_blog_check_post.py   # tests for dev-blog's save hook script
+actions/
+  script-scan/action.yml  # CI action: the dangerous-code scan, with ShellCheck and PSScriptAnalyzer warnings
 templates/
   github-actions/python-checks.yml  # a workflow anyone can copy: code-health, ruff, zizmor
 docs/

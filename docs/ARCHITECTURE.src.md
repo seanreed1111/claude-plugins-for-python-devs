@@ -518,7 +518,7 @@ flowchart TD
 - **Suppressions.** {{hooks/script_scan.py|def suppressions(}} reads `# python-dev-toolkit: allow[ID, ...] reason`. Without a reason it does not apply and adds `SCAN003`. A suppressed finding is kept, marked suppressed, and printed, so CI shows every one.
 - **Scanner findings.** `SCAN001` (file over 1 MB, not scanned), `SCAN002` (unreadable) and `SCAN003` are medium, so they never block.
 - **Linters ride along.** {{hooks/gate.py|def linter_warnings(}} adds ShellCheck warnings (`--severity=warning`) or PSScriptAnalyzer warnings (through `pwsh`, {{hooks/gate.py|PSSA_TIMEOUT = }} seconds) when the tool is installed. Their warnings never block on their own; a missing tool or a timeout adds nothing.
-- **The CLI.** {{hooks/script_scan.py|def check(}} scans files and folders for CI: exit 1 on a high or critical finding, exit 2 on a usage error, `--exclude` globs on the path relative to the current folder, `::error`/`::warning` annotations and a Markdown table in `GITHUB_STEP_SUMMARY` under GitHub Actions.
+- **The CLI.** {{hooks/script_scan.py|def check(}} scans files and folders for CI: exit 1 on a high or critical finding, exit 2 on a usage error, `--exclude` globs on the path relative to the current folder, `--list FILE` to write the scanned scripts for the linters, `::error`/`::warning` annotations and a Markdown table in `GITHUB_STEP_SUMMARY` under GitHub Actions. The composite action {{actions/script-scan/action.yml}} runs it, then ShellCheck (its archive checked against {{actions/script-scan/action.yml|SHELLCHECK_SHA256: }}) and PSScriptAnalyzer over the listed files in warn mode, and only then fails the job with the scanner's exit code ({{actions/script-scan/action.yml|run: exit "$CODE"}}), so the warnings show even when the scan fails.
 
 ## 12. The Stop hook: one review per state of the code
 
@@ -620,7 +620,7 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 
 ## 16. CI
 
-{{.github/workflows/checks.yml}} runs on every pull request and every push to `main`, with a read-only token ({{.github/workflows/checks.yml|contents: read}}) and every action pinned by SHA with `persist-credentials: false`. The jobs that cover this plugin:
+{{.github/workflows/checks.yml}} runs on every pull request and every push to `main`, with a read-only token ({{.github/workflows/checks.yml|contents: read|1}}) and every action pinned by SHA with `persist-credentials: false`. The jobs that cover this plugin:
 
 | Job | What it checks for python-dev-toolkit |
 |---|---|
@@ -629,6 +629,7 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows, the ci-checks template workflow and {{templates/github-actions/python-checks.yml}} |
 | {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
 | {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
+| {{.github/workflows/checks.yml|  script-scan:}} | The dangerous-code scan over the repo's scripts with {{actions/script-scan/action.yml}}, from the commit under test ({{.github/workflows/checks.yml|uses: $/actions/script-scan}}), leaving out the dangerous fixtures. Fails on high or critical findings; ShellCheck and PSScriptAnalyzer only warn |
 | {{.github/workflows/checks.yml|  toolkit-architecture:}} | This document is current and every code reference resolves |
 
 The `codehealth` job covers the other plugin only. The {{.github/workflows/checks.yml|  code-health:}} job runs `code-health`'s CI action on this repo's own changes, from the commit under test ({{.github/workflows/checks.yml|uses: $/plugins/code-health/action}}), in warn mode: it reports in the job summary and never fails the run. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
