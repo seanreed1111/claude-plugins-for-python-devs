@@ -81,6 +81,10 @@ def realistic() -> dict[str, tuple[str, str]]:
             f"KEY = {Q}mistral_{rand(40)}{Q}\n",
             "mistral-api-key",
         ),
+        # a prefix followed by exactly 20 characters is enough, with no key word nearby
+        "mstrl_20.py": (f"X = {Q}mstrl_{rand(20)}{Q}\n", "mistral-api-key"),
+        "mstral_20.py": (f"X = {Q}mstral-{rand(20)}{Q}\n", "mistral-api-key"),
+        "mistral_20.py": (f"X = {Q}mistral{rand(20)}{Q}\n", "mistral-api-key"),
         "mistral_env.env": (f"MISTRAL={rand(32)}\n", "mistral-api-key-assignment"),
         "mistral_yaml.yaml": (
             f"mistral:\n  key: x\nmistral_token: {rand(32)}\n",
@@ -135,6 +139,8 @@ def fakes() -> dict[str, str]:
         "anthropic.py": f"ANTHROPIC_API_KEY = {Q}sk-ant-api03-{FAKE}{rand(81)}AA{Q}\n",
         "generic.py": f"api_key = {Q}{FAKE}{rand(20)}{Q}\n",
         "mistral_prefixed.py": f"KEY = {Q}mstrl-{FAKE}{rand(20)}{Q}\n",
+        "mstral_20.py": f"X = {Q}mstral-{FAKE}{rand(8)}{Q}\n",
+        "mistral_20.py": f"X = {Q}mistral{FAKE}{rand(8)}{Q}\n",
         "mistral_env.env": f"MISTRAL={FAKE}{rand(20)}\n",
         "deepseek.py": f"KEY = {Q}sk-{FAKE}{rand(20, hexd)}{Q}\n",
         "openrouter.py": f"KEY = {Q}sk-or-v1-{FAKE}{rand(52, hexd)}{Q}\n",
@@ -158,6 +164,11 @@ def not_secrets() -> dict[str, str]:
     return {
         "models.py": f"MODEL = {Q}mistral-large-latest{Q}\nfrom mistralai import Mistral\n",
         "client.py": "mistral_client = Mistral(api_key=os.environ['MISTRAL_API_KEY'])\n",
+        # fewer than 20 characters after a Mistral prefix isn't a key
+        "mistral_short.py": (
+            f"name = {Q}mstral-{rand(10)}{Q}\ntag = {Q}mstrl{rand(10)}{Q}\n"
+            f"label = {Q}mistral_{rand(19)}{Q}\n"
+        ),
         "env_ref.py": 'DATABASE_URL = "postgresql://app:${DB_PASSWORD}@localhost/app"\n',
         "doc_url.md": "Connect with `postgresql://user:password@localhost:5432/db`.\n",
         "placeholders.py": (
