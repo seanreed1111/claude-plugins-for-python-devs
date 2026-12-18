@@ -1,0 +1,338 @@
+# Dangerous-code rules for .sh and .ps1 scripts, read by hooks/script_scan.py.
+#
+# Each [[rule]] is one regex. A rule id with two entries (SH002, PS006) has a worse and a milder
+# pattern; when both match a line, the worse severity is reported.
+#
+#   id        SH### for shell (.sh, .bash, Bash tool commands), PS### for PowerShell (.ps1, .psm1,
+#             .psd1, PowerShell tool commands)
+#   shell     "sh" or "ps"
+#   severity  "critical" (run time: deny), "high" (run time: ask), "medium" (a note only)
+#   stage     "raw": each physical line as written, comments included;
+#             "normalized": each logical line, full-line comments dropped and continuation lines
+#             joined; PowerShell lines are also lower-cased, with backticks inside words removed and
+#             the aliases iex, irm, iwr, curl, wget, icm, saps and start spelled out
+#   regex     a TOML literal string, so backslashes need no escaping. ps rules always ignore case;
+#             sh rules are case-sensitive unless they start with (?i). (?x) lets a long pattern
+#             span lines: whitespace is then ignored, so a space must be written \x20 and # as \#
+#   reason    what the pattern does, shown to Claude, to you and in CI
+#
+# Add a dangerous fixture (tests/fixtures/scripts/dangerous/) for every new pattern, and check the safe
+# fixtures still pass. SECURITY.md says how a finding is suppressed.
+
+# --- Shell -------------------------------------------------------------------------------------------
+
+[[rule]]
+id = "SH001"
+shell = "sh"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  \b(?:curl|wget)\b [^\n]*? \| \s* (?:sudo\s+(?:-\S+\s+)*)? (?:(?:/usr)?/bin/env\s+|env\s+)? (?:/\S*/)?
+    (?:bash|sh|zsh|dash|ksh|fish|python3?|perl|ruby|node)\b
+| \b(?:bash|sh|zsh|dash|ksh|source) \s+ (?:-\S+\s+)* <\( \s* (?:curl|wget)\b
+| (?:^|[;&|]\s*) \. \s+ <\( \s* (?:curl|wget)\b
+| \b(?:bash|sh|zsh|dash|ksh|python3?|perl|ruby|node) \s+ (?:-\S+\s+)*? -c \s+ ["']? (?:\$\(|`) \s* (?:curl|wget)\b
+'''
+reason = "Downloads a script and runs it straight away, without saving or checking it"
+
+[[rule]]
+id = "SH002"
+shell = "sh"
+severity = "critical"
+stage = "normalized"
+regex = '''(?x)
+  \brm\b (?=[^\n;&|]*\s(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\s|$))
+    [^\n;&|]*? \s ["']? (?:/|/\*|~|~/|~/\*|\$HOME|\$HOME/|\$HOME/\*|\$\{HOME\}|\$\{HOME\}/|\$\{HOME\}/\*) ["']? (?:/\*?)? (?=\s|$|[;&|])
+| --no-preserve-root\b
+'''
+reason = "Recursive delete of the root or home folder"
+
+[[rule]]
+id = "SH002"
+shell = "sh"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  \brm\b (?=[^\n;&|]*\s(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\s|$))
+    [^\n;&|]*? \s ["']? \$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*) ["']? /\*? ["']? (?=\s|$|[;&|])
+'''
+reason = "Recursive delete of a variable followed by /: if the variable is empty it deletes from the root (guard it with ${VAR:?})"
+
+[[rule]]
+id = "SH003"
+shell = "sh"
+severity = "critical"
+stage = "normalized"
+regex = '''\beval\s+["']?(?:\$\(|`)\s*(?:curl|wget)\b'''
+reason = "Runs downloaded text with eval"
+
+[[rule]]
+id = "SH004"
+shell = "sh"
+severity = "critical"
+stage = "normalized"
+regex = '''(?x)
+  (?:\bbase64\s+(?:-\S+\s+)*(?:-d|-D|--decode)\b | \bxxd\s+(?:-\S+\s+)*-r\b | \bopenssl\s+(?:base64|enc)\b[^\n|]*\s-d\b)
+    [^\n]*? \| \s* (?:sudo\s+(?:-\S+\s+)*)? (?:/\S*/)? (?:bash|sh|zsh|dash|ksh|python3?|perl)\b
+'''
+reason = "Decodes hidden (base64 or hex) code and runs it in a shell"
+
+[[rule]]
+id = "SH005"
+shell = "sh"
+severity = "critical"
+stage = "normalized"
+regex = '''(?x)
+  ^(?=.*(?: (?:~|\$HOME|\$\{HOME\})/\.ssh\b | \.aws/credentials\b | (?<![\w.-])\.env(?![\w.-])
+          | \bgh\s+auth\s+token\b | (?:^|[;&|(]\s*|\$\(\s*)printenv\b | (?:^|[;&|(]\s*|\$\(\s*)env\s*(?:$|[|;&)]) ))
+  (?=.*(?: \b(?:curl|wget|nc|ncat|netcat|socat|scp)\b | /dev/(?:tcp|udp)/ ))
+'''
+reason = "Reads secrets (SSH keys, cloud credentials, .env, tokens or the environment) and sends them over the network"
+
+[[rule]]
+id = "SH006"
+shell = "sh"
+severity = "critical"
+stage = "normalized"
+regex = '''(?x)
+  \b(?:ba|z|k|da)?sh\s+-i\b [^\n]*? /dev/(?:tcp|udp)/
+| \bexec\s+\d+<>\s*/dev/(?:tcp|udp)/
+| \b(?:nc|ncat|netcat)\b [^\n;&|]*? \s-[a-zA-Z]*[ec]\s+\S*(?:sh|bash)\b
+| \bmkfifo\b [^\n]*? \b(?:nc|ncat|netcat)\b
+| \bsocat\b [^\n]*? \bexec: [^\n]*? (?:sh|bash)\b
+'''
+reason = "Reverse shell: hands a remote machine a shell on this one"
+
+[[rule]]
+id = "SH007"
+shell = "sh"
+severity = "critical"
+stage = "normalized"
+regex = '''(?x)
+  \bdd\b [^\n;&|]*? \bof=/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk|rdisk|mapper/)
+| \bmkfs(?:\.[a-z0-9]+)?\b
+| \bwipefs\b
+| \bshred\b [^\n;&|]*? /dev/(?:sd|hd|vd|xvd|nvme|mmcblk|disk)
+| >\s*/dev/(?:sd[a-z]|hd[a-z]|vd[a-z]|xvd[a-z]|nvme\d|mmcblk\d|disk\d|rdisk\d)
+'''
+reason = "Writes straight to a disk or device, or formats one"
+
+[[rule]]
+id = "SH008"
+shell = "sh"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  (?:>>?|\btee\b(?:\s+-a)?) \s* ["']? (?:~|\$HOME|\$\{HOME\})/\.(?:bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv)\b
+| \bcrontab\s+(?:-u\s+\S+\s+)?(?:-(?=\s|$)|[^-\s])
+| (?:>|\btee\b|\bcp\b|\bmv\b|\binstall\b|\bln\b) [^\n;&|]*? \.config/systemd/user/
+| \bsystemctl\s+--user\s+enable\b
+'''
+reason = "Makes something run again later by itself (shell startup file, crontab or systemd user unit)"
+
+[[rule]]
+id = "SH009"
+shell = "sh"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  \bcurl\b [^\n;&|]*? \s-[a-zA-Z]*k[a-zA-Z]*(?=\s|$)
+| --insecure\b
+| --no-check-certificate\b
+| \bGIT_SSL_NO_VERIFY=["']?(?:1|true)\b
+| \bhttp\.sslVerify(?:=|\s+)["']?false\b
+| \bNODE_TLS_REJECT_UNAUTHORIZED=["']?0\b
+| \bPYTHONHTTPSVERIFY=["']?0\b
+'''
+reason = "Turns off TLS certificate checks, so a download or upload can be intercepted"
+
+[[rule]]
+id = "SH010"
+shell = "sh"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  \bgit\s+push\b (?=[^\n;&|]*(?:\s--force(?:-with-lease)?\b|\s-[a-zA-Z]*f(?=\s|$)|\s\+\S)) (?=[^\n;&|]*\b(?:main|master)\b)
+| \bgit\s+push\b [^\n;&|]*? \s--mirror\b
+'''
+reason = "Force-pushes or mirrors over a shared branch, which rewrites its history"
+
+[[rule]]
+id = "SH011"
+shell = "sh"
+severity = "medium"
+stage = "normalized"
+regex = '''(?x)
+  \bchmod\s+(?:-[a-zA-Z]+\s+)* (?:0?777|a\+rwx|[ugoa]*\+[rwx]*s[rwx]*|0?[2467][0-7]{3}) (?=\s|$)
+'''
+reason = "Makes files writable by everyone, or setuid/setgid"
+
+[[rule]]
+id = "SH012"
+shell = "sh"
+severity = "medium"
+stage = "normalized"
+regex = '''\bsudo\b|\bsu\s+(?:\S+\s+)*?-c\b'''
+reason = "Runs a command with root rights"
+
+[[rule]]
+id = "SH013"
+shell = "sh"
+severity = "medium"
+stage = "normalized"
+regex = '''\bhistory\s+-c\b|\bunset\s+HISTFILE\b|\bHISTSIZE=["']?0\b|\bHISTFILESIZE=["']?0\b|\bHISTFILE=["']?/dev/null\b'''
+reason = "Clears or turns off shell history, hiding what was run"
+
+# --- PowerShell --------------------------------------------------------------------------------------
+# Patterns match the normalized line: lower case, aliases spelled out (iex is invoke-expression).
+
+[[rule]]
+id = "PS001"
+shell = "ps"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  (?:invoke-restmethod|invoke-webrequest|downloadstring|downloaddata|net\.webclient|start-bitstransfer) [^\n]*? \| \s* invoke-expression\b
+| invoke-expression\b [^\n]*? (?:invoke-restmethod|invoke-webrequest|downloadstring|downloaddata|net\.webclient)
+| \[scriptblock\]::create\( [^\n]*? (?:invoke-restmethod|invoke-webrequest|downloadstring)
+'''
+reason = "Downloads a script and runs it straight away with Invoke-Expression, without saving or checking it"
+
+[[rule]]
+id = "PS002"
+shell = "ps"
+severity = "critical"
+stage = "normalized"
+regex = '''(?x)
+  \b(?:powershell|pwsh)\b [^\n]*? [\s'"] -(?:ec|enc(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?) (?=[\s'",:]|$)
+| \b(?:powershell|pwsh)\b [^\n]*? [\s'"] -e [\s'",]+ [a-z0-9+/]{16,}={0,2}
+'''
+reason = "Runs an encoded (base64) command, which hides what it does"
+
+[[rule]]
+id = "PS003"
+shell = "ps"
+severity = "critical"
+stage = "normalized"
+regex = '''^(?=.*frombase64string)(?=.*(?:invoke-expression|invoke-command|\[scriptblock\]::create|start-process))'''
+reason = "Decodes base64 and runs the result"
+
+[[rule]]
+id = "PS004"
+shell = "ps"
+severity = "medium"
+stage = "normalized"
+regex = '''^(?!.*(?:invoke-restmethod|invoke-webrequest|downloadstring|downloaddata|net\.webclient|start-bitstransfer|frombase64string)).*\binvoke-expression\b'''
+reason = "Invoke-Expression runs any text as code; prefer calling the command directly"
+
+[[rule]]
+id = "PS005"
+shell = "ps"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  [\s'"] -(?:ep|ex(?:e(?:c(?:u(?:t(?:i(?:o(?:n(?:p(?:o(?:l(?:i(?:c(?:y)?)?)?)?)?)?)?)?)?)?)?)?)?) [\s:'",]+ (?:bypass|unrestricted)\b
+| \bset-executionpolicy\b [^\n]*? \b(?:bypass|unrestricted)\b
+'''
+reason = "Turns off PowerShell's execution policy"
+
+[[rule]]
+id = "PS006"
+shell = "ps"
+severity = "critical"
+stage = "normalized"
+regex = '''(?x)
+  \b(?:remove-item|rm|del|rd|rmdir|ri|erase)\b
+    (?=[^\n;|]*\s-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?\b)
+    [^\n;|]*? [\s,] ["']? (?: [a-z]:[\\/]?\*? | ~[\\/]?\*? | \$home[\\/]?\*?
+      | \$env:(?:userprofile|homedrive|systemdrive|systemroot|windir|home|appdata|localappdata)[\\/]?\*? ) ["']? (?=\s|$|[;|),])
+'''
+reason = "Recursive delete of a drive root or the user's profile"
+
+[[rule]]
+id = "PS006"
+shell = "ps"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  \b(?:remove-item|rm|del|rd|rmdir|ri|erase)\b
+    (?=[^\n;|]*\s-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?\b)
+    [^\n;|]*? [\s,] ["']? \$(?!env:|home\b)[a-z_][\w:]* ["']? [\\/]\*? ["']? (?=\s|$|[;|),])
+'''
+reason = "Recursive delete of a variable followed by \\: if the variable is empty it deletes from the drive root (check it first)"
+
+[[rule]]
+id = "PS007"
+shell = "ps"
+severity = "critical"
+stage = "normalized"
+regex = '''\bset-mppreference\b[^\n]*\s-(?:disable\w*|exclusion\w*)|\badd-mppreference\b[^\n]*\s-exclusion\w*'''
+reason = "Turns off or adds exclusions to Microsoft Defender"
+
+[[rule]]
+id = "PS008"
+shell = "ps"
+severity = "critical"
+stage = "normalized"
+regex = '''(?x)
+  ^(?=.*(?: (?:~|\$home|\$env:userprofile)[\\/]\.ssh\b | \$env:appdata[\\/][^\s"']*(?:credential|\.git-credentials)
+          | \bcmdkey\b | \bconvertfrom-securestring\b | \.aws[\\/]credentials\b ))
+  (?=.*(?: \binvoke-restmethod\b | \binvoke-webrequest\b[^\n]*\s-(?:m|me|met|meth|metho|method)[\s:]+["']?(?:post|put|patch)\b
+          | \binvoke-webrequest\b[^\n]*\s-(?:body|infile)\b ))
+'''
+reason = "Reads secrets (SSH keys, saved credentials or secure strings) and sends them over the network"
+
+[[rule]]
+id = "PS009"
+shell = "ps"
+severity = "high"
+stage = "raw"
+regex = '''(?x)
+  ^(?!\s*\#) .*? \w`[cdghijklmopqswxyz1-9_]
+| &\s*\(\s*["'][^"']*["']\s*\+
+| \.\s*\(\s*["'][^"']*["']\s*\+
+| \[char\[\]\] [^\n]*? -join
+| -join\s*\(?\s*\[char\[\]\]
+| \(\s*\[char\]\s*\d+\s*\)\s*\+\s*\(\s*\[char\]\s*\d+
+| \$[\w:]+\[\s*\d+\s*,\s*\d+[^\]]*\]\s*-join
+'''
+reason = "Hides a command name (backticks inside it, built from strings or from character codes)"
+
+[[rule]]
+id = "PS010"
+shell = "ps"
+severity = "high"
+stage = "normalized"
+regex = '''^(?=.*\s-w(?:i(?:n(?:d(?:o(?:w(?:s(?:t(?:y(?:l(?:e)?)?)?)?)?)?)?)?)?)?[\s:]+["']?hidden\b)(?=.*\s-no(?:p|pr|pro|prof|profi|profil|profile|ni|nin|nint|ninte|ninter|ninteract|ninteracti|ninteractiv|ninteractive)\b)'''
+reason = "Runs PowerShell in a hidden window"
+
+[[rule]]
+id = "PS011"
+shell = "ps"
+severity = "high"
+stage = "normalized"
+regex = '''(?x)
+  \bregister-scheduledtask\b
+| \bschtasks(?:\.exe)?\s+/create\b
+| currentversion\\+run(?:once)?\b
+| start(?:-process)?\x20menu[\\/]+programs[\\/]+startup\b
+| shell:startup\b
+| getfolderpath\(\s*["']?startup
+'''
+reason = "Makes something run again later by itself (scheduled task, Run key or Startup folder)"
+
+[[rule]]
+id = "PS012"
+shell = "ps"
+severity = "high"
+stage = "normalized"
+regex = '''-skipcertificatecheck\b|certificatevalidationcallback\s*=\s*\{\s*\$true\s*\}'''
+reason = "Turns off TLS certificate checks, so a download or upload can be intercepted"
+
+[[rule]]
+id = "PS013"
+shell = "ps"
+severity = "critical"
+stage = "normalized"
+regex = '''\bvirtualalloc(?:ex)?\b|\bcreateremotethread\b|\bwriteprocessmemory\b|\bwevtutil(?:\.exe)?\s+(?:cl|clear-log)\b|\bclear-eventlog\b'''
+reason = "Loads native code into memory, or clears the Windows event logs"

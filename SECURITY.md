@@ -10,6 +10,7 @@ This policy covers the plugins in this repository: which MCP servers and tools `
 - [Turning approvals off](#turning-approvals-off)
 - [Changing the approved list](#changing-the-approved-list)
 - [Why a hook, and not settings rules](#why-a-hook-and-not-settings-rules)
+- [Dangerous-code scan for scripts](#dangerous-code-scan-for-scripts)
 
 ## Reporting a vulnerability
 
@@ -114,3 +115,16 @@ A plugin can't ship permission rules, so there were three ways to make an approv
 3. **Claude Code's own "don't ask again" choice**: one tool at a time, and it saves a rule that lasts.
 
 **Recommendation:** keep the hook. It's the only one of the three that applies the list everywhere the plugin is installed, and it leaves every stricter rule you set in charge. Use the session-only allow or the prompt's "Yes, for this session" for anything not on the list, and option 2 when you want a lasting approval in one repository.
+
+## Dangerous-code scan for scripts
+
+After Claude edits or writes a `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` file, the edit hook runs [`hooks/script_scan.py`](hooks/script_scan.py) on it. The scanner needs only Python 3.11 or later and reads its rules from [`hooks/script-danger-rules.toml`](hooks/script-danger-rules.toml): 13 rules for shell scripts (`SH001` to `SH013`) and 13 for PowerShell (`PS001` to `PS013`).
+
+- **What it looks for:** a download piped into a shell or `Invoke-Expression`, encoded or obfuscated commands, recursive deletes of `/`, `~` or an unguarded variable, secrets read and sent over the network, reverse shells, disk wipes, persistence (shell profiles, cron, scheduled tasks, Run keys), turning off TLS checks or Defender, force pushes to `main`, and hiding the tracks afterwards.
+- **How it reads PowerShell:** lower-case, with backticks inside names removed and the common aliases (`iex`, `irm`, `iwr` and others) expanded, so `I`e`X` and `IEX` are caught. Lines joined with `\` or a backtick are read as one line, and full-line comments are skipped.
+- **What happens:** a critical or high finding sends the file's findings back to Claude, which changes the code or tells you why it is needed. A medium finding is a note in Claude's context. Nothing is deleted or rewritten by the hook.
+- **Allowing a line on purpose:** add `# python-dev-toolkit: allow[SH001] <reason>` at the end of the line, or alone on the line above it. Several ids go in one bracket, `allow[SH001, SH009]`. The reason is required: a suppression without one does not apply and is itself reported as `SCAN003`. Suppressed findings are still printed, so a reviewer sees each one.
+- **From the command line:** `python3 hooks/script_scan.py check [--exclude GLOB] PATH...` scans files and folders, exits 1 on a high or critical finding and 2 on a usage error or a bad rules file.
+- **Turning it off:** set `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` in the environment or in the `env` block of the repository's `.claude/settings.json`. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn it off. That is a change from before the scan existed: a repository with the hooks off now gets script findings too, until this switch is set.
+
+The scan is a pattern check, not a sandbox. It catches common dangerous shapes in files Claude writes; it does not see commands Claude runs directly, and a determined author can hide code from any list of patterns.

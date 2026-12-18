@@ -132,14 +132,14 @@ The plugin also ships a subagent and hooks that put the `ai-code-test-gaps` chec
 |---|---|
 | `python-dev-toolkit:ai-code-validator` (agent) | A fresh-context reviewer: give it changed files and the request, and it returns `PASS` or a table of gaps with fixes and missing tests. Read-only. Pinned to `model: sonnet` and `effort: medium`, so a session on a larger model or a higher effort level does not slow it down. A file it reviewed earlier in the session gets a shorter re-check of what changed. Call it yourself with `@agent-python-dev-toolkit:ai-code-validator`, or let the Stop hook ask for it. |
 | SessionStart and SubagentStart hooks | Add the standing rules in [`hooks/standing-rules.md`](hooks/standing-rules.md) to the context of every session (on start, resume, `/clear` and after compaction) and every subagent. Today there are seven rules: when a doc gives options, including possible code additions, deletions or updates, they're only ones that are architecturally sound and fit the current codebase, and every set ends with a recommendation and its reason; and an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a boolean named for what `true` means, with whichever verb reads true (`LAYOUT_IS_HORIZONTAL`, not `LAYOUT=horizontal`; `CACHE_USES_REDIS`; `LOGIN_REQUIRES_MFA`), so only `true` or `false` reaches the app's config; and a README is written for hiring managers first and developers second, in a fixed order that makes the project's purpose and problem clear on the first screen; and a tutorial is a deep dive in simple language, built on one running example that grows one step at a time with an updated diagram after each step; and planned work is tracked in beads (`bd`), installing `bd` first if it's missing and asking before `bd init` is run; and every document's file name and title say plainly what it is, never a generic name like `doc.md`, `notes`, `Untitled` or `v2`. A plugin can't ship a `CLAUDE.md`, and a skill only loads when a request matches it, so a hook is the way to have the rules apply everywhere. They add about 1,030 words. |
-| PostToolUse hook (Edit, Write) | After each `.py` edit, runs `ruff check`, `ruff format --check`, `ty check` and that module's tests with the project's own tools (`.venv` or `PATH`; it never installs anything) and hands failures back to Claude. |
+| PostToolUse hook (Edit, Write) | After each `.py` edit, runs `ruff check`, `ruff format --check`, `ty check` and that module's tests with the project's own tools (`.venv` or `PATH`; it never installs anything) and hands failures back to Claude. After each `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` edit, runs the dangerous-code scan in [`hooks/script_scan.py`](hooks/script_scan.py): a high or critical finding (such as a download piped into a shell, a recursive delete of `/`, or a reverse shell) goes back to Claude to change or explain, a medium one is a note. ShellCheck or PSScriptAnalyzer warnings are added when the tool is installed. See [SECURITY.md](SECURITY.md#dangerous-code-scan-for-scripts). |
 | Stop hook | When Python files edited in the session still differ from `HEAD`, blocks the first stop once and asks Claude to run the validator on them and fix what it finds. It honours `stop_hook_active`, so it can't loop, and it re-asks only when those files change again, as a re-check of what changed. |
 | SubagentStart and SubagentStop hooks (validator only) | While the validator is running, the Stop hook does not block (Claude starts it in the background and ends its turn, so a block only cost a turn). The review is recorded when the validator stops. |
 | PreToolUse hook (MCP tools and `Artifact`) | Lets a call to an approved MCP tool, or one you allowed for this session, run without a permission prompt. See [Approved MCP tools and session-only allows](#approved-mcp-tools-and-session-only-allows). |
 | UserPromptExpansion hook (`/python-dev-toolkit:allow-for-session`) | Records, lists or clears the MCP servers and tools you allowed for the rest of this session. |
 | Mod ([`hooks/register.mjs`](hooks/register.mjs), `tool.check`) | When Claude Code would ask you about an MCP tool or `Artifact`, asks in its place with **Yes**, **Yes, for this session** and **No**. Needs Claude Code v2.1.287 or later; elsewhere you get Claude Code's own prompt. |
 
-The hooks are on in every repo where the plugin is installed. The edit and Stop hooks return at once when no Python file was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`. Only edits made with the Edit and Write tools are tracked; files changed by shell commands or notebook edits are not checked or reviewed.
+The hooks are on in every repo where the plugin is installed. The edit and Stop hooks return at once when no Python file or script was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`. Only edits made with the Edit and Write tools are tracked; files changed by shell commands or notebook edits are not checked or reviewed.
 
 ### Approved MCP tools and session-only allows
 
@@ -156,7 +156,8 @@ Each setting is read from the environment, or from the `env` block of the repo's
 
 | Variable | Default | Effect |
 |---|---|---|
-| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` | `true` | `false` turns off the edit checks, the Stop review, the MCP approvals, the session-only allows and the mod's question in this repo. Skills, agent and standing rules stay on. |
+| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` | `true` | `false` turns off the Python edit checks, the Stop review, the MCP approvals, the session-only allows and the mod's question in this repo. Skills, agent, standing rules and the script scan stay on. |
+| `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN` | `false` | `true` turns off the dangerous-code scan of shell and PowerShell scripts in this repo. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn it off. |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON` | `true` | `false` leaves out the standing rules in this repo. |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` | `false` | `true` has the Stop hook also ask for mutation testing of the changed modules. |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` | `5` | Changed lines (added plus removed, since the last review or `HEAD`) below which the Stop hook does not ask for a review. `0` reviews every change. |
@@ -279,12 +280,15 @@ hooks/
   hooks.json           # SessionStart, SubagentStart, SubagentStop, PostToolUse (Edit, Write), Stop, PreToolUse (MCP) and UserPromptExpansion hooks, and the mod
   register.mjs         # the mod: asks Yes / Yes, for this session / No in place of Claude Code's prompt for MCP tools
   gate.py              # what they run; standard library only
+  script_scan.py       # the dangerous-code scan of shell and PowerShell scripts (hook and CLI); standard library only
+  script-danger-rules.toml  # its rules: SH001-SH013 and PS001-PS013
   standing-rules.md    # the user's standing rules, added to every session and subagent
   approved-mcp-servers.json  # the MCP tools approved without a prompt (SECURITY.md explains each)
 commands/
   allow-for-session.md # /python-dev-toolkit:allow-for-session, a session-only allow only the user can run
 tests/
   test_gate.py         # hook tests, standard library only
+  test_script_scan.py  # the script scan's tests, run against tests/fixtures/scripts/
   test_register.mjs    # the mod's tests (node --test)
   test_architecture_builder.py  # tests for the architecture-reference skill's builder template
   test_code_health_action.py    # tests for code-health's CI action and the templates' pins
