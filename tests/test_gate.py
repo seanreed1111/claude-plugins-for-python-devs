@@ -685,6 +685,17 @@ class Switches(unittest.TestCase):
         self.assertIn("never run it a second time", text)
         self.assertIn("Never change beads' configuration", text)
 
+    def test_the_context_tells_claude_to_install_a_missing_bd(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.gate.context({"hook_event_name": "SessionStart"}, self.project)
+        text = out.getvalue()
+        self.assertIn("If `bd` is missing, install it first", text)
+        self.assertIn("python-dev-toolkit:beads-setup", text)
+        self.assertTrue(
+            (GATE.parents[1] / "skills" / "beads-setup" / "SKILL.md").is_file()
+        )
+
 
 class PluginFiles(unittest.TestCase):
     """The agent prompt and hooks.json say what the speed work relies on."""
