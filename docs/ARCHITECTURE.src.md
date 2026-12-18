@@ -1,6 +1,6 @@
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: twelve skills, one subagent, five hook events and one standard-library script that the hooks run. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: twelve skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run, one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ({{SECURITY.md}}) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
@@ -35,13 +35,13 @@
 
 ## 1. The big picture
 
-There is no server and no build step. Claude Code reads the plugin's files from its plugin cache: skill descriptions decide when Claude loads a skill, the agent file defines a subagent Claude can start, and `hooks.json` tells Claude Code to run `gate.py` at five points in a session. `gate.py` is the only executable code, and it uses only the standard library. Everything it runs against a project (ruff, ty, pytest, git) is the project's own copy or one already on `PATH`; it never installs anything.
+There is no server and no build step. Claude Code reads the plugin's files from its plugin cache: skill descriptions decide when Claude loads a skill, the agent file defines a subagent Claude can start, and `hooks.json` tells Claude Code to run `gate.py` at seven points in a session. `gate.py` is the main executable code, and it uses only the standard library; the mod ({{hooks/register.mjs}}) is a few dozen lines of JavaScript that Claude Code loads in-process and that hands every decision to `gate.py`. Everything it runs against a project (ruff, ty, pytest, git) is the project's own copy or one already on `PATH`; it never installs anything.
 
 ```mermaid
 flowchart LR
     subgraph CC["Claude Code session"]
         Model["Claude"]
-        Events["Hook events<br/>SessionStart, SubagentStart, SubagentStop,<br/>PostToolUse Edit or Write, Stop"]
+        Events["Hook events<br/>SessionStart, SubagentStart, SubagentStop,<br/>PostToolUse Edit or Write, Stop,<br/>PreToolUse MCP, UserPromptExpansion"]
         Sub["Subagent<br/>ai-code-validator"]
     end
 
@@ -50,7 +50,9 @@ flowchart LR
         Skills["skills/*/SKILL.md<br/>11 skills + templates"]
         Agent["agents/ai-code-validator.md"]
         HooksJSON["hooks/hooks.json"]
-        Gate["hooks/gate.py<br/>context, edit, stop"]
+        Gate["hooks/gate.py<br/>context, edit, stop,<br/>approve, session-allow,<br/>session-prompt"]
+        Mod["hooks/register.mjs<br/>mod: tool.check"]
+        Approved["hooks/approved-mcp-servers.json"]
         Rules["hooks/standing-rules.md"]
     end
 
@@ -62,9 +64,13 @@ flowchart LR
     Events --> HooksJSON
     HooksJSON -- "python3 gate.py mode" --> Gate
     Gate -- "reads" --> Rules
+    Gate -- "reads" --> Approved
     Gate -- "additionalContext,<br/>stderr on exit 2,<br/>decision block" --> Model
     Gate -- "ruff, ty, pytest, git" --> Project
     Gate <--> Data
+    HooksJSON -- "modules" --> Mod
+    Mod -- "python3 gate.py session-prompt" --> Gate
+    Mod -- "Yes / Yes, for this session / No" --> Model
     Model -- "starts when the Stop<br/>hook asks" --> Sub
     Sub -- "reads" --> Skills
     Sub -- "runs tests, ruff, ty" --> Project
@@ -87,7 +93,11 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | `skills/<name>/templates/` | Files a skill copies into a project | Pull |
 | {{agents/ai-code-validator.md}} | Fresh-context, read-only reviewer | Subagent |
 | {{hooks/hooks.json}} | Which events run `gate.py`, with which mode and timeout | Push |
-| {{hooks/gate.py}} | The hook script: `context`, `edit` and `stop` modes | Push |
+| {{hooks/gate.py}} | The hook script: `context`, `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` modes | Push |
+| {{hooks/register.mjs}} | The mod: a `tool.check` hook that asks Yes, Yes for this session or No in place of Claude Code's prompt for MCP tools and `Artifact` | Push |
+| {{hooks/approved-mcp-servers.json}} | The MCP servers and tools the plugin approves, and the ones that still ask; read by `gate.py approve` | Push |
+| {{commands/allow-for-session.md}} | `/python-dev-toolkit:allow-for-session`, which only the user can run; its hook records a session-only allow | Push |
+| {{SECURITY.md}} | The security policy: the approved list and why, how approvals and session-only allows work, how to report a problem | Docs |
 | {{hooks/standing-rules.md}} | The user's standing rules, added to every session and subagent | Push |
 | {{tests/test_gate.py}} | Tests for `gate.py`, standard library only | Repo tooling |
 | {{tests/test_architecture_builder.py}} | Tests for the `architecture-reference` skill's builder template, standard library only | Repo tooling |
@@ -234,7 +244,7 @@ It can be started three ways: by the Stop hook's request ([section 12](#12-the-s
 
 ## 8. Hooks: one manifest, one script
 
-{{hooks/hooks.json}} registers six hooks on five events. Each is a command hook in exec form (`command` plus `args`, no shell), and all six run the same script with a different mode:
+{{hooks/hooks.json}} registers eight hooks on seven events, and loads one mod ({{hooks/hooks.json|"modules": ["./register.mjs"],}}). Each hook is a command hook in exec form (`command` plus `args`, no shell), and all eight run the same script with a different mode:
 
 | Event | Matcher | Command | Timeout | Purpose |
 |---|---|---|---|---|
@@ -242,6 +252,8 @@ It can be started three ways: by the Stop hook's request ([section 12](#12-the-s
 | {{hooks/hooks.json|"SubagentStart": [}} | none (every subagent) | `gate.py context` | 10 s | Add the standing rules |
 | {{hooks/hooks.json|"SubagentStart": [}} | the validator ({{hooks/hooks.json|"matcher": "^(python-dev-toolkit:)?ai-code-validator$",|1}}) | `gate.py review-start` | 10 s | Note that a review is running |
 | {{hooks/hooks.json|"SubagentStop": [}} | the validator | `gate.py review-stop` | 10 s | Record the review |
+| {{hooks/hooks.json|"UserPromptExpansion": [}} | the allow command ({{hooks/hooks.json|"matcher": "^(python-dev-toolkit:)?allow-for-session$",}}) | `gate.py session-allow` | 10 s | Record, list or clear a session-only allow |
+| {{hooks/hooks.json|"PreToolUse": [}} | MCP tools and `Artifact` ({{hooks/hooks.json|"matcher": "^(mcp__.*}}) | `gate.py approve` | 10 s | Skip the prompt for an approved or session-allowed tool |
 | {{hooks/hooks.json|"PostToolUse": [}} | `Edit|Write` ({{hooks/hooks.json|"matcher": "Edit}}) | `gate.py edit` | 300 s | ruff, ty and tests on the edited `.py` file |
 | {{hooks/hooks.json|"Stop": [}} | none | `gate.py stop` | 30 s | Ask once for a validator review |
 
@@ -252,6 +264,8 @@ Claude Code passes the event as JSON on stdin and reads three kinds of answer, a
 | JSON on stdout with `hookSpecificOutput.additionalContext` | `context` | The text is added to Claude's context |
 | Exit code 2 with a message on stderr | `edit` | The message is fed back to Claude after the tool call |
 | JSON on stdout with `"decision": "block"` and a `reason` | `stop` | Claude does not stop; it continues with the reason as its next instruction |
+| The same, on UserPromptExpansion | `session-allow` | The command doesn't reach Claude; the user sees the reason |
+| JSON on stdout with `hookSpecificOutput.permissionDecision: "allow"` | `approve` | The call runs without a permission prompt, unless a `deny` or `ask` rule matches it |
 
 Why one script and not three: the modes share the off-switch logic, the settings reader and the project lookup, and a single file is easier to test by piping sample input into it (`echo '{...}' | python3 hooks/gate.py stop`). Why exec form: no shell means no quoting problems with paths, and `${CLAUDE_PLUGIN_ROOT}` is substituted inside `args`.
 
@@ -296,6 +310,70 @@ sequenceDiagram
     end
 ```
 
+### MCP approvals and session-only allows
+
+{{hooks/gate.py|def approve(}} runs before every MCP tool call and every `Artifact` call. It looks the tool up in {{hooks/approved-mcp-servers.json}} with {{hooks/gate.py|def approval_for(}}: a tool matches by its full name (`Artifact`) or by a server's prefix (`mcp__claude_ai_Claude_Docs__`, `mcp__Claude_Docs__`, `mcp__claude-artifacts__`, `mcp__plugin_code-health_codehealth__`) followed by the tool's own name. A match outside the server's `always_ask` list gets `permissionDecision: "allow"`. Anything else is checked against this session's grants ({{hooks/gate.py|def session_grants(}}, {{hooks/gate.py|def grant_covers(}}), and with no grant the hook prints nothing, so the user's mode and rules decide exactly as before. Claude Code applies `deny` and `ask` rules over a hook's `allow`, so a user's stricter rule always wins. The prefixes are the names the Claude Code docs give: a claude.ai connector that Claude Code fetches itself is `mcp__claude_ai_<server>__<tool>`, a plugin's server is `mcp__plugin_<plugin>_<server>__<tool>`, and a cloud session passes connectors in under their own names. A connector delivered under any other name doesn't match, so it keeps its prompt: a miss fails closed.
+
+{{hooks/gate.py|def session_allow(}} runs on UserPromptExpansion for {{commands/allow-for-session.md}}. That event fires only when a person types the command, and the command sets `disable-model-invocation: true`, so Claude can't grant itself a tool. {{hooks/gate.py|def grant_pattern(}} turns each comma-separated name into `mcp__<server>__<tool>`, `mcp__<server>__*` (a server's name as `/mcp` shows it is normalized the way Claude Code normalizes it, so `claude.ai Linear` becomes `mcp__claude_ai_Linear__*`) or `Artifact`, and refuses built-in tools and wildcards; one bad name means nothing is allowed. The grants go in the session's folder as `session-allowed-tools.json` (section 13), and the hook blocks the expansion with a `reason` that tells the user what is now allowed, so the command costs no turn. A whole-server grant leaves the approved list's `always_ask` tools out; only a grant naming that exact tool covers one. If the hook doesn't run, the command's text reaches Claude and tells it to say that nothing was allowed.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant CC as Claude Code
+    participant G as gate.py
+    participant D as Plugin data
+    participant M as Claude
+    U->>CC: /python-dev-toolkit:allow-for-session claude.ai Linear
+    CC->>G: UserPromptExpansion JSON, mode session-allow
+    G->>D: add mcp__claude_ai_Linear__* to session-allowed-tools.json
+    G-->>CC: decision block, reason "Allowed for the rest of this session"
+    CC->>U: shows the reason
+    M->>CC: call mcp__claude_ai_Linear__list_issues
+    CC->>G: PreToolUse JSON, mode approve
+    G->>D: read this session's grants
+    G-->>CC: permissionDecision allow
+    CC->>M: tool result, no prompt
+```
+
+[SECURITY.md](../SECURITY.md) is the policy behind the list, and a test ({{tests/test_gate.py|class McpApprovals(}}) fails when a tool name or an `always_ask` entry in the JSON file is missing from it.
+
+### "Yes, for this session" at the prompt: the mod
+
+A command hook can't add an answer to Claude Code's permission prompt: Claude Code builds the prompt's choices itself, and a `PermissionRequest` hook can only answer for the user without showing anything. A mod can. {{hooks/register.mjs|export function register(on)}} registers one `tool.check` hook for MCP tools and `Artifact` ({{hooks/register.mjs|export const TOOLS}}). `tool.check` runs after the `PreToolUse` hooks and before the prompt; {{hooks/register.mjs|export async function checkTool(}} first calls `next(e)` to get Claude Code's own verdict, so an approved or session-allowed tool (already `allow` from `gate.py approve`) and a denied one pass through untouched.
+
+{{hooks/register.mjs|export function offersChoice(}} then decides whether the mod may ask in Claude Code's place. It needs a verdict of `ask` that no settings rule, `PreToolUse` hook, setting or other plugin made (the verdict's `rule`, `hook`, `setting` and `plugin` fields are empty), no organization ceiling of `ask`, a person as the approver, a real call from Claude (`tool_use_id`, and `next.origin` is the engine), and the `default` or `acceptEdits` mode, read from the engine's `mode` state. Anything else keeps Claude Code's own prompt or decider: the user's `ask` rules, auto mode's classifier, plan mode, `claude -p`.
+
+The mod holds no policy of its own. It runs `python3 gate.py session-prompt` ({{hooks/gate.py|def session_prompt(}}) with `{"action": "offer"}` and the environment from `$.process.hookEnv()`, so `CLAUDE_PLUGIN_DATA`, `CLAUDE_PROJECT_DIR` and the off switch work as for the command hooks. `gate.py` answers with the choices: Yes, Yes for this session and No, or Yes and No for an `always_ask` tool; nothing for a name {{hooks/gate.py|def grant_pattern(}} wouldn't accept as that exact tool, or when the hooks are off. The mod shows them with `$.ui.ask`. Yes returns `allow`; No, a typed answer (passed to Claude as the reason) or a closed question returns `deny`; "Yes, for this session" runs `session-prompt` again with `{"action": "grant"}`, which adds that exact tool name to `session-allowed-tools.json`, then returns `allow`. The next call to that tool is allowed by `gate.py approve` before the mod ever sees it. If any step fails (no mods API in this host, no `python3`, a timeout), {{hooks/register.mjs|// Any failure: Claude Code's own verdict stands}} returns Claude Code's own verdict, so the user gets the normal prompt.
+
+```mermaid
+sequenceDiagram
+    participant M as Claude
+    participant CC as Claude Code
+    participant G as gate.py
+    participant Mod as register.mjs
+    participant U as User
+    participant D as Plugin data
+    M->>CC: call mcp__linear__create_issue
+    CC->>G: PreToolUse JSON, mode approve
+    G-->>CC: no decision (not approved, not granted)
+    CC->>Mod: tool.check
+    Mod->>CC: next(e)
+    CC-->>Mod: ask, no rule, hook or ceiling
+    Mod->>G: session-prompt, action offer
+    G-->>Mod: Yes, Yes for this session, No
+    Mod->>U: Allow Claude to use mcp__linear__create_issue?
+    U-->>Mod: Yes, for this session
+    Mod->>G: session-prompt, action grant
+    G->>D: add mcp__linear__create_issue to session-allowed-tools.json
+    Mod-->>CC: allow
+    CC->>M: tool result
+    M->>CC: call mcp__linear__create_issue again
+    CC->>G: PreToolUse JSON, mode approve
+    G-->>CC: permissionDecision allow, no prompt
+```
+
+The mod's tests ({{tests/test_register.mjs}}) fake the mods API but run the real `gate.py`, so the answers offered and the grant written are checked end to end; CI runs them with `node --test`.
+
 ## 9. `gate.py`: entry point, project and off switches
 
 {{hooks/gate.py|def main(}} reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ({{hooks/gate.py|os.environ.get("CLAUDE_PROJECT_DIR")|2}}).
@@ -303,14 +381,14 @@ sequenceDiagram
 The dispatch order is the design:
 
 1. {{hooks/gate.py|if mode == "context":}} goes first, before the checks' off switch, so turning the checks off keeps the rules.
-2. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start` and `review-stop` when the hooks are off.
+2. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
 3. Unknown modes return 0.
 
 **Reading a switch.** {{hooks/gate.py|def setting(}} looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. {{hooks/gate.py|def is_on(}} reads an on/off switch: `<NAME>_IS_ON` set to `true` or `false` (any case) decides, and any other value is ignored. When it is unset, the older `<NAME>` still counts as it did before the switches were booleans: for HOOKS and RULES, one of {{hooks/gate.py|OFF_VALUES = }} (`0`, `off`, `false`, `no`) turns them off; for MUTMUT, `1` turns it on. So the new name wins over the old one wherever each is set.
 
 | Switch | Default | Effect when set |
 |---|---|---|
-| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_HOOKS=off`) | true | `edit`, `stop`, `review-start` and `review-stop` return at once |
+| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_HOOKS=off`) | true | `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` return at once |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_RULES=off`) | true | `context` adds nothing |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` (older: `PYTHON_DEV_TOOLKIT_MUTMUT=1`) | false | The Stop hook's request also asks for mutmut on the changed modules |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
@@ -418,6 +496,9 @@ $CLAUDE_PLUGIN_DATA/gate/
     inflight/
       <agent_id>/               # a validator that started and has not stopped; same snapshots,
         <sha256 of the path>    # moved to reviewed-files/ when it stops, deleted after 15 minutes
+    session-allowed-tools.json  # MCP tools the user allowed for this session (the command or the
+                                # mod's "Yes, for this session"); a JSON list of
+                                # mcp__server__tool, mcp__server__* or Artifact
 ```
 
 - **One marker file per edited path** ({{hooks/gate.py|hashlib.sha256(str(path).encode())|1}}). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
@@ -542,6 +623,9 @@ Found while writing this document. The first and seventh are fixed; the rest are
 | Change when Claude is asked for a review | {{hooks/gate.py|def stop(}}, {{hooks/gate.py|def changed_files(}} |
 | Change the review request text | {{hooks/gate.py|reason = (}} |
 | Change where state is kept | {{hooks/gate.py|def session_dir(}} |
+| Approve another MCP server, or keep a tool asking | {{hooks/approved-mcp-servers.json}} and {{SECURITY.md}}, together |
+| Change how approvals or session-only allows are decided | {{hooks/gate.py|def approve(}}, {{hooks/gate.py|def grant_pattern(}} |
+| Change when the mod asks in Claude Code's place, or its answers | {{hooks/register.mjs|export function offersChoice(}}, {{hooks/gate.py|def session_prompt(}} |
 | Change a project template | `skills/<skill>/templates/` |
 | Change CI | {{.github/workflows/checks.yml}} |
 

@@ -6,7 +6,7 @@ This repository is a [Claude Code plugin marketplace](https://code.claude.com/do
 
 | Plugin | What it gives you | Install | Needs |
 |---|---|---|---|
-| [`python-dev-toolkit`](#python-dev-toolkit) | 12 skills for tests, Gherkin, adapters, project setup, async APIs and HTTP, CI, errors, AI-code review, investigations, architecture references, postmortems and Beads setup; a validator agent; hooks that lint, type-check and test each Python edit and ask for a review before Claude stops; and standing rules added to every session | `/plugin install python-dev-toolkit@seanreed1111` | `python3` on `PATH` for the hooks |
+| [`python-dev-toolkit`](#python-dev-toolkit) | 12 skills for tests, Gherkin, adapters, project setup, async APIs and HTTP, CI, errors, AI-code review, investigations, architecture references, postmortems and Beads setup; a validator agent; hooks that lint, type-check and test each Python edit and ask for a review before Claude stops; standing rules added to every session; and no permission prompts for the Claude Docs and claude.ai artifacts tools ([security policy](SECURITY.md)), plus a command, and a "Yes, for this session" answer at the permission prompt, to allow any MCP server or tool for one session | `/plugin install python-dev-toolkit@seanreed1111` | `python3` on `PATH` for the hooks |
 | [`code-health`](#code-health) | Local, CodeScene-style code health: an offline MCP server that scores Python files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills, two commands and a GitHub Actions action | `/plugin install code-health@seanreed1111` | [`uv`](https://docs.astral.sh/uv/) and Python 3.12+ |
 | [`dev-blog`](#dev-blog) | Write and check software blog posts and project pages for an Astro site: a writing skill that opens each project post with a plain-language brief a hiring manager can follow and drafts the rest from repo evidence, a plain-prose editing skill, a read-only reader subagent, and a hook that checks each post on save | `/plugin install dev-blog@seanreed1111` | `python3` 3.11+ on `PATH` for the hook |
 
@@ -21,6 +21,7 @@ The two Python plugins work on their own and together: code-health's skills hand
 - [python-dev-toolkit](#python-dev-toolkit)
   - [Skills](#skills)
   - [Hooks and the validator agent](#hooks-and-the-validator-agent)
+  - [Approved MCP tools and session-only allows](#approved-mcp-tools-and-session-only-allows)
   - [Settings](#settings)
   - [How projects override the toolkit](#how-projects-override-the-toolkit)
   - [Package versions the skills cite](#package-versions-the-skills-cite)
@@ -134,8 +135,20 @@ The plugin also ships a subagent and hooks that put the `ai-code-test-gaps` chec
 | PostToolUse hook (Edit, Write) | After each `.py` edit, runs `ruff check`, `ruff format --check`, `ty check` and that module's tests with the project's own tools (`.venv` or `PATH`; it never installs anything) and hands failures back to Claude. |
 | Stop hook | When Python files edited in the session still differ from `HEAD`, blocks the first stop once and asks Claude to run the validator on them and fix what it finds. It honours `stop_hook_active`, so it can't loop, and it re-asks only when those files change again, as a re-check of what changed. |
 | SubagentStart and SubagentStop hooks (validator only) | While the validator is running, the Stop hook does not block (Claude starts it in the background and ends its turn, so a block only cost a turn). The review is recorded when the validator stops. |
+| PreToolUse hook (MCP tools and `Artifact`) | Lets a call to an approved MCP tool, or one you allowed for this session, run without a permission prompt. See [Approved MCP tools and session-only allows](#approved-mcp-tools-and-session-only-allows). |
+| UserPromptExpansion hook (`/python-dev-toolkit:allow-for-session`) | Records, lists or clears the MCP servers and tools you allowed for the rest of this session. |
+| Mod ([`hooks/register.mjs`](hooks/register.mjs), `tool.check`) | When Claude Code would ask you about an MCP tool or `Artifact`, asks in its place with **Yes**, **Yes, for this session** and **No**. Needs Claude Code v2.1.287 or later; elsewhere you get Claude Code's own prompt. |
 
 The hooks are on in every repo where the plugin is installed. The edit and Stop hooks return at once when no Python file was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`. Only edits made with the Edit and Write tools are tracked; files changed by shell commands or notebook edits are not checked or reviewed.
+
+### Approved MCP tools and session-only allows
+
+[SECURITY.md](SECURITY.md) is the policy. In short:
+
+- **Approved, no prompt:** Claude Docs (`mcp__claude_ai_Claude_Docs__*` in the terminal and IDEs, `mcp__Claude_Docs__*` in cloud sessions), claude.ai artifacts (the built-in `Artifact` tool, and `mcp__claude-artifacts__*` where artifacts come as an MCP server) and this repo's own read-only `code-health` server. Their delete tools still ask. The list is [`hooks/approved-mcp-servers.json`](hooks/approved-mcp-servers.json).
+- **Allowed for this session only:** type `/python-dev-toolkit:allow-for-session <server or tool>`, for example `/python-dev-toolkit:allow-for-session claude.ai Linear`, and that server's tools stop asking until the session ends. `list` shows what's allowed and `clear` ends it now. Only you can run it; Claude can't, and built-in tools such as `Bash` can't be allowed this way.
+- **Or answer at the prompt:** when Claude Code would ask about an MCP tool or `Artifact`, the plugin's mod asks instead, with a third answer, **Yes, for this session**, that stops the prompts for that one tool until the session ends. Your own `ask` rules, your organization's connector settings, auto and plan mode, and the delete tools keep Claude Code's normal prompt.
+- **Your rules still win:** a `deny` or `ask` rule in your settings beats the hook's approval, and `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` turns approvals off in a repo.
 
 ### Settings
 
@@ -143,7 +156,7 @@ Each setting is read from the environment, or from the `env` block of the repo's
 
 | Variable | Default | Effect |
 |---|---|---|
-| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` | `true` | `false` turns off the edit checks and the Stop review in this repo. Skills, agent and standing rules stay on. |
+| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` | `true` | `false` turns off the edit checks, the Stop review, the MCP approvals, the session-only allows and the mod's question in this repo. Skills, agent and standing rules stay on. |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON` | `true` | `false` leaves out the standing rules in this repo. |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` | `false` | `true` has the Stop hook also ask for mutation testing of the changed modules. |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` | `5` | Changed lines (added plus removed, since the last review or `HEAD`) below which the Stop hook does not ask for a review. `0` reviews every change. |
@@ -232,7 +245,7 @@ Writing guidelines for a skill here:
 - Check tool behaviour against the tool's current docs before stating it, and cite the version you checked.
 - When you add a skill, add it to the skill table above, the descriptions in `plugin.json` and `marketplace.json`, and `docs/ARCHITECTURE.src.md`.
 
-Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, and run `python3 -m unittest discover -s tests -v` before pushing: hooks run in every repo that has the plugin.
+Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, and run `python3 -m unittest discover -s tests -v` and `node --test tests/test_register.mjs` before pushing: hooks run in every repo that has the plugin.
 
 `docs/ARCHITECTURE.md` is generated: edit `docs/ARCHITECTURE.src.md` and run `python3 docs/build_architecture.py`. CI fails when a code reference in it no longer resolves or the generated file is stale. The same holds for `plugins/code-health/docs/ARCHITECTURE.md`.
 
@@ -247,7 +260,7 @@ Test a hook change by piping sample hook input into it, for example `echo '{"ses
 | `zizmor` | Workflow security audit (zizmor 1.33.1) of `.github/workflows/`, the `ci-checks` template and `templates/github-actions/python-checks.yml` |
 | `codehealth` | The codehealth server's tests, `ty check`, and that `plugins/code-health/docs/ARCHITECTURE.md` is current (uv 0.11.32) |
 | `code-health` | code-health's CI action on this repo's own changes, from the commit under test, in warn mode |
-| `hooks` | The tests in `tests/`: the toolkit's hooks, dev-blog's save hook, the architecture builder template, the code-health CI action and the templates' pins |
+| `hooks` | The tests in `tests/`: the toolkit's hooks and its mod (Node's test runner), dev-blog's save hook, the architecture builder template, the code-health CI action and the templates' pins |
 | `toolkit-architecture` | That `docs/ARCHITECTURE.md` is current |
 | `version-follows-commit` | That no `plugin.json` or `marketplace.json` entry sets `version` |
 
@@ -263,11 +276,16 @@ skills/
 agents/
   ai-code-validator.md # fresh-context reviewer the Stop hook asks for
 hooks/
-  hooks.json           # SessionStart, SubagentStart, SubagentStop, PostToolUse (Edit, Write) and Stop hooks
+  hooks.json           # SessionStart, SubagentStart, SubagentStop, PostToolUse (Edit, Write), Stop, PreToolUse (MCP) and UserPromptExpansion hooks, and the mod
+  register.mjs         # the mod: asks Yes / Yes, for this session / No in place of Claude Code's prompt for MCP tools
   gate.py              # what they run; standard library only
   standing-rules.md    # the user's standing rules, added to every session and subagent
+  approved-mcp-servers.json  # the MCP tools approved without a prompt (SECURITY.md explains each)
+commands/
+  allow-for-session.md # /python-dev-toolkit:allow-for-session, a session-only allow only the user can run
 tests/
   test_gate.py         # hook tests, standard library only
+  test_register.mjs    # the mod's tests (node --test)
   test_architecture_builder.py  # tests for the architecture-reference skill's builder template
   test_code_health_action.py    # tests for code-health's CI action and the templates' pins
   test_dev_blog_check_post.py   # tests for dev-blog's save hook script
@@ -276,6 +294,7 @@ templates/
 docs/
   ARCHITECTURE.md      # architecture reference, generated from ARCHITECTURE.src.md by build_architecture.py
 investigations/        # researched write-ups made with the create-investigation skill
+SECURITY.md            # security policy: approved MCP tools, session-only allows, reporting a vulnerability
 plugins/
   code-health/         # the separate code-health plugin: MCP server, skills, commands, CI action (see its README)
   dev-blog/            # the separate dev-blog plugin: writing and editing skills, reader subagent, save hook (see its README)
@@ -292,5 +311,5 @@ plugins/
 - [Plugins reference](https://code.claude.com/docs/en/plugins/manifest-reference.md), [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md), [skills](https://code.claude.com/docs/en/skills.md), [install and manage plugins](https://code.claude.com/docs/en/plugins/install.md)
 - [uv](https://docs.astral.sh/uv/), [Hatch versioning](https://hatch.pypa.io/latest/version/), [Ruff](https://docs.astral.sh/ruff/), [ty](https://docs.astral.sh/ty/), [ruff-action](https://github.com/astral-sh/ruff-action)
 - [FastAPI](https://fastapi.tiangolo.com/), [httpx2](https://pydantic.dev/docs/httpx2/), [AnyIO](https://anyio.readthedocs.io/)
-- [Hooks](https://code.claude.com/docs/en/hooks.md), [subagents](https://code.claude.com/docs/en/sub-agents.md), [Hypothesis](https://hypothesis.readthedocs.io/), [mutmut](https://mutmut.readthedocs.io/)
+- [Hooks](https://code.claude.com/docs/en/hooks.md), [permissions](https://code.claude.com/docs/en/permissions.md), [MCP and claude.ai connectors](https://code.claude.com/docs/en/mcp.md), [subagents](https://code.claude.com/docs/en/sub-agents.md), [Hypothesis](https://hypothesis.readthedocs.io/), [mutmut](https://mutmut.readthedocs.io/)
 - [pytest](https://docs.pytest.org/), [pytest-bdd](https://pytest-bdd.readthedocs.io/en/stable/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), [structlog](https://www.structlog.org/), [git-secrets](https://github.com/awslabs/git-secrets), [zizmor](https://docs.zizmor.sh/)
