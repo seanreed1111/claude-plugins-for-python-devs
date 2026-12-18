@@ -1,6 +1,6 @@
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: twelve skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run, one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ({{SECURITY.md}}) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: twelve skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run (including a gitleaks scan before every `git commit` Claude runs), one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ({{SECURITY.md}}) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
@@ -35,13 +35,13 @@
 
 ## 1. The big picture
 
-There is no server and no build step. Claude Code reads the plugin's files from its plugin cache: skill descriptions decide when Claude loads a skill, the agent file defines a subagent Claude can start, and `hooks.json` tells Claude Code to run `gate.py` at seven points in a session. `gate.py` is the main executable code, and it uses only the standard library; the mod ({{hooks/register.mjs}}) is a few dozen lines of JavaScript that Claude Code loads in-process and that hands every decision to `gate.py`. Everything it runs against a project (ruff, ty, pytest, git) is the project's own copy or one already on `PATH`; it never installs anything.
+There is no server and no build step. Claude Code reads the plugin's files from its plugin cache: skill descriptions decide when Claude loads a skill, the agent file defines a subagent Claude can start, and `hooks.json` tells Claude Code to run `gate.py` at seven points in a session. `gate.py` is the main executable code, and it uses only the standard library; the mod ({{hooks/register.mjs}}) is a few dozen lines of JavaScript that Claude Code loads in-process and that hands every decision to `gate.py`. Everything it runs against a project (ruff, ty, pytest, git, gitleaks) is the project's own copy or one already on `PATH`; it never installs anything.
 
 ```mermaid
 flowchart LR
     subgraph CC["Claude Code session"]
         Model["Claude"]
-        Events["Hook events<br/>SessionStart, SubagentStart, SubagentStop,<br/>PostToolUse Edit or Write, Stop,<br/>PreToolUse MCP, UserPromptExpansion"]
+        Events["Hook events<br/>SessionStart, SubagentStart, SubagentStop,<br/>PostToolUse Edit or Write, Stop,<br/>PreToolUse MCP or Bash, UserPromptExpansion"]
         Sub["Subagent<br/>ai-code-validator"]
     end
 
@@ -50,7 +50,7 @@ flowchart LR
         Skills["skills/*/SKILL.md<br/>11 skills + templates"]
         Agent["agents/ai-code-validator.md"]
         HooksJSON["hooks/hooks.json"]
-        Gate["hooks/gate.py<br/>context, edit, stop,<br/>approve, session-allow,<br/>session-prompt"]
+        Gate["hooks/gate.py<br/>context, edit, stop,<br/>approve, secret-scan,<br/>session-allow, session-prompt"]
         Mod["hooks/register.mjs<br/>mod: tool.check"]
         Approved["hooks/approved-mcp-servers.json"]
         Rules["hooks/standing-rules.md"]
@@ -66,7 +66,7 @@ flowchart LR
     Gate -- "reads" --> Rules
     Gate -- "reads" --> Approved
     Gate -- "additionalContext,<br/>stderr on exit 2,<br/>decision block" --> Model
-    Gate -- "ruff, ty, pytest, git" --> Project
+    Gate -- "ruff, ty, pytest,<br/>git, gitleaks" --> Project
     Gate <--> Data
     HooksJSON -- "modules" --> Mod
     Mod -- "python3 gate.py session-prompt" --> Gate
@@ -93,7 +93,7 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | `skills/<name>/templates/` | Files a skill copies into a project | Pull |
 | {{agents/ai-code-validator.md}} | Fresh-context, read-only reviewer | Subagent |
 | {{hooks/hooks.json}} | Which events run `gate.py`, with which mode and timeout | Push |
-| {{hooks/gate.py}} | The hook script: `context`, `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` modes | Push |
+| {{hooks/gate.py}} | The hook script: `context`, `edit`, `stop`, `review-start`, `review-stop`, `approve`, `secret-scan`, `session-allow` and `session-prompt` modes | Push |
 | {{hooks/register.mjs}} | The mod: a `tool.check` hook that asks Yes, Yes for this session or No in place of Claude Code's prompt for MCP tools and `Artifact` | Push |
 | {{hooks/approved-mcp-servers.json}} | The MCP servers and tools the plugin approves, and the ones that still ask; read by `gate.py approve` | Push |
 | {{commands/allow-for-session.md}} | `/python-dev-toolkit:allow-for-session`, which only the user can run; its hook records a session-only allow | Push |
@@ -161,7 +161,7 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | {{skills/protocol-adapter/SKILL.md}} | adds a `typing.Protocol` or an implementation of one | none | `structlog-errors`, `pytest` |
 | {{skills/python-project-setup/SKILL.md}} | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings, README | `pyproject-template.toml`, `settings.py`, `cli.py`, `README-template.md` | `async-http`, `ai-code-test-gaps`, `ci-checks`, `beads-setup` |
 | {{skills/beads-setup/SKILL.md}} | needs `bd` or mentions beads: checks it's installed, installs it for the OS if not, then hands off to the beads standing rule (ask before `bd init`) | none | none |
-| {{skills/ci-checks/SKILL.md}} | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `git-secrets-setup.sh` | none (its template runs `code-health`'s CI action) |
+| {{skills/ci-checks/SKILL.md}} | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `gitleaks.toml` | none (its template runs `code-health`'s CI action) |
 | {{skills/async-http/SKILL.md}} | builds an API or makes HTTP calls | `api.py`, `test_api.py` | `pytest` |
 | {{skills/structlog-errors/SKILL.md}} | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
 | {{skills/ai-code-test-gaps/SKILL.md}} | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py` | `pytest`, `async-http`, the validator |
@@ -244,7 +244,7 @@ It can be started three ways: by the Stop hook's request ([section 12](#12-the-s
 
 ## 8. Hooks: one manifest, one script
 
-{{hooks/hooks.json}} registers eight hooks on seven events, and loads one mod ({{hooks/hooks.json|"modules": ["./register.mjs"],}}). Each hook is a command hook in exec form (`command` plus `args`, no shell), and all eight run the same script with a different mode:
+{{hooks/hooks.json}} registers nine hooks on seven events, and loads one mod ({{hooks/hooks.json|"modules": ["./register.mjs"],}}). Each hook is a command hook in exec form (`command` plus `args`, no shell), and all nine run the same script with a different mode:
 
 | Event | Matcher | Command | Timeout | Purpose |
 |---|---|---|---|---|
@@ -254,6 +254,7 @@ It can be started three ways: by the Stop hook's request ([section 12](#12-the-s
 | {{hooks/hooks.json|"SubagentStop": [}} | the validator | `gate.py review-stop` | 10 s | Record the review |
 | {{hooks/hooks.json|"UserPromptExpansion": [}} | the allow command ({{hooks/hooks.json|"matcher": "^(python-dev-toolkit:)?allow-for-session$",}}) | `gate.py session-allow` | 10 s | Record, list or clear a session-only allow |
 | {{hooks/hooks.json|"PreToolUse": [}} | MCP tools and `Artifact` ({{hooks/hooks.json|"matcher": "^(mcp__.*}}) | `gate.py approve` | 10 s | Skip the prompt for an approved or session-allowed tool |
+| {{hooks/hooks.json|"PreToolUse": [}} | `Bash` ({{hooks/hooks.json|"matcher": "^Bash$",}}) | `gate.py secret-scan` | 200 s | Scan a `git commit` with gitleaks and stop it on a leak |
 | {{hooks/hooks.json|"PostToolUse": [}} | `Edit|Write` ({{hooks/hooks.json|"matcher": "Edit}}) | `gate.py edit` | 300 s | ruff, ty and tests on the edited `.py` file |
 | {{hooks/hooks.json|"Stop": [}} | none | `gate.py stop` | 30 s | Ask once for a validator review |
 
@@ -266,6 +267,7 @@ Claude Code passes the event as JSON on stdin and reads three kinds of answer, a
 | JSON on stdout with `"decision": "block"` and a `reason` | `stop` | Claude does not stop; it continues with the reason as its next instruction |
 | The same, on UserPromptExpansion | `session-allow` | The command doesn't reach Claude; the user sees the reason |
 | JSON on stdout with `hookSpecificOutput.permissionDecision: "allow"` | `approve` | The call runs without a permission prompt, unless a `deny` or `ask` rule matches it |
+| The same with `"deny"` or `"ask"` and a `permissionDecisionReason` | `secret-scan` | `deny` stops the commit and tells Claude why; `ask` shows the user the reason and a prompt |
 
 Why one script and not three: the modes share the off-switch logic, the settings reader and the project lookup, and a single file is easier to test by piping sample input into it (`echo '{...}' | python3 hooks/gate.py stop`). Why exec form: no shell means no quoting problems with paths, and `${CLAUDE_PLUGIN_ROOT}` is substituted inside `args`.
 
@@ -374,6 +376,50 @@ sequenceDiagram
 
 The mod's tests ({{tests/test_register.mjs}}) fake the mods API but run the real `gate.py`, so the answers offered and the grant written are checked end to end; CI runs them with `node --test`.
 
+### The secret scan: gitleaks before every commit
+
+{{hooks/gate.py|def secret_scan(}} runs before every `Bash` call and does nothing unless the command runs `git commit`. {{hooks/gate.py|GIT_COMMIT = }} finds `git commit` anywhere in a chain (`git add -A && git commit`), with git's own options in between (`git -C repo commit`), and {{hooks/gate.py|def commit_repo(}} follows `-C` to the repository the commit lands in. It then runs the project's `gitleaks` ({{hooks/gate.py|gitleaks = tool(repo, "gitleaks")}}) over what the commit could take in:
+
+| Scan | Why |
+|---|---|
+| `gitleaks git --pre-commit --staged` | What's staged now |
+| `gitleaks git --pre-commit` | Tracked changes not yet staged, which `git commit -a` or a `git add` earlier in the chain would pick up |
+| {{hooks/gate.py|def scan_untracked(}}, only when the command also runs `git add` | New files that aren't ignored, copied to a temporary folder and scanned with `gitleaks dir`; capped at {{hooks/gate.py|UNTRACKED_FILE_LIMIT = }} files of up to {{hooks/gate.py|UNTRACKED_SIZE_LIMIT = }} each |
+
+{{hooks/gate.py|def run_gitleaks(}} always passes `--redact`, so a secret never reaches Claude's context or a log, and `--ignore-gitleaks-allow`, so a `gitleaks:allow` comment Claude adds can't wave a secret through. The config is the repo's own `.gitleaks.toml` if it has one, else the plugin's template ({{hooks/gate.py|def gitleaks_config(}}).
+
+The answers:
+
+- **A leak:** `deny`, with each finding as `file:line (rule)` and no value. The reason tells Claude to take the secret out, to put `FAKEFAKEFAKE` in a fake one, and not to add allowlist entries or `gitleaks:allow` but to ask the user.
+- **gitleaks missing:** `ask`, with the install commands, so the user decides whether to commit unchecked.
+- **gitleaks failed** (a bad config, a timeout): `ask` with the error.
+- **Clean, or not a commit:** nothing, so Claude Code's usual permission flow decides.
+
+The config ({{skills/ci-checks/templates/gitleaks.toml}}) extends gitleaks' 222 default rules ({{skills/ci-checks/templates/gitleaks.toml|useDefault = true}}) and adds one global allowlist, matched against the secret value only ({{skills/ci-checks/templates/gitleaks.toml|regexTarget = "secret"|1}}): a value that contains `FAKEFAKEFAKE` is a test fake. A file path or a comment with the marker excuses nothing. It also adds rules for what the defaults let through: Mistral keys, other AI providers' keys with no default rule, broad `sk-` keys, passwords in connection URLs and assignments, and Azure storage keys. The same file is the repo's own {{.gitleaks.toml}}, and the standing rule ({{hooks/standing-rules.md|Fake secrets in tests contain FAKEFAKEFAKE}}) and the `pytest` skill tell Claude to write fakes that way.
+
+```mermaid
+sequenceDiagram
+    participant M as Claude
+    participant CC as Claude Code
+    participant G as gate.py secret-scan
+    participant L as gitleaks
+
+    M->>CC: Bash "git add -A && git commit -m ..."
+    CC->>G: PreToolUse JSON
+    G->>L: git --pre-commit --staged, git --pre-commit, dir (new files)
+    alt a finding without FAKEFAKEFAKE
+        L-->>G: exit 99, JSON report (redacted)
+        G-->>CC: permissionDecision deny, file:line (rule)
+        CC-->>M: the reason, the commit doesn't run
+    else clean
+        L-->>G: exit 0
+        G-->>CC: nothing
+        CC->>CC: usual permission flow, the commit runs
+    end
+```
+
+Tested in {{tests/test_secret_scan_hook.py}} with a stand-in `gitleaks` that records its arguments, and in {{tests/test_gitleaks_config.py}} with the real one.
+
 ## 9. `gate.py`: entry point, project and off switches
 
 {{hooks/gate.py|def main(}} reads the mode from `argv[1]` and the event JSON from stdin. Bad or empty JSON returns 0, so a broken payload never blocks Claude. The project folder is `CLAUDE_PROJECT_DIR`, else the payload's `cwd`, else the current directory ({{hooks/gate.py|os.environ.get("CLAUDE_PROJECT_DIR")|2}}).
@@ -382,8 +428,9 @@ The dispatch order is the design:
 
 1. {{hooks/gate.py|if mode == "context":}} goes first, before the checks' off switch, so turning the checks off keeps the rules.
 2. {{hooks/gate.py|if mode == "edit" and is_script_edit(payload):}} sends an edit of a shell or PowerShell script to the dangerous-code scan ([section 11](#11-the-edit-hook-checks-after-every-python-edit)), before the hooks' off switch, so `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn the scan off. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN` ({{hooks/gate.py|def script_scan_skipped(}}).
-3. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
-4. Unknown modes return 0.
+3. {{hooks/gate.py|if mode == "secret-scan":}} goes next, also before that switch, so turning the checks off keeps the secret scan. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN`, read with {{hooks/gate.py|def setting(}} and true only for `true` in any case.
+4. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
+5. Unknown modes return 0.
 
 **Reading a switch.** {{hooks/gate.py|def setting(}} looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. {{hooks/gate.py|def is_on(}} reads an on/off switch: `<NAME>_IS_ON` set to `true` or `false` (any case) decides, and any other value is ignored. When it is unset, the older `<NAME>` still counts as it did before the switches were booleans: for HOOKS and RULES, one of {{hooks/gate.py|OFF_VALUES = }} (`0`, `off`, `false`, `no`) turns them off; for MUTMUT, `1` turns it on. So the new name wins over the old one wherever each is set.
 
@@ -393,6 +440,7 @@ The dispatch order is the design:
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_RULES=off`) | true | `context` adds nothing |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` (older: `PYTHON_DEV_TOOLKIT_MUTMUT=1`) | false | The Stop hook's request also asks for mutmut on the changed modules |
 | `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` | false | `edit` skips the dangerous-code scan of `.sh`, `.bash`, `.ps1`, `.psm1` and `.psd1` files. Only `true` (any case) skips; any other value scans |
+| `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true` | false | `secret-scan` returns at once, so commits aren't scanned. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` doesn't turn the scan off |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
 
 ## 10. Standing rules: the context hook
@@ -408,7 +456,7 @@ Why a hook rather than another mechanism, given what a plugin can ship:
 | An output style forced by the plugin | Replaces the user's own output style and drops Claude Code's coding instructions |
 | **A SessionStart and SubagentStart hook** | Runs on every session start, resume, `/clear` and compaction, and on every subagent. Chosen |
 
-The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 1,030 words today, well under the 10,000-character cap on added context. Today it holds seven rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a `bool` whose name reads true when it is `true`, with whichever verb fits (`LAYOUT_IS_HORIZONTAL`, `CACHE_USES_REDIS`, `LOGIN_REQUIRES_MFA`), `false` as the safe default and no negative names, while a choice that can grow past two (an adapter name) stays a `Literal[...]`; and a README is written for hiring managers first and developers second, in a fixed order (title and one plain sentence, "Why this exists", "Tech stack at a glance" with versions, then how it works, setup, usage, testing and CI, and the license), with every claim matching the code; and a tutorial is simple in language but never in substance, built on one running example, each section saying first what it will do, growing from the simplest working version one step at a time with an updated diagram after each step, with current best practices, package versions and a ✅/❌ dos and don'ts section, saved where the user says; and planned work (a plan, design or task breakdown, or a new project's steps) is tracked in beads (`bd`): `bd` is installed first if it's missing, the user is asked before `bd init --non-interactive --skip-agents`, there is one issue per step with dependencies, and beads' configuration and git hooks path are left alone; and every document made, saved or renamed for the user has a file name and title that say plainly what it is (never `doc.md`, `notes`, `Untitled`, `draft` or `v2`), with names that a tool or convention fixes (`README.md`, `SKILL.md`) kept and existing files renamed only when the user asks. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`, the third into `python-project-setup`, its {{skills/python-project-setup/templates/settings.py}} template and `protocol-adapter`, the fourth into `python-project-setup` and its {{skills/python-project-setup/templates/README-template.md}} template), so it holds even with `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false`. The fifth, for tutorials, lives only in the rules file, since no skill writes tutorials. The sixth, for beads, is also written into `python-project-setup` (its Beads step in {{skills/python-project-setup/SKILL.md|## 1. New project}} and its new-repo checklist), and it names {{skills/beads-setup/SKILL.md}}, which holds the check and the install commands for each OS. The seventh, for document names, is also written into `create-investigation`, where it names the file and the title ({{skills/create-investigation/SKILL.md|- File: a descriptive kebab-case name}}).
+The rules file is written as facts about the user ("The user who installed... has this standing rule"), not as orders, which is how Claude Code's docs advise wording `additionalContext`. It is about 1,170 words today, well under the 10,000-character cap on added context. Today it holds eight rules: options in docs are architecturally sound, fit the codebase and always end with a recommendation; an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a `bool` whose name reads true when it is `true`, with whichever verb fits (`LAYOUT_IS_HORIZONTAL`, `CACHE_USES_REDIS`, `LOGIN_REQUIRES_MFA`), `false` as the safe default and no negative names, while a choice that can grow past two (an adapter name) stays a `Literal[...]`; and a README is written for hiring managers first and developers second, in a fixed order (title and one plain sentence, "Why this exists", "Tech stack at a glance" with versions, then how it works, setup, usage, testing and CI, and the license), with every claim matching the code; and a tutorial is simple in language but never in substance, built on one running example, each section saying first what it will do, growing from the simplest working version one step at a time with an updated diagram after each step, with current best practices, package versions and a ✅/❌ dos and don'ts section, saved where the user says; and planned work (a plan, design or task breakdown, or a new project's steps) is tracked in beads (`bd`): `bd` is installed first if it's missing, the user is asked before `bd init --non-interactive --skip-agents`, there is one issue per step with dependencies, and beads' configuration and git hooks path are left alone; and every document made, saved or renamed for the user has a file name and title that say plainly what it is (never `doc.md`, `notes`, `Untitled`, `draft` or `v2`), with names that a tool or convention fixes (`README.md`, `SKILL.md`) kept and existing files renamed only when the user asks; and any fake password, secret or API key in a test contains `FAKEFAKEFAKE`, which the gitleaks config lets through, and a false positive goes to the user rather than into an allowlist. Each rule is also written into the skills it shapes (the first into `create-investigation`, `python-project-setup`, `ai-code-test-gaps` and `architecture-reference`, the second into `architecture-reference`, the third into `python-project-setup`, its {{skills/python-project-setup/templates/settings.py}} template and `protocol-adapter`, the fourth into `python-project-setup` and its {{skills/python-project-setup/templates/README-template.md}} template), so it holds even with `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false`. The fifth, for tutorials, lives only in the rules file, since no skill writes tutorials. The sixth, for beads, is also written into `python-project-setup` (its Beads step in {{skills/python-project-setup/SKILL.md|## 1. New project}} and its new-repo checklist), and it names {{skills/beads-setup/SKILL.md}}, which holds the check and the install commands for each OS. The seventh, for document names, is also written into `create-investigation`, where it names the file and the title ({{skills/create-investigation/SKILL.md|- File: a descriptive kebab-case name}}). The eighth, for fake secrets, is also written into `pytest` ({{skills/pytest/SKILL.md|### Fake secrets contain FAKEFAKEFAKE}}) and is enforced by the commit scan ([section 8](#the-secret-scan-gitleaks-before-every-commit)).
 
 ## 11. The edit hook: checks after every Python edit
 
@@ -577,7 +625,7 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | Job | What it checks for python-dev-toolkit |
 |---|---|
 | {{.github/workflows/checks.yml|  ruff:}} | `ruff check` and `ruff format --check` over the repo: templates, `gate.py`, this document's builder |
-| {{.github/workflows/checks.yml|  git-secrets:}} | No secrets in tracked files or history, using the ci-checks template's patterns |
+| {{.github/workflows/checks.yml|  secret-scan:}} | No secrets in tracked files or history: gitleaks 8.30.1 (checked against its release checksum) scans the whole history with {{.gitleaks.toml}}, then {{tests/test_gitleaks_config.py}} runs the real gitleaks against built-at-runtime secrets and `FAKEFAKEFAKE` fakes |
 | {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows, the ci-checks template workflow and {{templates/github-actions/python-checks.yml}} |
 | {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
 | {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
@@ -657,6 +705,8 @@ Found while writing this document. The first and seventh are fixed; the rest are
 | Change the review request text | {{hooks/gate.py|reason = (}} |
 | Change where state is kept | {{hooks/gate.py|def session_dir(}} |
 | Approve another MCP server, or keep a tool asking | {{hooks/approved-mcp-servers.json}} and {{SECURITY.md}}, together |
+| Change what the commit secret scan checks or how it answers | {{hooks/gate.py|def secret_scan(}}, {{hooks/gate.py|def run_gitleaks(}} |
+| Change which secrets gitleaks catches, or the `FAKEFAKEFAKE` allowlist | {{skills/ci-checks/templates/gitleaks.toml}} and {{.gitleaks.toml}}, together (a test keeps them identical) |
 | Change how approvals or session-only allows are decided | {{hooks/gate.py|def approve(}}, {{hooks/gate.py|def grant_pattern(}} |
 | Change when the mod asks in Claude Code's place, or its answers | {{hooks/register.mjs|export function offersChoice(}}, {{hooks/gate.py|def session_prompt(}} |
 | Change a project template | `skills/<skill>/templates/` |

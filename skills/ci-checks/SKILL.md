@@ -1,11 +1,11 @@
 ---
 name: ci-checks
-description: Use when adding or changing the GitHub Actions checks of a Python repository - ruff lint and format, a git-secrets scan of files and history, a zizmor audit of the workflows themselves, and a code-health check of what each change did to the code's health - on every pull request and every push to main. Also use when creating a GitHub repository or getting access to an existing one for the first time (add the checks and set the repo's Actions security settings), when updating pinned action versions, adding a secret pattern, a zizmor finding needs fixing, the code-health gate should warn or fail, or a check fails in CI but not locally.
+description: Use when adding or changing the GitHub Actions checks of a Python repository - ruff lint and format, a gitleaks secret scan of the whole history, a zizmor audit of the workflows themselves, and a code-health check of what each change did to the code's health - on every pull request and every push to main. Also use when creating a GitHub repository or getting access to an existing one for the first time (add the checks and set the repo's Actions security settings), when updating pinned action or tool versions, adding a secret pattern or rule, a gitleaks finding needs fixing, a zizmor finding needs fixing, the code-health gate should warn or fail, or a check fails in CI but not locally.
 ---
 
-# CI checks: ruff, git-secrets, zizmor and code-health
+# CI checks: ruff, gitleaks, zizmor and code-health
 
-Templates: `${CLAUDE_PLUGIN_ROOT}/skills/ci-checks/templates/checks.yml` and `.../templates/git-secrets-setup.sh`.
+Templates: `${CLAUDE_PLUGIN_ROOT}/skills/ci-checks/templates/checks.yml` and `.../templates/gitleaks.toml`.
 
 ## 0. Read the project first
 
@@ -16,33 +16,33 @@ Templates: `${CLAUDE_PLUGIN_ROOT}/skills/ci-checks/templates/checks.yml` and `..
 ## 1. Add the checks
 
 1. Copy `templates/checks.yml` to `.github/workflows/checks.yml`.
-2. Copy `templates/git-secrets-setup.sh` to `scripts/git-secrets-setup.sh` and make it executable (`chmod +x`; git keeps the bit).
+2. Copy `templates/gitleaks.toml` to `.gitleaks.toml` at the repository root. If the repo still has a git-secrets job or `scripts/git-secrets-setup.sh` from an older copy of this template, replace them as in section 9.
 3. **Ruff version:** the template reads it from `uv.lock` (`version-file: uv.lock`). Without a uv lockfile, set `version: "x.y.z"` to the version in the project's dev dependencies instead. Unpinned, ruff-action reads `pyproject.toml` and falls back to the latest release, which can break CI on a new ruff release.
-4. **Secret patterns:** keep the generic ones and add the token formats of services the project uses. Patterns are POSIX extended regexes with no spaces.
+4. **Secret rules:** keep the config as it is (gitleaks' default rules, the template's extra rules and the FAKEFAKEFAKE allowlist) and add `[[rules]]` for token formats of services the project uses that no rule covers. Run the history scan once before pushing: a hit in an old commit needs the owner's decision (section 8).
 5. **zizmor:** keep the `zizmor` job and its pinned `version`. It needs nothing per project unless the repo's other workflows have findings (section 3).
 6. **code-health:** keep the `code-health` job as it is, in warn mode (section 4). It needs nothing per project; `[tool.codehealth]` in `pyproject.toml` can narrow which files it scores.
 7. Run the checks locally before pushing:
    ```bash
    uv run ruff check . && uv run ruff format --check .
-   ./scripts/git-secrets-setup.sh && git secrets --scan && git secrets --scan-history
+   gitleaks git --config .gitleaks.toml --ignore-gitleaks-allow --redact .   # gitleaks 8.30.1, every commit
    uvx zizmor@1.33.1 .   # same version as the job; add --offline to skip the GitHub API checks
    uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth delta
    ```
-   `git secrets --install` also adds commit hooks to your clone, so a secret is caught before it's committed.
+   With the python-dev-toolkit plugin installed, every `git commit` Claude runs is scanned first, with the repo's `.gitleaks.toml`. For your own commits, `gitleaks git --pre-commit --staged --config .gitleaks.toml .` scans what's staged; run it from a git pre-commit hook or the [pre-commit](https://pre-commit.com/) framework (gitleaks ships a `gitleaks` hook id) if the repo doesn't already set `core.hooksPath` for another tool such as beads.
 
 ## 2. Rules the template follows (keep them when editing)
 
 - **Triggers:** `pull_request` (every PR, any base) and `push` to `main` (catches direct pushes and merge results).
 - **Least privilege:** `permissions: contents: read` at the top, and `persist-credentials: false` on checkout so the token isn't left in `.git/config`.
 - **Pinned actions:** every `uses:` is a full 40-character commit SHA with the release tag in a comment. Tags can be moved; SHAs can't.
-- **Pinned tools:** git-secrets is cloned and checked out at a fixed commit; ruff comes from the lockfile; zizmor's `version` is set in the job (the action installs that release from hash-pinned wheels).
-- **History scan** needs `fetch-depth: 0`, and so does the code-health delta, which compares with an earlier commit.
+- **Pinned tools:** gitleaks is downloaded as a fixed release and checked against its SHA-256 before it runs; ruff comes from the lockfile; zizmor's `version` is set in the job (the action installs that release from hash-pinned wheels).
+- **History scan:** gitleaks scans every commit, so its checkout needs `fetch-depth: 0`, and so does the code-health delta, which compares with an earlier commit.
 - Lint errors show inline on the PR through `--output-format=github`; zizmor findings do too, through `annotations: true`, and so do code-health findings.
 - **zizmor fails the job:** `advanced-security: false` makes findings fail CI instead of only appearing in the Security tab, and spares the job the `security-events: write` permission that uploading would need.
 
 ## 3. zizmor: auditing the workflows themselves
 
-ruff and git-secrets check the code; zizmor checks the CI that runs it. A workflow is code with the repository's token and secrets in reach, and a few common patterns hand those to whoever opens a pull request. zizmor reads every file in `.github/workflows` (and any `action.yml`) and fails on:
+ruff and gitleaks check the code; zizmor checks the CI that runs it. A workflow is code with the repository's token and secrets in reach, and a few common patterns hand those to whoever opens a pull request. zizmor reads every file in `.github/workflows` (and any `action.yml`) and fails on:
 
 - **Dangerous triggers:** `pull_request_target` and `workflow_run` run with the base repo's secrets and a write token. Combined with checking out the PR's code, a fork can run anything with them. Use `pull_request`; if `pull_request_target` is truly needed, never check out or run the PR's code in it.
 - **Template injection:** `${{ github.event.pull_request.title }}` and similar inside `run:` let attacker-controlled text become shell. Pass it through `env:` and quote the variable.
@@ -117,12 +117,24 @@ The code-health action has no release tags: take the plugin repo's newest `main`
 
 ## 7. Make the checks required
 
-The checks only block merges if `main` requires them. In the repository's settings (Branches or Rulesets), require the status checks `ruff`, `git-secrets` and `zizmor` (the job names) before merging, and `code-health` once it runs in fail mode. That's a repository setting the owner changes; suggest it rather than doing it.
+The checks only block merges if `main` requires them. In the repository's settings (Branches or Rulesets), require the status checks `ruff`, `secret-scan` and `zizmor` (the job names) before merging, and `code-health` once it runs in fail mode. That's a repository setting the owner changes; suggest it rather than doing it.
 
 ## 8. When CI fails but local passes
 
 - **ruff:** a different ruff version (check the version line in the job log against `uv run ruff --version`), or files excluded locally by a path the CI `src` doesn't share.
-- **git-secrets --scan-history:** the secret is in an old commit. Removing it from the latest commit isn't enough: rotate the secret first, then decide with the owner whether to rewrite history. Never rewrite shared history without asking.
-- A false positive: tighten the pattern, or add an allowed pattern with `git config --add secrets.allowed '<regex>'` in the setup script, with a comment saying why.
+- **gitleaks, a secret in an old commit:** removing it from the latest commit isn't enough. Rotate the secret first, then decide with the owner whether to rewrite history. Never rewrite shared history without asking.
+- **gitleaks, a test value:** a fake password, token or key must contain `FAKEFAKEFAKE` in the value itself (`sk-ant-api03-FAKEFAKEFAKE...`); the config skips only those. Rename the value; don't allowlist it.
+- **gitleaks, a real false positive:** narrow the rule that fired in `.gitleaks.toml` (a rule-level `[[rules.allowlists]]` on the secret, with a comment saying why) and get the owner's yes. Don't add `gitleaks:allow` comments (the job ignores them), a path or file allowlist, or a `.gitleaksignore` entry for anything but a reviewed finding in history that can't be rewritten.
+- **gitleaks passes locally but not in CI:** a different gitleaks version or config. CI runs 8.30.1 with `--config .gitleaks.toml --ignore-gitleaks-allow`; run the same line locally.
 - **code-health:** "Needs the full history" means the job's checkout lost `fetch-depth: 0`. A different verdict than `codehealth delta` locally usually means a different base: CI compares with the PR's base branch or the previous commit, the local default is the merge-base with `main` plus uncommitted edits. Pass `--base` and `--target HEAD` locally to match.
 - **zizmor:** online audits (impostor commits, known-vulnerable actions, a tag comment that doesn't match its SHA) only run in CI, where the token is; run `uvx zizmor@1.33.1 .` with `GH_TOKEN` set to reproduce them. When bumping zizmor, use a version the pinned zizmor-action knows (it lists them under `support/locks/`), or bump the action too.
+
+## 9. Moving a repo from git-secrets to gitleaks
+
+Older copies of this template ran git-secrets 1.3.0 with `scripts/git-secrets-setup.sh`. To move one over:
+
+1. Replace the `git-secrets` job in `.github/workflows/checks.yml` with the template's `secret-scan` job (it runs gitleaks), and copy `templates/gitleaks.toml` to `.gitleaks.toml`.
+2. Move each project-specific pattern from `scripts/git-secrets-setup.sh` (the lines under "Add the project's own token formats here") into a `[[rules]]` entry in `.gitleaks.toml`; the generic patterns there are already covered. Then delete the script.
+3. Run `gitleaks git --config .gitleaks.toml --ignore-gitleaks-allow --redact .` locally. Rename test values to contain FAKEFAKEFAKE; a real secret in history goes to the owner (section 8).
+4. If `main` requires a status check named `git-secrets`, the owner changes it to `secret-scan` in the repository's Branches or Rulesets settings, or pull requests will wait for a check that never runs. The job is named for what it does, not the tool, so a later change of scanner keeps the same required check.
+5. In each clone where `git secrets --install` was run, its commit hooks keep running the old patterns until removed: delete the `git secrets` lines from `.git/hooks/pre-commit`, `commit-msg` and `prepare-commit-msg`, and optionally the `secrets.*` entries in `.git/config` (`git config --remove-section secrets`).

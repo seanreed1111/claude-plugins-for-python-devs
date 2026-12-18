@@ -1,6 +1,6 @@
 ---
 name: pytest
-description: Use when writing, fixing or reviewing pytest tests in a Python project. Covers where tests and fixtures go, in-memory fakes instead of mocks, test naming, markers, parametrize, error-path tests and keeping tests fast and deterministic. Also use when a test is flaky, slow or touches the network.
+description: Use when writing, fixing or reviewing pytest tests in a Python project. Covers where tests and fixtures go, in-memory fakes instead of mocks, fake passwords, tokens and API keys (they contain FAKEFAKEFAKE), test naming, markers, parametrize, error-path tests and keeping tests fast and deterministic. Also use when a test is flaky, slow or touches the network.
 ---
 
 # Writing pytest tests
@@ -48,6 +48,31 @@ class FakeItemSource:
 - One fake per interface, in the shared fakes module, reused by every test.
 - Run the same contract tests against the fake and the real implementation (parametrize over factory functions) so the two can't drift apart.
 - Use `unittest.mock` only for a boundary with no fake where the call itself is the behaviour (an email was sent). Then use `create_autospec(RealThing)` so a wrong signature fails, and never patch internals of the unit under test.
+
+### Fake secrets contain FAKEFAKEFAKE
+
+Every fake password, token, API key, connection-string password or other secret in a test, fixture, example or doc contains `FAKEFAKEFAKE`. gitleaks guards the repository's commits and CI, and its config (`.gitleaks.toml`, from the `ci-checks` skill) lets a secret-shaped value through only when the value itself contains FAKEFAKEFAKE. Anything else that looks like a secret stops the commit, and a fake that reads as real also teaches readers to paste real keys into tests.
+
+Keep the real format where the code checks it, and put the marker inside the value:
+
+```python
+FAKE_ANTHROPIC_KEY = "sk-ant-api03-FAKEFAKEFAKE-test-key"
+FAKE_GITHUB_TOKEN = "ghp_FAKEFAKEFAKE0123456789abcdefghij"
+FAKE_DB_URL = "postgresql://app:FAKEFAKEFAKE-pw@localhost:5432/app"
+
+
+def test_settings_reads_the_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_API_KEY", FAKE_ANTHROPIC_KEY)
+
+    settings = Settings()
+
+    assert settings.api_key.get_secret_value() == FAKE_ANTHROPIC_KEY
+```
+
+- Put shared fakes in the fakes module as named constants (`FAKE_...`), so every test uses the same few.
+- The marker must sit in the value, not only in a variable name, comment or file path: gitleaks checks the secret itself, so a real-looking value with `# FAKEFAKEFAKE` beside it still stops the commit.
+- To test code that must reject a real-looking secret (a redaction filter, a validator), build the value at run time from pieces (`"gh" + "p_" + "a" * 36`), so no secret-shaped literal sits in the file.
+- Never get past a gitleaks finding with a `gitleaks:allow` comment, a `.gitleaksignore` entry or a wider allowlist. Rename the value to contain FAKEFAKEFAKE, or ask the user if it's a false positive.
 
 ## 4. Parametrize
 

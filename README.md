@@ -6,7 +6,7 @@ This repository is a [Claude Code plugin marketplace](https://code.claude.com/do
 
 | Plugin | What it gives you | Install | Needs |
 |---|---|---|---|
-| [`python-dev-toolkit`](#python-dev-toolkit) | 12 skills for tests, Gherkin, adapters, project setup, async APIs and HTTP, CI, errors, AI-code review, investigations, architecture references, postmortems and Beads setup; a validator agent; hooks that lint, type-check and test each Python edit and ask for a review before Claude stops; standing rules added to every session; and no permission prompts for the Claude Docs and claude.ai artifacts tools ([security policy](SECURITY.md)), plus a command, and a "Yes, for this session" answer at the permission prompt, to allow any MCP server or tool for one session | `/plugin install python-dev-toolkit@seanreed1111` | `python3` on `PATH` for the hooks |
+| [`python-dev-toolkit`](#python-dev-toolkit) | 12 skills for tests, Gherkin, adapters, project setup, async APIs and HTTP, CI, errors, AI-code review, investigations, architecture references, postmortems and Beads setup; a validator agent; hooks that lint, type-check and test each Python edit, stop a `git commit` that holds a secret (gitleaks), and ask for a review before Claude stops; standing rules added to every session; and no permission prompts for the Claude Docs and claude.ai artifacts tools ([security policy](SECURITY.md)), plus a command, and a "Yes, for this session" answer at the permission prompt, to allow any MCP server or tool for one session | `/plugin install python-dev-toolkit@seanreed1111` | `python3` on `PATH` for the hooks |
 | [`code-health`](#code-health) | Local, CodeScene-style code health: an offline MCP server that scores Python files, checks whether a change made code worse, ranks hotspots from git history and finds change coupling, with review and hotspot-triage skills, two commands and a GitHub Actions action | `/plugin install code-health@seanreed1111` | [`uv`](https://docs.astral.sh/uv/) and Python 3.12+ |
 | [`dev-blog`](#dev-blog) | Write and check software blog posts and project pages for an Astro site: a writing skill that opens each project post with a plain-language brief a hiring manager can follow and drafts the rest from repo evidence, a plain-prose editing skill, a read-only reader subagent, and a hook that checks each post on save | `/plugin install dev-blog@seanreed1111` | `python3` 3.11+ on `PATH` for the hook |
 
@@ -114,7 +114,7 @@ A plugin of reusable skills for Python projects, from the repository root. Insta
 | `protocol-adapter` | add a `typing.Protocol` implementation end to end: Protocol, adapter, fake, tests, composition-root wiring |
 | `python-project-setup` | start or align a project: uv, hatchling, hatch versioning, src layout, ruff, ty (every rule an error), pydantic-settings for config and CLI |
 | `beads-setup` | need the `bd` issue tracker: checks that it's installed, installs it for your OS if it isn't (PowerShell installer on Windows, Homebrew or Beads' install script on macOS and Linux), then asks before `bd init --non-interactive --skip-agents` in a repo without `.beads/` |
-| `ci-checks` | add GitHub Actions for ruff, git-secrets, zizmor (workflow security audit) and code-health (did this change make the code worse, warn-only by default) on every PR and push to main, with pinned actions, and set a new repo's Actions security settings |
+| `ci-checks` | add GitHub Actions for ruff, gitleaks (secrets in files and history, with fake test secrets marked `FAKEFAKEFAKE` let through), zizmor (workflow security audit) and code-health (did this change make the code worse, warn-only by default) on every PR and push to main, with pinned actions, and set a new repo's Actions security settings |
 | `async-http` | build an API or make HTTP calls: async FastAPI with lifespan dependencies, one shared `httpx2.AsyncClient` (Pydantic's continuation of httpx) with timeouts, never `requests`, and async tests with `ASGITransport` and `MockTransport`, with the package versions it was checked against |
 | `structlog-errors` | add error codes or logging: code, retryable flag, remediation, trace id, replay command, structlog setup |
 | `ai-code-test-gaps` | review or harden code and tests, above all AI-written ones, or start new code: checks 14 gaps a green run hides (weak oracles, mock-only tests, invented APIs, swallowed errors, missing timeouts and idempotency, async, time and money, security, invented packages, edited tests, logic that duplicates an existing helper), reports each with a fix and the missing test, and writes gap tests first for new code |
@@ -131,10 +131,11 @@ The plugin also ships a subagent and hooks that put the `ai-code-test-gaps` chec
 | Part | What it does |
 |---|---|
 | `python-dev-toolkit:ai-code-validator` (agent) | A fresh-context reviewer: give it changed files and the request, and it returns `PASS` or a table of gaps with fixes and missing tests. Read-only. Pinned to `model: sonnet` and `effort: medium`, so a session on a larger model or a higher effort level does not slow it down. A file it reviewed earlier in the session gets a shorter re-check of what changed. Call it yourself with `@agent-python-dev-toolkit:ai-code-validator`, or let the Stop hook ask for it. |
-| SessionStart and SubagentStart hooks | Add the standing rules in [`hooks/standing-rules.md`](hooks/standing-rules.md) to the context of every session (on start, resume, `/clear` and after compaction) and every subagent. Today there are seven rules: when a doc gives options, including possible code additions, deletions or updates, they're only ones that are architecturally sound and fit the current codebase, and every set ends with a recommendation and its reason; and an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a boolean named for what `true` means, with whichever verb reads true (`LAYOUT_IS_HORIZONTAL`, not `LAYOUT=horizontal`; `CACHE_USES_REDIS`; `LOGIN_REQUIRES_MFA`), so only `true` or `false` reaches the app's config; and a README is written for hiring managers first and developers second, in a fixed order that makes the project's purpose and problem clear on the first screen; and a tutorial is a deep dive in simple language, built on one running example that grows one step at a time with an updated diagram after each step; and planned work is tracked in beads (`bd`), installing `bd` first if it's missing and asking before `bd init` is run; and every document's file name and title say plainly what it is, never a generic name like `doc.md`, `notes`, `Untitled` or `v2`. A plugin can't ship a `CLAUDE.md`, and a skill only loads when a request matches it, so a hook is the way to have the rules apply everywhere. They add about 1,030 words. |
+| SessionStart and SubagentStart hooks | Add the standing rules in [`hooks/standing-rules.md`](hooks/standing-rules.md) to the context of every session (on start, resume, `/clear` and after compaction) and every subagent. Today there are eight rules: when a doc gives options, including possible code additions, deletions or updates, they're only ones that are architecturally sound and fit the current codebase, and every set ends with a recommendation and its reason; and an architecture reference for code is a deep dive with a linked table of contents, clear prose, `filepath::linenum` links and Mermaid diagrams, saved under `docs/` by default; and an environment variable or setting that can only have two values is a boolean named for what `true` means, with whichever verb reads true (`LAYOUT_IS_HORIZONTAL`, not `LAYOUT=horizontal`; `CACHE_USES_REDIS`; `LOGIN_REQUIRES_MFA`), so only `true` or `false` reaches the app's config; and a README is written for hiring managers first and developers second, in a fixed order that makes the project's purpose and problem clear on the first screen; and a tutorial is a deep dive in simple language, built on one running example that grows one step at a time with an updated diagram after each step; and planned work is tracked in beads (`bd`), installing `bd` first if it's missing and asking before `bd init` is run; and every document's file name and title say plainly what it is, never a generic name like `doc.md`, `notes`, `Untitled` or `v2`; and any fake password, secret or API key in a test contains `FAKEFAKEFAKE`, so gitleaks lets it through. A plugin can't ship a `CLAUDE.md`, and a skill only loads when a request matches it, so a hook is the way to have the rules apply everywhere. They add about 1,170 words. |
 | PostToolUse hook (Edit, Write) | After each `.py` edit, runs `ruff check`, `ruff format --check`, `ty check` and that module's tests with the project's own tools (`.venv` or `PATH`; it never installs anything) and hands failures back to Claude. After each `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` edit, runs the dangerous-code scan in [`hooks/script_scan.py`](hooks/script_scan.py): a high or critical finding (such as a download piped into a shell, a recursive delete of `/`, or a reverse shell) goes back to Claude to change or explain, a medium one is a note. ShellCheck or PSScriptAnalyzer warnings are added when the tool is installed. See [SECURITY.md](SECURITY.md#dangerous-code-scan-for-scripts). |
 | Stop hook | When Python files edited in the session still differ from `HEAD`, blocks the first stop once and asks Claude to run the validator on them and fix what it finds. It honours `stop_hook_active`, so it can't loop, and it re-asks only when those files change again, as a re-check of what changed. |
 | SubagentStart and SubagentStop hooks (validator only) | While the validator is running, the Stop hook does not block (Claude starts it in the background and ends its turn, so a block only cost a turn). The review is recorded when the validator stops. |
+| PreToolUse hook (`Bash`, `git commit`) | Before Claude runs `git commit`, scans the staged changes, the unstaged tracked changes and (when the command also runs `git add`) new files with your [gitleaks](https://github.com/gitleaks/gitleaks), using the repo's `.gitleaks.toml` or the plugin's. A finding stops the commit and names the file, line and rule, never the value. A value containing `FAKEFAKEFAKE` is a test fake and passes. With no gitleaks installed you're asked whether to commit unchecked. It stays on when `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`. |
 | PreToolUse hook (MCP tools and `Artifact`) | Lets a call to an approved MCP tool, or one you allowed for this session, run without a permission prompt. See [Approved MCP tools and session-only allows](#approved-mcp-tools-and-session-only-allows). |
 | UserPromptExpansion hook (`/python-dev-toolkit:allow-for-session`) | Records, lists or clears the MCP servers and tools you allowed for the rest of this session. |
 | Mod ([`hooks/register.mjs`](hooks/register.mjs), `tool.check`) | When Claude Code would ask you about an MCP tool or `Artifact`, asks in its place with **Yes**, **Yes, for this session** and **No**. Needs Claude Code v2.1.287 or later; elsewhere you get Claude Code's own prompt. |
@@ -156,9 +157,10 @@ Each setting is read from the environment, or from the `env` block of the repo's
 
 | Variable | Default | Effect |
 |---|---|---|
-| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` | `true` | `false` turns off the Python edit checks, the Stop review, the MCP approvals, the session-only allows and the mod's question in this repo. Skills, agent, standing rules and the script scan stay on. |
+| `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` | `true` | `false` turns off the Python edit checks, the Stop review, the MCP approvals, the session-only allows and the mod's question in this repo. Skills, agent, standing rules, the script scan and the secret scan stay on. |
 | `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN` | `false` | `true` turns off the dangerous-code scan of shell and PowerShell scripts in this repo. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn it off. |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON` | `true` | `false` leaves out the standing rules in this repo. |
+| `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN` | `false` | `true` stops the gitleaks scan before commits in this repo. It's separate from `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, so turning the other hooks off keeps it. |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` | `false` | `true` has the Stop hook also ask for mutation testing of the changed modules. |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES` | `5` | Changed lines (added plus removed, since the last review or `HEAD`) below which the Stop hook does not ask for a review. `0` reviews every change. |
 
@@ -192,7 +194,7 @@ The skills cite the versions they were checked against, and each skill's own tab
 | `mutmut` | 3.10.0 | `ai-code-test-gaps` |
 | `ruff` | 0.17.7 | `ai-code-test-gaps`, this repo's CI and `templates/github-actions/python-checks.yml` |
 | `zizmor` | 1.33.1 (`zizmor-action` v0.9.2) | `ci-checks` template, this repo's CI |
-| `git-secrets` | 1.3.0 | `ci-checks` template, this repo's CI |
+| `gitleaks` | 8.30.1 | the commit hook, `ci-checks` template, this repo's CI (checked against the release's SHA-256) |
 | `actions/checkout` | v7.0.1 | every workflow and template, pinned by SHA |
 | Mermaid | 12.4.1 | `architecture-reference` |
 
@@ -224,7 +226,7 @@ Turn the hook off in one repo with `DEV_BLOG_SKIPS_HOOKS=true` in its `.claude/s
 
 ## Use code-health in your own CI
 
-[`templates/github-actions/python-checks.yml`](templates/github-actions/python-checks.yml) is a ready-to-copy GitHub Actions workflow for any Python repository, no Claude Code needed: code-health in warn mode (each change's health score, reported in the job summary and on the changed lines), ruff and zizmor. Copy it to `.github/workflows/` in your repo; its comments say what to change. Every action is pinned by SHA, the token is read-only and it uses no `pull_request_target`. The `ci-checks` skill installs the fuller set, with a git-secrets scan, from `skills/ci-checks/templates/checks.yml`.
+[`templates/github-actions/python-checks.yml`](templates/github-actions/python-checks.yml) is a ready-to-copy GitHub Actions workflow for any Python repository, no Claude Code needed: code-health in warn mode (each change's health score, reported in the job summary and on the changed lines), ruff and zizmor. Copy it to `.github/workflows/` in your repo; its comments say what to change. Every action is pinned by SHA, the token is read-only and it uses no `pull_request_target`. The `ci-checks` skill installs the fuller set, with a gitleaks scan, from `skills/ci-checks/templates/checks.yml`.
 
 To fail the job when a file's health drops, set `CODEHEALTH_GATE_IS_FAIL: "true"` in the job's `env`. Both templates pin the action to the same commit, and a test fails if they drift apart; move the pin by hand. code-health's README has the job on its own in [Run it in CI](plugins/code-health/README.md#run-it-in-ci).
 
@@ -257,7 +259,7 @@ Test a hook change by piping sample hook input into it, for example `echo '{"ses
 | Job | What it checks |
 |---|---|
 | `ruff` | `ruff check` and `ruff format --check` (ruff 0.17.7) over the templates, both hook scripts and the codehealth server |
-| `git-secrets` | No secrets in tracked files or history (git-secrets 1.3.0) |
+| `secret-scan` | No secrets in tracked files or history (gitleaks 8.30.1 with `.gitleaks.toml`), then the config's tests against the real gitleaks |
 | `zizmor` | Workflow security audit (zizmor 1.33.1) of `.github/workflows/`, the `ci-checks` template and `templates/github-actions/python-checks.yml` |
 | `codehealth` | The codehealth server's tests, `ty check`, and that `plugins/code-health/docs/ARCHITECTURE.md` is current (uv 0.11.32) |
 | `code-health` | code-health's CI action on this repo's own changes, from the commit under test, in warn mode |
@@ -277,7 +279,7 @@ skills/
 agents/
   ai-code-validator.md # fresh-context reviewer the Stop hook asks for
 hooks/
-  hooks.json           # SessionStart, SubagentStart, SubagentStop, PostToolUse (Edit, Write), Stop, PreToolUse (MCP) and UserPromptExpansion hooks, and the mod
+  hooks.json           # SessionStart, SubagentStart, SubagentStop, PostToolUse (Edit, Write), Stop, PreToolUse (MCP, Bash) and UserPromptExpansion hooks, and the mod
   register.mjs         # the mod: asks Yes / Yes, for this session / No in place of Claude Code's prompt for MCP tools
   gate.py              # what they run; standard library only
   script_scan.py       # the dangerous-code scan of shell and PowerShell scripts (hook and CLI); standard library only
@@ -290,6 +292,8 @@ tests/
   test_gate.py         # hook tests, standard library only
   test_script_scan.py  # the script scan's tests, run against tests/fixtures/scripts/
   test_register.mjs    # the mod's tests (node --test)
+  test_secret_scan_hook.py  # the commit secret scan, with a stand-in gitleaks
+  test_gitleaks_config.py   # .gitleaks.toml against the real gitleaks: real-looking secrets caught, FAKEFAKEFAKE fakes pass
   test_architecture_builder.py  # tests for the architecture-reference skill's builder template
   test_code_health_action.py    # tests for code-health's CI action and the templates' pins
   test_dev_blog_check_post.py   # tests for dev-blog's save hook script
@@ -298,6 +302,7 @@ templates/
 docs/
   ARCHITECTURE.md      # architecture reference, generated from ARCHITECTURE.src.md by build_architecture.py
 investigations/        # researched write-ups made with the create-investigation skill
+.gitleaks.toml         # gitleaks rules for this repo; the same file as skills/ci-checks/templates/gitleaks.toml
 SECURITY.md            # security policy: approved MCP tools, session-only allows, reporting a vulnerability
 plugins/
   code-health/         # the separate code-health plugin: MCP server, skills, commands, CI action (see its README)
@@ -316,4 +321,4 @@ plugins/
 - [uv](https://docs.astral.sh/uv/), [Hatch versioning](https://hatch.pypa.io/latest/version/), [Ruff](https://docs.astral.sh/ruff/), [ty](https://docs.astral.sh/ty/), [ruff-action](https://github.com/astral-sh/ruff-action)
 - [FastAPI](https://fastapi.tiangolo.com/), [httpx2](https://pydantic.dev/docs/httpx2/), [AnyIO](https://anyio.readthedocs.io/)
 - [Hooks](https://code.claude.com/docs/en/hooks.md), [permissions](https://code.claude.com/docs/en/permissions.md), [MCP and claude.ai connectors](https://code.claude.com/docs/en/mcp.md), [subagents](https://code.claude.com/docs/en/sub-agents.md), [Hypothesis](https://hypothesis.readthedocs.io/), [mutmut](https://mutmut.readthedocs.io/)
-- [pytest](https://docs.pytest.org/), [pytest-bdd](https://pytest-bdd.readthedocs.io/en/stable/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), [structlog](https://www.structlog.org/), [git-secrets](https://github.com/awslabs/git-secrets), [zizmor](https://docs.zizmor.sh/)
+- [pytest](https://docs.pytest.org/), [pytest-bdd](https://pytest-bdd.readthedocs.io/en/stable/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), [structlog](https://www.structlog.org/), [gitleaks](https://github.com/gitleaks/gitleaks), [zizmor](https://docs.zizmor.sh/)
