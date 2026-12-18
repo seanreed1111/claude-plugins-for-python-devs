@@ -1,4 +1,4 @@
-# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows and both workflow templates, the code-health CI action on this repo's own changes, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's and dev-blog's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
+# Runs ruff over the templates and the codehealth server, git-secrets over the repository, zizmor over the workflows and both workflow templates, the code-health CI action on this repo's own changes, the script-scan CI action (dangerous code in shell and PowerShell scripts, with ShellCheck and PSScriptAnalyzer warnings) over the repo, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's and dev-blog's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
 # Same workflow as skills/ci-checks/templates/checks.yml, with ruff pinned here because this repo has no uv.lock.
 name: checks
 
@@ -95,6 +95,22 @@ jobs:
           persist-credentials: false
       - name: code-health delta
         uses: $/plugins/code-health/action
+
+  # python-dev-toolkit's dangerous-code scan over this repo's scripts, from the commit under test. Fails on
+  # high or critical findings; ShellCheck and PSScriptAnalyzer only warn. The dangerous fixtures are the
+  # scanner's own test cases, so they are left out.
+  script-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: script-scan
+        uses: $/actions/script-scan
+        with:
+          exclude: tests/fixtures/scripts/dangerous/*
 
   # The tests in tests/: python-dev-toolkit's hook script and dev-blog's save hook script, tested with the
   # standard library only, like the scripts themselves, plus the repo's other tooling, and the
