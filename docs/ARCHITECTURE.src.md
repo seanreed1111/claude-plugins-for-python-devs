@@ -595,7 +595,7 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | Job | What it checks for python-dev-toolkit |
 |---|---|
 | {{.github/workflows/checks.yml|  ruff:}} | `ruff check` and `ruff format --check` over the repo: templates, `gate.py`, this document's builder |
-| {{.github/workflows/checks.yml|  gitleaks:}} | No secrets in tracked files or history: gitleaks 8.30.1 (checked against its release checksum) scans the whole history with {{.gitleaks.toml}}, then {{tests/test_gitleaks_config.py}} runs the real gitleaks against built-at-runtime secrets and `FAKEFAKEFAKE` fakes |
+| {{.github/workflows/checks.yml|  secret-scan:}} | No secrets in tracked files or history: gitleaks 8.30.1 (checked against its release checksum) scans the whole history with {{.gitleaks.toml}}, then {{tests/test_gitleaks_config.py}} runs the real gitleaks against built-at-runtime secrets and `FAKEFAKEFAKE` fakes |
 | {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows, the ci-checks template workflow and {{templates/github-actions/python-checks.yml}} |
 | {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
 | {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |

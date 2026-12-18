@@ -5,7 +5,7 @@ a realistic secret without it, of every kind the old git-secrets patterns covere
 secret is made at run time from random characters, so none sits in this file for a scanner to find.
 
 They need gitleaks 8.30.1 on PATH and are skipped without it, unless CI_REQUIRES_GITLEAKS=true (the
-gitleaks CI job), where a missing gitleaks fails them. Standard library only:
+secret-scan CI job), where a missing gitleaks fails them. Standard library only:
 
     python3 -m unittest tests.test_gitleaks_config -v
 """

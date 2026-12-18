@@ -1,5 +1,5 @@
 # gitleaks 8.30.1 configuration. Copy to .gitleaks.toml at the repository root.
-# gitleaks reads it in CI (the ci-checks template's gitleaks job) and on every commit Claude makes with
+# gitleaks reads it in CI (the ci-checks template's secret-scan job) and on every commit Claude makes with
 # the python-dev-toolkit plugin installed.
 #
 # It keeps all of gitleaks' default rules (keys and tokens for AWS, GitHub, Slack, Google, OpenAI,

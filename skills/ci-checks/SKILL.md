@@ -117,7 +117,7 @@ The code-health action has no release tags: take the plugin repo's newest `main`
 
 ## 7. Make the checks required
 
-The checks only block merges if `main` requires them. In the repository's settings (Branches or Rulesets), require the status checks `ruff`, `gitleaks` and `zizmor` (the job names) before merging, and `code-health` once it runs in fail mode. That's a repository setting the owner changes; suggest it rather than doing it.
+The checks only block merges if `main` requires them. In the repository's settings (Branches or Rulesets), require the status checks `ruff`, `secret-scan` and `zizmor` (the job names) before merging, and `code-health` once it runs in fail mode. That's a repository setting the owner changes; suggest it rather than doing it.
 
 ## 8. When CI fails but local passes
 
@@ -133,8 +133,8 @@ The checks only block merges if `main` requires them. In the repository's settin
 
 Older copies of this template ran git-secrets 1.3.0 with `scripts/git-secrets-setup.sh`. To move one over:
 
-1. Replace the `git-secrets` job in `.github/workflows/checks.yml` with the template's `gitleaks` job, and copy `templates/gitleaks.toml` to `.gitleaks.toml`.
+1. Replace the `git-secrets` job in `.github/workflows/checks.yml` with the template's `secret-scan` job (it runs gitleaks), and copy `templates/gitleaks.toml` to `.gitleaks.toml`.
 2. Move each project-specific pattern from `scripts/git-secrets-setup.sh` (the lines under "Add the project's own token formats here") into a `[[rules]]` entry in `.gitleaks.toml`; the generic patterns there are already covered. Then delete the script.
 3. Run `gitleaks git --config .gitleaks.toml --ignore-gitleaks-allow --redact .` locally. Rename test values to contain FAKEFAKEFAKE; a real secret in history goes to the owner (section 8).
-4. If `main` requires a status check named `git-secrets`, the owner changes it to `gitleaks` in the repository's Branches or Rulesets settings, or pull requests will wait for a check that never runs.
+4. If `main` requires a status check named `git-secrets`, the owner changes it to `secret-scan` in the repository's Branches or Rulesets settings, or pull requests will wait for a check that never runs. The job is named for what it does, not the tool, so a later change of scanner keeps the same required check.
 5. In each clone where `git secrets --install` was run, its commit hooks keep running the old patterns until removed: delete the `git secrets` lines from `.git/hooks/pre-commit`, `commit-msg` and `prepare-commit-msg`, and optionally the `secrets.*` entries in `.git/config` (`git config --remove-section secrets`).

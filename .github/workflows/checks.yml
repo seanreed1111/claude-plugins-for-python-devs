@@ -28,10 +28,10 @@ jobs:
           version: "0.17.7"
           args: format --check
 
-  # gitleaks scans every commit in the history with .gitleaks.toml: gitleaks' default rules plus the
+  # secret-scan: gitleaks scans every commit in the history with .gitleaks.toml: gitleaks' default rules plus the
   # template's extra ones, with values containing FAKEFAKEFAKE allowed as test fakes. Inline
   # gitleaks:allow comments are ignored, so only the config can allow a finding.
-  gitleaks:
+  secret-scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

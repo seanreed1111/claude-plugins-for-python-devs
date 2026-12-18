@@ -258,7 +258,7 @@ Test a hook change by piping sample hook input into it, for example `echo '{"ses
 | Job | What it checks |
 |---|---|
 | `ruff` | `ruff check` and `ruff format --check` (ruff 0.17.7) over the templates, both hook scripts and the codehealth server |
-| `gitleaks` | No secrets in tracked files or history (gitleaks 8.30.1 with `.gitleaks.toml`), then the config's tests against the real gitleaks |
+| `secret-scan` | No secrets in tracked files or history (gitleaks 8.30.1 with `.gitleaks.toml`), then the config's tests against the real gitleaks |
 | `zizmor` | Workflow security audit (zizmor 1.33.1) of `.github/workflows/`, the `ci-checks` template and `templates/github-actions/python-checks.yml` |
 | `codehealth` | The codehealth server's tests, `ty check`, and that `plugins/code-health/docs/ARCHITECTURE.md` is current (uv 0.11.32) |
 | `code-health` | code-health's CI action on this repo's own changes, from the commit under test, in warn mode |
