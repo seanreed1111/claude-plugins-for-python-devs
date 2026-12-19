@@ -10,6 +10,7 @@ title = "gitleaks default rules, with fake test secrets allowed"
 [extend]
 useDefault = true
 
+# --- BEGIN FAKE-KEY ALLOWLIST ---
 # Fake secrets in tests, fixtures and docs contain FAKEFAKEFAKE, e.g. "sk-ant-api03-FAKEFAKEFAKE...",
 # "ghp_FAKEFAKEFAKE...", "AKIAFAKEFAKEFAKE2345" or "FAKEFAKEFAKE-db-password".
 # A finding is skipped only when the secret value itself contains FAKEFAKEFAKE (regexTarget "secret"):
@@ -19,6 +20,7 @@ useDefault = true
 description = "Fake test secrets: the secret value contains FAKEFAKEFAKE"
 regexTarget = "secret"
 regexes = ['''FAKEFAKEFAKE''']
+# --- END FAKE-KEY ALLOWLIST ---
 
 # Extra rules for what gitleaks' default rules let through. Each one is tested in the python-dev-toolkit
 # plugin repo (tests/test_gitleaks_config.py): a realistic value is caught, and the same value with
