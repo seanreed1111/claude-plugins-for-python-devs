@@ -33,6 +33,7 @@ The two Python plugins work on their own and together: code-health's skills hand
 - [Layout](#layout)
 - [Architecture references](#architecture-references)
 - [References](#references)
+- [License](#license)
 
 ## Install
 
@@ -325,3 +326,7 @@ plugins/
 - [FastAPI](https://fastapi.tiangolo.com/), [httpx2](https://pydantic.dev/docs/httpx2/), [AnyIO](https://anyio.readthedocs.io/)
 - [Hooks](https://code.claude.com/docs/en/hooks.md), [permissions](https://code.claude.com/docs/en/permissions.md), [MCP and claude.ai connectors](https://code.claude.com/docs/en/mcp.md), [subagents](https://code.claude.com/docs/en/sub-agents.md), [Hypothesis](https://hypothesis.readthedocs.io/), [mutmut](https://mutmut.readthedocs.io/)
 - [pytest](https://docs.pytest.org/), [pytest-bdd](https://pytest-bdd.readthedocs.io/en/stable/), [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), [structlog](https://www.structlog.org/), [gitleaks](https://github.com/gitleaks/gitleaks), [zizmor](https://docs.zizmor.sh/)
+
+## License
+
+[MIT](LICENSE). The `postmortem-writing` skill is copied from [wshobson/agents](https://github.com/wshobson/agents) and keeps its own MIT license in [`skills/postmortem-writing/LICENSE`](skills/postmortem-writing/LICENSE).
