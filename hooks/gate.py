@@ -93,6 +93,8 @@ STEP_TIMEOUT = 60
 DEFAULT_REVIEW_MIN_LINES = 5
 INFLIGHT_MAX_AGE = 15 * 60
 VALIDATOR_AGENT = "ai-code-validator"
+HANDBACK_TOOL = "SubagentHandback"
+TRANSCRIPT_TAIL = 4 * 1024 * 1024
 DIFF_LIMIT = 20000
 REPORT_VERSION = "gate validate report v1"
 EXTRA_RUFF_RULES = "S,DTZ,ASYNC,BLE,PT,RUF006,FBT001,FBT002,ERA001"
@@ -761,12 +763,79 @@ def review_start(payload: dict, project: Path) -> int:
     return 0
 
 
+def transcript_entries(path: Path) -> list[dict]:
+    """The JSON lines at the end of a subagent's transcript (its last TRANSCRIPT_TAIL bytes); [] when
+    it can't be read. A line cut at the start of the tail, or any line that isn't a JSON object, is
+    skipped."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - TRANSCRIPT_TAIL))
+            data = handle.read()
+    except OSError:
+        return []
+    entries = []
+    for line in data.decode("utf-8", errors="replace").splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            entries.append(entry)
+    return entries
+
+
+def content_blocks(entry: dict) -> list[dict]:
+    message = entry.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    return (
+        [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+    )
+
+
+def handed_back_report(payload: dict) -> bool:
+    """True when the subagent's transcript shows it delivered a report with the SubagentHandback
+    tool: a call with a non-empty `message` whose result is not an error.
+
+    A subagent that reports this way (auto mode does) ends on that tool call, not on words, so
+    SubagentStop's `last_assistant_message` is empty although the report reached Claude."""
+    path = payload.get("agent_transcript_path")
+    if not path:
+        return False
+    calls: list[str] = []
+    failed: set[str] = set()
+    for entry in transcript_entries(Path(str(path))):
+        for block in content_blocks(entry):
+            if block.get("type") == "tool_use":
+                name = str(block.get("name") or "").rsplit("__", 1)[-1]
+                tool_input = block.get("input")
+                report = (
+                    tool_input.get("message") if isinstance(tool_input, dict) else None
+                )
+                if name == HANDBACK_TOOL and str(report or "").strip():
+                    calls.append(str(block.get("id") or ""))
+            elif block.get("type") == "tool_result" and block.get("is_error"):
+                failed.add(str(block.get("tool_use_id") or ""))
+    return any(call not in failed for call in calls)
+
+
+def finished_with_report(payload: dict) -> bool:
+    """Whether a SubagentStop means the subagent finished its work: its last words are a report, the
+    event carries no `last_assistant_message` field at all, or the words are empty because it handed
+    its report back with the SubagentHandback tool."""
+    message = payload.get("last_assistant_message")
+    if message is None or str(message).strip():
+        return True
+    return handed_back_report(payload)
+
+
 def review_stop(payload: dict, project: Path) -> int:
     """SubagentStop for the validator: the files it was started on now count as reviewed.
 
     The record is found by agent_id; if the ids differ between the two events (the docs don't say),
-    the only review in flight is taken. A validator that ended without a final message did not
-    finish a review, so nothing is recorded.
+    the only review in flight is taken. A validator that ended without a report, in its final words
+    or through the SubagentHandback tool, did not finish a review, so nothing is recorded.
     """
     if not is_validator(payload):
         return 0
@@ -778,8 +847,7 @@ def review_stop(payload: dict, project: Path) -> int:
         if len(others) != 1:
             return 0
         running = others[0]
-    message = payload.get("last_assistant_message")
-    if message is None or str(message).strip():
+    if finished_with_report(payload):
         reviewed = folder / "reviewed-files"
         reviewed.mkdir(parents=True, exist_ok=True)
         for entry in running.iterdir():
