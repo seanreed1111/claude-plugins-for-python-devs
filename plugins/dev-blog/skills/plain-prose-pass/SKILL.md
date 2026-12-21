@@ -1,6 +1,6 @@
 ---
 name: plain-prose-pass
-description: Use when asked to edit, tighten, de-slop or "make it sound less like AI" for a blog post, project page, README or any other prose, and as step 5 of writing-tech-posts. Edits against a catalog of AI writing tells while leaving quotes, names, numbers, versions, claims and the author's conclusions exactly as written, then lists every change so each one can be undone.
+description: Use when editing or de-slopping a blog post or project page for the Astro site, and as step 5 of writing-tech-posts. For other prose (READMEs, docs, PR text) the unslop skill handles it. Edits against a catalog of AI writing tells while leaving quotes, names, numbers, versions, claims and the author's conclusions exactly as written, then lists every change so each one can be undone.
 argument-hint: <file to edit>
 ---
 

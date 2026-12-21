@@ -1,6 +1,6 @@
 ---
 name: unslop
-description: Remove generic, padded, AI-sounding patterns from prose while keeping every fact. Use it on request ("unslop", "deslop", "humanize", "tighten", "sounds like AI", "plain English", "cut the fluff"). Also use it on your own initiative, before you hand over or save prose that other people will read, such as a README, doc, tutorial, PR description, commit message, release note, issue, email or UI copy. Skip it for code, logs, quoted text, legal or medical wording, and non-English text.
+description: Remove generic, padded, AI-sounding patterns from prose while keeping every fact. Use it on request ("unslop", "deslop", "humanize", "tighten", "sounds like AI", "plain English", "cut the fluff"). Also use it on your own initiative, before you hand over or save prose that other people will read, such as a README, doc, tutorial, PR description, commit message, release note, issue, email or UI copy. Skip it for code, logs, quoted text, legal or medical wording, non-English text, and blog posts or project pages when the dev-blog plugin is installed (plain-prose-pass handles those).
 ---
 
 # Unslop
@@ -25,6 +25,7 @@ Do not run it on:
 - quotes, blockquotes, code fences, and examples that teach bad writing (leave them untouched)
 - legal, medical, safety and scientific wording, where hedges, negations and scope words carry meaning ("never store secrets", "may cause drowsiness", "does not establish causation")
 - non-English text
+- blog posts and project pages when the `dev-blog` plugin is installed: use its `plain-prose-pass` skill
 - short chat replies to the user in this session; just write them plainly
 - text that is already plain. Making no change is a correct result. If you cannot name a concrete defect, leave the sentence alone.
 
