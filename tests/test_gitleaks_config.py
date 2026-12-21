@@ -126,6 +126,11 @@ def realistic() -> dict[str, tuple[str, str]]:
             f"{Q}password{Q}: {Q}letmein-admin{Q}\n",
             "password-assignment",
         ),
+        # shaped like a Claude Code beta name: that allowlist covers generic-api-key only
+        "password_dated.py": (
+            f"db_password = {Q}letmein-admin-2025-05-14{Q}\n",
+            "password-assignment",
+        ),
     }
 
 
@@ -176,6 +181,8 @@ def not_secrets() -> dict[str, str]:
             f"password = os.environ[{Q}DB_PASSWORD{Q}]\n"
         ),
         "fields.py": f"password_field = {Q}{{field}}{Q}\npassword: SecretStr = Field(...)\n",
+        # Claude Code anthropic-beta feature names in session transcripts
+        "beta.json": f"{Q}betas{Q}: [{Q}oauth-2025-04-20{Q},{Q}interleaved-thinking-2025-05-14{Q}]\n",
     }
 
 

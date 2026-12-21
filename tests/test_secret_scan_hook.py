@@ -298,7 +298,8 @@ class SecretScanFiles(unittest.TestCase):
             (ROOT / ".gitleaks.toml").read_text("utf-8"), TEMPLATE.read_text("utf-8")
         )
 
-    def test_the_allowlist_is_the_fake_marker_on_the_secret_only(self) -> None:
+    def test_the_allowlists_match_secret_values_only(self) -> None:
+        """The fake marker, and Claude Code beta names for generic-api-key only; no path or file."""
         import tomllib
 
         config = tomllib.loads(TEMPLATE.read_text("utf-8"))
@@ -310,9 +311,18 @@ class SecretScanFiles(unittest.TestCase):
                     "description": "Fake test secrets: the secret value contains FAKEFAKEFAKE",
                     "regexTarget": "secret",
                     "regexes": ["FAKEFAKEFAKE"],
-                }
+                },
+                {
+                    "description": "Claude Code anthropic-beta feature names (lowercase-words-YYYY-MM-DD)",
+                    "targetRules": ["generic-api-key"],
+                    "regexTarget": "secret",
+                    "regexes": [r"^[a-z]+(?:-[a-z]+)*-20\d{2}-\d{2}-\d{2}$"],
+                },
             ],
         )
+        for rule in config["rules"]:
+            for allow in rule.get("allowlists", []):
+                self.assertNotIn("paths", allow, rule["id"])
 
 
 if __name__ == "__main__":
