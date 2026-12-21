@@ -3,7 +3,7 @@
 
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: thirteen skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run (including a gitleaks scan before every `git commit` Claude runs), one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ([`SECURITY.md`](../SECURITY.md)) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: fourteen skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run (including a gitleaks scan before every `git commit` Claude runs), one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ([`SECURITY.md`](../SECURITY.md)) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
@@ -50,7 +50,7 @@ flowchart LR
 
     subgraph Plugin["python-dev-toolkit (repo root)"]
         Manifest[".claude-plugin/plugin.json"]
-        Skills["skills/*/SKILL.md<br/>11 skills + templates"]
+        Skills["skills/*/SKILL.md<br/>14 skills + templates"]
         Agent["agents/ai-code-validator.md"]
         HooksJSON["hooks/hooks.json"]
         Gate["hooks/gate.py<br/>context, edit, stop,<br/>approve, secret-scan,<br/>session-allow, session-prompt"]
@@ -160,7 +160,8 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | Skill | Claude loads it when the user... | Templates | Points to |
 |---|---|---|---|
 | [`skills/pytest/SKILL.md`](../skills/pytest/SKILL.md) | writes, fixes or reviews pytest tests | none | `async-http`, `ai-code-test-gaps` |
-| [`skills/gherkin-pytest-bdd/SKILL.md`](../skills/gherkin-pytest-bdd/SKILL.md) | writes `.feature` files and pytest-bdd steps | none | none |
+| [`skills/gherkin-feature-files/SKILL.md`](../skills/gherkin-feature-files/SKILL.md) | writes or reviews `.feature` files | none | `pytest-bdd-steps` |
+| [`skills/pytest-bdd-steps/SKILL.md`](../skills/pytest-bdd-steps/SKILL.md) | binds approved features with pytest-bdd steps | none | `gherkin-feature-files`, `pytest` |
 | [`skills/protocol-adapter/SKILL.md`](../skills/protocol-adapter/SKILL.md) | adds a `typing.Protocol` or an implementation of one | none | `structlog-errors`, `pytest` |
 | [`skills/python-project-setup/SKILL.md`](../skills/python-project-setup/SKILL.md) | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings, README | `pyproject-template.toml`, `settings.py`, `cli.py`, `README-template.md` | `async-http`, `ai-code-test-gaps`, `ci-checks`, `beads-setup` |
 | [`skills/beads-setup/SKILL.md`](../skills/beads-setup/SKILL.md) | needs `bd` or mentions beads: checks it's installed, installs it for the OS if not, then hands off to the beads standing rule (ask before `bd init`) | none | none |
@@ -185,7 +186,8 @@ flowchart TD
     gaps["ai-code-test-gaps"]
     adapter["protocol-adapter"]
     errors["structlog-errors"]
-    bdd["gherkin-pytest-bdd"]
+    gherkin["gherkin-feature-files"]
+    bdd["pytest-bdd-steps"]
     inv["create-investigation"]
     pm["postmortem-writing"]
     arch["architecture-reference"]
@@ -206,6 +208,9 @@ flowchart TD
     adapter --> errors
     adapter --> pytest
     errors --> pytest
+    gherkin --> bdd
+    bdd --> gherkin
+    bdd --> pytest
     hook --> val
     arch --> ci
     rules -- "names" --> arch
@@ -215,7 +220,7 @@ flowchart TD
 
 `ai-code-test-gaps` is the hub. It holds the fourteen gaps ([`skills/ai-code-test-gaps/SKILL.md::57`](../skills/ai-code-test-gaps/SKILL.md#L57)), the automated checks, the findings-report format ([`skills/ai-code-test-gaps/SKILL.md::106`](../skills/ai-code-test-gaps/SKILL.md#L106)) and the "gap tests come first" procedure for new code ([`skills/ai-code-test-gaps/SKILL.md::47`](../skills/ai-code-test-gaps/SKILL.md#L47)). The validator agent and the hooks exist to apply that skill without anyone asking.
 
-`gherkin-pytest-bdd`, `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ([`skills/create-investigation/SKILL.md::25`](../skills/create-investigation/SKILL.md#L25)).
+`gherkin-feature-files` writes the feature file and gets it approved; `pytest-bdd-steps` binds an approved one, and sends a missing or vague scenario back. `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ([`skills/create-investigation/SKILL.md::25`](../skills/create-investigation/SKILL.md#L25)).
 
 `architecture-reference` documents the repository's own code, where `create-investigation` researches a topic from outside sources; each description sends the other kind of request to the other skill. It writes to `docs/` at the repository root unless the user or the project names another folder ([`skills/architecture-reference/SKILL.md::29`](../skills/architecture-reference/SKILL.md#L29)), and a standing rule names it, so the user's rule for architecture references holds even when a request doesn't match its description ([section 10](#10-standing-rules-the-context-hook)). It ships a general copy of this document's builder ([`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py)), which projects add with a CI job, so their references get the same guarantee as this one ([`skills/architecture-reference/SKILL.md::39`](../skills/architecture-reference/SKILL.md#L39)).
 
