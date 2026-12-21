@@ -555,6 +555,123 @@ class ReviewInFlight(StopCase):
         self.assertEqual(self.snapshots(), 0)
         self.assertIsNotNone(self.stop())
 
+    def transcript(self, *entries: dict) -> str:
+        path = Path(self.tmp.name) / "agent-transcript.jsonl"
+        path.write_text(
+            "not json\n" + "".join(json.dumps(e) + "\n" for e in entries),
+            encoding="utf-8",
+        )
+        return str(path)
+
+    @staticmethod
+    def handback(
+        report: str = "PASS", call_id: str = "t1", name: str = "SubagentHandback"
+    ) -> dict:
+        return {
+            "type": "assistant",
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {"type": "text", "text": ""},
+                    {
+                        "type": "tool_use",
+                        "id": call_id,
+                        "name": name,
+                        "input": {"message": report},
+                    },
+                ],
+            },
+        }
+
+    @staticmethod
+    def result(call_id: str = "t1", *, error: bool = False) -> dict:
+        return {
+            "type": "user",
+            "message": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": call_id,
+                        "is_error": error,
+                        "content": "ok",
+                    }
+                ],
+            },
+        }
+
+    def finish_handed_back(self, *entries: dict) -> None:
+        self.hook(
+            self.gate.review_stop,
+            agent_id="a1",
+            agent_type=VALIDATOR,
+            last_assistant_message="",
+            agent_transcript_path=self.transcript(*entries),
+        )
+
+    def test_a_report_handed_back_with_the_tool_is_recorded(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.finish_handed_back(self.handback(), self.result())
+        self.assertEqual(self.snapshots(), 1)
+        self.assertIsNone(self.stop())
+
+    def test_a_handback_whose_result_is_not_in_the_transcript_yet_counts(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.finish_handed_back(self.handback())
+        self.assertEqual(self.snapshots(), 1)
+
+    def test_a_refused_handback_records_nothing(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.finish_handed_back(self.handback(), self.result(error=True))
+        self.assertEqual(self.snapshots(), 0)
+        self.assertIsNotNone(self.stop())
+
+    def test_one_accepted_handback_counts_even_after_a_refused_one(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.finish_handed_back(
+            self.handback(call_id="t1"),
+            self.result("t1"),
+            self.handback(call_id="t2"),
+            self.result("t2", error=True),
+        )
+        self.assertEqual(self.snapshots(), 1)
+
+    def test_an_empty_handback_or_another_tool_records_nothing(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.finish_handed_back(
+            self.handback(report="  "), self.handback(call_id="t2", name="Bash")
+        )
+        self.assertEqual(self.snapshots(), 0)
+
+    def test_an_empty_message_with_a_missing_transcript_records_nothing(self) -> None:
+        self.big("a.py")
+        self.start()
+        self.hook(
+            self.gate.review_stop,
+            agent_id="a1",
+            agent_type=VALIDATOR,
+            last_assistant_message="",
+            agent_transcript_path=str(Path(self.tmp.name) / "gone.jsonl"),
+        )
+        self.assertEqual(self.snapshots(), 0)
+        self.assertIsNotNone(self.stop())
+
+    def test_only_the_end_of_a_long_transcript_is_read(self) -> None:
+        self.big("a.py")
+        self.start()
+        filler = {"type": "user", "message": {"content": "x" * 1000}}
+        self.gate.TRANSCRIPT_TAIL = 50_000
+        self.finish_handed_back(self.handback(), *([filler] * 100))
+        self.assertEqual(self.snapshots(), 0)
+        self.start()
+        self.finish_handed_back(*([filler] * 100), self.handback())
+        self.assertEqual(self.snapshots(), 1)
+
     def test_a_stop_event_without_a_message_field_still_records(self) -> None:
         self.big("a.py")
         self.start()
