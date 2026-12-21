@@ -96,7 +96,8 @@ Run tests with the command `CLAUDE.md` gives, or `uv run pytest` in a uv project
 - Put a fixture in the nearest `conftest.py` that covers every test using it; keep single-use setup inside the test.
 - Default to function scope. Widen to `module` or `session` only for expensive, read-only things (a parsed fixture file), never for anything a test mutates.
 - Use `yield` fixtures for teardown. Use factory fixtures (a fixture returning a function) when tests need variants.
-- Prefer built-ins: `tmp_path` for files, `monkeypatch` for attributes, `capsys` for output. If the project has a settings class, build it with explicit arguments instead of patching environment variables.
+- Prefer built-ins: `tmp_path` for files, `monkeypatch` for attributes, `capsys` for output.
+- **Settings:** the project's configuration is one pydantic-settings `Settings` object (`python-project-setup`), so a test that needs other config builds `Settings(api_key=..., store=...)` with explicit arguments and passes it to the code under test (in FastAPI, through `app.dependency_overrides` on the settings dependency). Never set environment variables to steer code under test, and never touch `os.environ` in a test: only the settings module's own tests set variables, with `monkeypatch.setenv`, which puts the old values back (the example below).
 - Avoid `autouse` except for safety nets, such as one that blocks real network calls.
 
 ## 3. Fakes over mocks
@@ -129,6 +130,7 @@ FAKE_GITHUB_TOKEN = "ghp_FAKEFAKEFAKE0123456789abcdefghij"
 FAKE_DB_URL = "postgresql://app:FAKEFAKEFAKE-pw@localhost:5432/app"
 
 
+# A test of the settings module itself, the one place a test sets an environment variable.
 def test_settings_reads_the_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APP_API_KEY", FAKE_ANTHROPIC_KEY)
 

@@ -14,6 +14,7 @@ Versions this skill was checked against (PyPI, December 2026):
 | `fastapi` | 0.167.0 | Web framework. Needs Python 3.11+; lifespan dependencies arrived in 0.166.0 |
 | `starlette` | 1.10.0 | FastAPI's ASGI toolkit, installed with it |
 | `httpx2` | 2.18.1 | HTTP client, sync and async; Pydantic's continuation of httpx. Needs Python 3.11+ |
+| `pydantic-settings` | 2.16.4 | The project's one `Settings` object, which the template's lifespan dependency builds (`python-project-setup`) |
 | `httpx` | 0.29.0 | The original client. Don't add it to new code (section 3) |
 | `uvicorn` | 0.56.0 | ASGI server, via `fastapi[standard]` |
 | `anyio` | 4.16.0 | Async runtime under FastAPI and httpx2; its pytest plugin runs async tests |
@@ -43,7 +44,7 @@ uv run fastapi dev src/<pkg>/api.py  # auto-reload in development; `fastapi run`
 - **Dependencies with `Annotated`**: `ClientDep = Annotated[httpx2.AsyncClient, Depends(http_client, scope="lifespan")]`, then `async def route(client: ClientDep)`. Write async dependencies as `async def`, and `yield` when there's cleanup.
 - **Startup and shutdown with lifespan dependencies** (FastAPI 0.166.0+): `Depends(fn, scope="lifespan")` runs `fn` once at startup and its code after `yield` at shutdown. This is how the shared HTTP client, a connection pool or a model gets created. `@app.on_event("startup")` is deprecated. `FastAPI(lifespan=...)` with an `@asynccontextmanager` still works for an existing handler or one a library gives you.
 - **Typed responses:** declare the return type as a Pydantic model (`-> Release`) so FastAPI validates and documents it. Parse upstream JSON into a model too, instead of passing dicts along.
-- **Configuration** comes from the project's `Settings` (see `python-project-setup`): base URLs, timeouts and tokens are settings, and the lifespan dependency reads them.
+- **Configuration** comes from the project's one `Settings` object (see `python-project-setup`): base URLs, timeouts and tokens are settings. Build it once in a lifespan dependency (`AppSettings = Annotated[Settings, Depends(app_settings, scope="lifespan")]`, as in the template), and the client's lifespan dependency takes it as an argument. Never read `os.environ` or `os.getenv` in a route, a dependency or the client setup.
 
 ## 3. httpx2 for every HTTP call
 
@@ -70,6 +71,7 @@ Tests are `async def` and run on AnyIO's pytest plugin, which FastAPI's docs use
 
 - **Call the app** with `httpx2.AsyncClient(transport=httpx2.ASGITransport(app=...), base_url="http://test")`. `ASGITransport` doesn't run startup, so wrap it in `asgi_lifespan.LifespanManager(app)` and pass `manager.app`. Without it, a lifespan dependency fails with `DependencyScopeError: ... was not initialized`.
 - **Fake the upstream** with `httpx2.MockTransport(handler)`, where `handler(request) -> httpx2.Response` is a plain function: that is the in-memory fake at the HTTP boundary. Override the client dependency (`app.dependency_overrides[http_client] = fake`) **before** startup, because lifespan dependencies resolve when the app starts, and remove the override in `finally`.
+- **Settings in tests:** to change configuration, override the settings dependency with a `Settings(...)` built from arguments (`app.dependency_overrides[app_settings] = lambda: Settings(upstream_url="https://upstream.test")`), before startup like the client override. Don't set environment variables to steer the app.
 - **Error paths:** a handler that returns `httpx2.Response(500)`, and one that raises `httpx2.ConnectTimeout("...", request=request)`.
 - Sync tests can still use `with TestClient(app) as client:` (the `with` runs startup). With httpx2 installed it raises no deprecation warning.
 - If the project already uses `pytest-asyncio`, keep it and set `asyncio_default_fixture_loop_scope` in `pyproject.toml` (1.x warns when it's unset). Don't install both plugins.
@@ -86,7 +88,7 @@ The template `templates/test_api.py` does all of this with one `serve(upstream)`
 - ✅ Call `raise_for_status()` and handle `HTTPStatusError` and `RequestError` separately.
 - ✅ Use `Annotated[..., Depends(...)]` and Pydantic models for requests and responses.
 - ✅ Test with `httpx2.AsyncClient` + `ASGITransport` + `LifespanManager`, and fake upstreams with `MockTransport`.
-- ✅ Read base URLs, timeouts and tokens from the project's `Settings`.
+- ✅ Read base URLs, timeouts and tokens from the project's one `Settings` object, built once at startup in a lifespan dependency.
 
 ❌ **Don't**
 - ❌ Use `requests`, `urllib.request`, `aiohttp` or `http.client` for HTTP, in code or in tutorials.
