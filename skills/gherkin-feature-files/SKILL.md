@@ -1,6 +1,6 @@
 ---
 name: gherkin-feature-files
-description: Use when writing, reviewing or extending Gherkin .feature files (acceptance scenarios, Given/When/Then, Scenario Outlines, Rule, Background) in a Python project, whatever binds them to tests. Covers what belongs in a feature versus a plain pytest test, tracing every requirement to a scenario, the axes that find missing scenarios (count, boundary, input class, failure partway, every effect and more), readable declarative scenarios, and approval before any test is written. Binding approved features to pytest-bdd is the pytest-bdd-steps skill.
+description: Use when writing, reviewing or extending Gherkin .feature files (acceptance scenarios, Given/When/Then, Scenario Outlines, Rule, Background) in a Python project, whatever binds them to tests. Covers which cases are scenarios and which are unit tests, tracing every requirement to a scenario, the axes that find missing scenarios (count, boundary, input class, failure partway, every effect and more), readable declarative scenarios, and approval before any test is written. Binding approved features to tests is the features-with-plain-pytest skill by default; features-with-pytest-bdd only when the pytest skill's router says pytest-bdd fits and the user agrees.
 ---
 
 # Writing complete Gherkin feature files
@@ -11,8 +11,9 @@ about the second, because a clear, well-written feature file that misses a case 
 through.
 
 This skill covers writing the feature file. Binding it to tests is
-[`pytest-bdd-steps`](../pytest-bdd-steps/SKILL.md) when the project uses pytest-bdd, or the project's own rule when it
-binds features to plain pytest.
+[`features-with-plain-pytest`](../features-with-plain-pytest/SKILL.md) by default: plain pytest test functions with no
+BDD library. Use [`features-with-pytest-bdd`](../features-with-pytest-bdd/SKILL.md) only when the
+[router in the `pytest` skill](../pytest/SKILL.md#which-testing-skill-the-router) says pytest-bdd fits and the user agrees.
 
 ## 0. Read the project first
 
@@ -23,9 +24,9 @@ The project's own rules win over this skill. Read:
 - The project's `CLAUDE.md` for where features live and who approves them.
 - The existing `.feature` files, so the new one reuses their phrases and domain words.
 
-## 1. Feature or plain pytest?
+## 1. Scenario or unit test?
 
-| Put it in a `.feature` | Keep it in plain pytest |
+| Put it in a `.feature` | Keep it in a unit test |
 |---|---|
 | Behaviour a user, product owner or domain expert would recognise | Internal logic, helpers, parsing details |
 | A few representative examples of a rule | Exhaustive edge cases and long input tables |
@@ -33,16 +34,17 @@ The project's own rules win over this skill. Read:
 | Cross-component flows through the public API | One class or function in isolation |
 
 If no one outside the team would ever read the scenario, it's a unit test. Don't duplicate the same check in both.
+The [router in the `pytest` skill](../pytest/SKILL.md#which-testing-skill-the-router) lists, by kind of thing under test, what needs no feature file at all.
 
-**Sending a case to plain pytest does not excuse it.** The coverage table (section 2) names, for every requirement,
-the scenario *or* the plain pytest test that covers it. An edge case that belongs in plain pytest still has to exist.
+**Sending a case to a unit test does not excuse it.** The coverage table (section 2) names, for every requirement,
+the scenario *or* the unit test that covers it. An edge case that belongs in a unit test still has to exist.
 
 ## 2. Workflow
 
 1. **Find the behaviour.** Ask what a user, a caller or another system gets out of it, and under what conditions.
    Write each rule in one plain sentence before any Gherkin. If you cannot, ask.
 2. **Build the coverage table.** List every requirement sentence this capability must make true, one row each,
-   quoted, with the scenario or plain pytest test that covers it. A row with neither is marked out of scope, with the
+   quoted, with the scenario or unit test that covers it. A row with neither is marked out of scope, with the
    reason. A sentence that spans two components (what one side states and what the other enforces) gets a row on
    each side.
 3. **Try each rule along the axes** in [section 4](#4-finding-every-scenario) and write an example for every axis that
@@ -85,8 +87,8 @@ Feature: Fetch items since a cutoff
         | 2026-07-01 | 0     |
 ```
 
-- One `Feature` per capability, one file per feature, in the folder the project names (for a `src/` layout with
-  pytest-bdd: the package's `tests/bdd/features/`).
+- One `Feature` per capability, one file per feature, in the folder the project names (for a `src/` layout: the
+  package's `tests/features/`, or `tests/bdd/features/` in a pytest-bdd project).
 - A title, a one-line description saying why the feature exists, and a `Sources:` line naming the requirement
   sections it serves.
 - **Declarative, not procedural:** "When I submit the order", not "When I click the blue button and wait 2 seconds".
@@ -150,8 +152,8 @@ red until the work is done.
 - Tags are short, lowercase, and name a capability or a speed (`@items`, `@slow`). Reuse the project's existing tags
   for the same meaning.
 - Don't put requirement ids in tags or step text; the `Sources:` line carries them.
-- Under pytest-bdd every tag becomes a pytest marker and must be registered: [`pytest-bdd-steps`](../pytest-bdd-steps/SKILL.md),
-  section 5.
+- Under pytest-bdd every tag becomes a pytest marker and must be registered: [`features-with-pytest-bdd`](../features-with-pytest-bdd/SKILL.md),
+  section 5. Under plain pytest tags are not turned into markers.
 
 ## 7. Review checklist
 
@@ -160,8 +162,8 @@ Run it before you report, and when you review someone else's feature file.
 - [ ] One `Feature` per file, with a title, a one-line reason, and a `Sources:` line.
 - [ ] Every scenario title states one behaviour, with one `When` and an exact, observable `Then`.
 - [ ] No UI or implementation words; the wording would survive a change of implementation.
-- [ ] The coverage table quotes every requirement sentence for this capability, and each has a scenario, a plain
-      pytest test, or a stated reason.
+- [ ] The coverage table quotes every requirement sentence for this capability, and each has a scenario, a unit
+      test, or a stated reason.
 - [ ] Each rule is tried along every axis in section 4 that applies (count, across, boundary, input class, failure
       partway, every effect, contract, next step, shared resources, named faults).
 - [ ] Every expected value is quoted from an independent source, or marked as a design choice.

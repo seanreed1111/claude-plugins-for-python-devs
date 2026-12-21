@@ -5,6 +5,74 @@ description: Use when writing, fixing or reviewing pytest tests in a Python proj
 
 # Writing pytest tests
 
+## Which testing skill: the router
+
+Decide what kind of test the behaviour needs before writing any test or feature file. Most tests are plain pytest
+and need no feature file at all. Gherkin earns its cost only when someone other than the developers reads the
+scenarios, and pytest-bdd earns its extra cost only when those scenarios must run exactly as written.
+
+**Step 1: does the behaviour need a feature file?** Plain pytest, no feature file, when any of these is true:
+
+- No one outside the developers will read or approve the scenarios. A feature file nobody else reads is plain
+  tests with an extra layer to maintain.
+- It is unit level: one function or class, a parser, a validator, a helper, a data mapping.
+- Its cases are many inputs or boundaries (a long table, a property test), exact error codes, log fields or types.
+- It is a technical concern: timeouts, retries, concurrency, performance, caching, an adapter's contract.
+- It drives a UI step by step. Test the flow with pytest and the browser tool directly; click-by-click Gherkin is a
+  common BDD anti-pattern.
+
+A feature file fits a business rule or user-visible flow that a product owner, analyst or domain expert states and
+signs off: write it with `gherkin-feature-files`. Its edge cases still go to plain pytest tests beside it.
+
+**Step 2: which binding for an approved feature?** Plain pytest (`features-with-plain-pytest`) is the default.
+Use pytest-bdd (`features-with-pytest-bdd`) only when at least one of these holds **and** the user asked for it or
+agreed to it:
+
+- People who don't write code edit the feature file (add a scenario or an `Examples` row) and expect it to run with
+  no code change.
+- The feature file is the agreed contract (a signed-off acceptance spec, an audit trail), so the run must fail when
+  its wording and the tests drift apart. With plain pytest the step comments can drift silently.
+- An existing pytest-bdd step library already covers most of the feature's steps, so new glue code is small.
+
+pytest-bdd is never mandatory. A project that has it installed still binds a feature with plain pytest when none of
+those reasons applies, and both kinds of feature can live in one project. Never add pytest-bdd to a project on your
+own: it is a new dependency.
+
+**By kind of thing under test:**
+
+| What you are testing | Feature file? | Binding / tool |
+|---|---|---|
+| Pure function, parser, validator, helper | No | `pytest` with `parametrize` |
+| Many input combinations, boundaries, invariants | No | `pytest` `parametrize`, or Hypothesis if the project has it |
+| Exact error codes, messages, log fields, types | No | `pytest` (error paths, section 6) |
+| HTTP endpoint contract (status, body shape) checked by developers | No | `pytest` with the `async-http` skill's test clients |
+| Adapter behind a Protocol (database, queue, external API) | No | `pytest` with fakes and contract tests (`protocol-adapter`) |
+| Timeouts, retries, concurrency, performance | No | `pytest` |
+| A UI flow driven by developers | No | `pytest` with the browser tool directly |
+| A bug fix | No, unless the bug shows a business rule the feature file missed | `pytest` regression test; else add the scenario |
+| A business rule or user flow a domain expert signs off | Yes | `features-with-plain-pytest` |
+| Acceptance scenarios non-developers edit and expect to run, or a contract that must not drift | Yes | `features-with-pytest-bdd`, with the user's agreement |
+
+**Signs pytest-bdd is the wrong tool for a feature** (move it to plain pytest, after asking): most steps are used by
+one scenario only; steps call internals instead of the public API; no one outside the team reads the file; one
+scenario per input combination; steps describe clicks and fields.
+
+**Say which you chose.** When you report a feature or its tests, state the binding and the reason in one line
+("plain pytest: developers own this feature and no step library exists"), so the user can overrule it.
+
+Other testing work:
+
+| Task | Skill |
+|---|---|
+| Reviewing code and tests for what a green run hides | `ai-code-test-gaps`, or the `ai-code-validator` agent |
+
+Sources: Cucumber, [Behaviour-Driven Development](https://cucumber.io/docs/bdd/) (collaboration first; tests are a
+side effect); Andy Knight, [BDD 101: Unit, Integration, and End-to-End Tests](https://automationpanda.com/2017/10/14/bdd-101-unit-integration-and-end-to-end-tests/)
+("BDD test frameworks are not meant for writing unit tests"); Kevin Liddle,
+[A Case Against Cucumber](https://8thlight.com/insights/a-case-against-cucumber) (only worth it if someone reads the
+scenarios); Luis Iñesta, [When Cucumber Grows Too Big](https://dev.to/luiinge/when-cucumber-grows-too-big-pain-points-lessons-learned-and-alternatives-21pm)
+(glue-code cost; the author sells an alternative tool); [pytest-bdd documentation](https://pytest-bdd.readthedocs.io/en/latest/).
+
 ## 0. Read the project first
 
 The project's own rules win over this skill. Before writing a test, read:
@@ -18,7 +86,7 @@ Run tests with the command `CLAUDE.md` gives, or `uv run pytest` in a uv project
 
 ## 1. Layout and naming
 
-- Tests live as close as possible to the code they test: `src/pkg/billing/invoice.py` → `src/pkg/billing/tests/test_invoice.py`. pytest-bdd tests go in `billing/tests/bdd/` (features in `bdd/features/`, steps in `bdd/steps/`; see the `gherkin-feature-files` and `pytest-bdd-steps` skills). Make every `tests/` folder a package (`__init__.py`) and import by the installed package's full name (`from pkg.billing.invoice import total`), never relatively. Support shared by several packages (fakes, builders) goes in the lowest package that contains its users, usually `src/pkg/tests/`. There is no top-level `tests/` folder, and `testpaths = ["src"]` finds everything.
+- Tests live as close as possible to the code they test: `src/pkg/billing/invoice.py` → `src/pkg/billing/tests/test_invoice.py`. Features bound to plain pytest (the default) go in `billing/tests/features/`, with their test modules beside that folder; in a pytest-bdd project they go in `billing/tests/bdd/features/` and the steps in `bdd/steps/` (see the routing table above). Make every `tests/` folder a package (`__init__.py`) and import by the installed package's full name (`from pkg.billing.invoice import total`), never relatively. Support shared by several packages (fakes, builders) goes in the lowest package that contains its users, usually `src/pkg/tests/`. There is no top-level `tests/` folder, and `testpaths = ["src"]` finds everything.
 - Name a test for the behaviour: `test_<unit>_<does_what>_<when>`, e.g. `test_invoice_total_rounds_half_up`, `test_parse_rate_rejects_negative`. A reader should know what broke from the name alone.
 - One behaviour per test, laid out as arrange, act, assert with a blank line between them.
 - Assert on outcomes the caller can see (return values, stored state, raised errors), not on private attributes or call order.

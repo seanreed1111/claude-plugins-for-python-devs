@@ -1,6 +1,6 @@
 ---
-name: pytest-bdd-steps
-description: Use when binding approved Gherkin .feature files to tests with pytest-bdd in a Python project, or fixing or reviewing that binding. Covers wiring features with scenarios(), step definitions and step reuse, typed step parsers, Scenario Outline values, data tables and doc strings, registering tags as pytest markers, and proving every new scenario fails before the code exists. Writing or reviewing the feature files themselves is the gherkin-feature-files skill.
+name: features-with-pytest-bdd
+description: Use when binding approved Gherkin .feature files to tests with pytest-bdd, once the pytest skill's router says pytest-bdd fits (non-developers edit and run the scenarios, the feature is a contract that must not drift, or an existing step library covers it) and the user agrees, or when fixing or reviewing an existing pytest-bdd binding. Otherwise features are bound to plain pytest (the features-with-plain-pytest skill), even in a project that has pytest-bdd installed. Covers wiring features with scenarios(), step definitions and step reuse, typed step parsers, Scenario Outline values, data tables and doc strings, registering tags as pytest markers, and proving every new scenario fails before the code exists. Writing or reviewing the feature files themselves is the gherkin-feature-files skill.
 ---
 
 # Binding features to tests with pytest-bdd
@@ -11,6 +11,14 @@ Written against pytest-bdd 9 (the API below has been stable since 8.x). Check th
 This skill starts where [`gherkin-feature-files`](../gherkin-feature-files/SKILL.md) stops: at an approved feature
 file. If the feature file is not approved, or a scenario has no exact `Then`, go back to that skill and fix the
 feature first. A step definition can't make up for a scenario that is missing or vague.
+
+**Check first that pytest-bdd is the right binding.** Plain pytest
+([`features-with-plain-pytest`](../features-with-plain-pytest/SKILL.md)) is the default, and pytest-bdd is never
+mandatory, even in a project that has it installed. Use this skill only when the
+[router in the `pytest` skill](../pytest/SKILL.md#which-testing-skill-the-router) says it fits and the user agrees: non-developers edit the scenarios and expect them
+to run, the feature is a contract whose wording must not drift from the tests, or an existing step library already
+covers most steps. Never add pytest-bdd to a project on your own. Unit-level behaviour, long input tables, error codes
+and UI click flows are plain pytest, with no feature file at all.
 
 ## 0. Read the project first
 
