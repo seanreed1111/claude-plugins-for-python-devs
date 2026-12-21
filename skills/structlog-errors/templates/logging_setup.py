@@ -1,4 +1,8 @@
-"""Configure structlog once, in the composition root. Every log line gets the same shape."""
+"""Configure structlog once, in the composition root. Every log line gets the same shape.
+
+The arguments to configure_logging come from the project's one Settings object (pydantic-settings),
+never from os.environ.
+"""
 
 import logging
 import shlex

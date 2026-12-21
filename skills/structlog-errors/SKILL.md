@@ -38,7 +38,7 @@ The context keyword arguments carry the input identifiers. Prefer ids, hashes an
 
 ## 2. Configuring structlog
 
-Configure once, in the composition root, from `templates/logging_setup.py`. The processor chain:
+Configure once, in the composition root, from `templates/logging_setup.py`, right after the project's one `Settings` object is built. Its arguments come from `Settings` fields (`python-project-setup`), never from `os.environ`: for example `log_is_json: bool` and `log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]`, passed as `configure_logging(json=settings.log_is_json, level=logging.getLevelNamesMapping()[settings.log_level])`. The processor chain:
 
 1. `merge_contextvars`: picks up everything bound with `structlog.contextvars`.
 2. Log level, then an ISO-8601 UTC timestamp.

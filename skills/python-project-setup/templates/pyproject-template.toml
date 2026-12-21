@@ -59,7 +59,12 @@ known-first-party = ["yourpkg"]
 # pydantic-settings is the only way to read configuration.
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "os.environ".msg = "Read config through yourpkg.settings.Settings (pydantic-settings)."
+"os.environb".msg = "Read config through yourpkg.settings.Settings (pydantic-settings)."
 "os.getenv".msg = "Read config through yourpkg.settings.Settings (pydantic-settings)."
+"os.getenvb".msg = "Read config through yourpkg.settings.Settings (pydantic-settings)."
+"os.putenv".msg = "Don't set the environment; pass values from yourpkg.settings.Settings."
+"os.unsetenv".msg = "Don't set the environment; pass values from yourpkg.settings.Settings."
+"dotenv".msg = "pydantic-settings reads .env itself (env_file in yourpkg.settings.Settings)."
 
 [tool.ruff.lint.per-file-ignores]
 "src/yourpkg/settings.py" = ["TID251"]

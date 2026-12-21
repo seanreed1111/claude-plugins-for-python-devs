@@ -45,7 +45,12 @@ known-first-party = ["codehealth", "tests"]
 # pydantic-settings is the only way to read configuration.
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "os.environ".msg = "Read config through codehealth.config (pydantic-settings)."
+"os.environb".msg = "Read config through codehealth.config (pydantic-settings)."
 "os.getenv".msg = "Read config through codehealth.config (pydantic-settings)."
+"os.getenvb".msg = "Read config through codehealth.config (pydantic-settings)."
+"os.putenv".msg = "Don't set the environment; pass values from codehealth.config."
+"os.unsetenv".msg = "Don't set the environment; pass values from codehealth.config."
+"dotenv".msg = "pydantic-settings reads configuration itself (codehealth.config)."
 
 [tool.ruff.lint.per-file-ignores]
 "tests/conftest.py" = ["TID251"]  # builds a git env for the test repos
