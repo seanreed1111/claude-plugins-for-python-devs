@@ -121,7 +121,7 @@ A plugin can't ship permission rules, so there were three ways to make an approv
 
 Before Claude runs `git commit`, a `PreToolUse` hook (`gate.py secret-scan`) scans what the commit could take in with your own [gitleaks](https://github.com/gitleaks/gitleaks) (8.30.1 is the tested version) and the repo's `.gitleaks.toml`, or the plugin's copy at [`skills/ci-checks/templates/gitleaks.toml`](skills/ci-checks/templates/gitleaks.toml). A finding stops the commit; the reason names the file, line and rule, and never the value, because the scan runs with `--redact`. The scan also ignores `gitleaks:allow` comments, so Claude can't wave its own finding through.
 
-A fake secret in a test must contain `FAKEFAKEFAKE`. The config's one allowlist lets a value through only when the value itself contains that marker; a file path or comment with the marker excuses nothing. With no gitleaks installed, you're asked whether to commit unchecked.
+A fake secret in a test must contain `FAKEFAKEFAKE`. The config lets a value through only when the value itself contains that marker (its one other allowlist, for Claude Code beta names such as `oauth-2025-04-20`, covers only the generic-api-key rule); a file path or comment with the marker excuses nothing. With no gitleaks installed, you're asked whether to commit unchecked.
 
 This guards commits Claude makes with its `Bash` tool. It doesn't see commits you make yourself or ones a script makes, so this repo's CI and the `ci-checks` template also run gitleaks over the whole history. `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true` turns the hook off in a repo; `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` doesn't.
 

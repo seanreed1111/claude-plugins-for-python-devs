@@ -1,13 +1,18 @@
-# gitleaks 8.30.1 configuration. Copy to .gitleaks.toml at the repository root.
-# gitleaks reads it in CI (the ci-checks template's secret-scan job) and on every commit Claude makes with
-# the python-dev-toolkit plugin installed.
-#
-# It keeps all of gitleaks' default rules (keys and tokens for AWS, GitHub, Slack, Google, OpenAI,
-# Anthropic and a few hundred more services, private keys, and generic "api_key = ..." assignments)
-# and adds one allowlist, for fake test secrets.
-title = "gitleaks default rules, with fake test secrets allowed"
+# Base gitleaks config for all of the user's repos (source of truth: the gitleaks
+# skill's config/gitleaks.toml). The setup script installs it as
+# ~/.config/gitleaks/gitleaks.toml on each side (Windows and WSL); the hooks use it
+# unless a repo has its own .gitleaks.toml, which must be a copy of this file plus
+# the repo's additions. The python-dev-toolkit plugin ships the same file as
+# skills/ci-checks/templates/gitleaks.toml (for CI and its commit hook) and tests
+# every rule in tests/test_gitleaks_config.py. Written for gitleaks 8.30.1; rule
+# format: https://github.com/gitleaks/gitleaks/blob/v8.30.1/README.md#configuration
+
+title = "user base config: gitleaks defaults + Mistral + AI-provider and password rules + FAKEFAKEFAKE test keys + Claude Code beta names"
 
 [extend]
+# Keep all of gitleaks' built-in rules (keys and tokens for AWS, GitHub, Slack,
+# Google, OpenAI, Anthropic and a few hundred more services, private keys, and
+# generic "api_key = ..." assignments).
 useDefault = true
 
 # --- BEGIN FAKE-KEY ALLOWLIST ---
@@ -22,20 +27,46 @@ regexTarget = "secret"
 regexes = ['''FAKEFAKEFAKE''']
 # --- END FAKE-KEY ALLOWLIST ---
 
+# Claude Code session logs (committed as transcripts) list anthropic-beta feature
+# names such as "interleaved-thinking-2025-05-14", which the built-in
+# generic-api-key rule mistakes for a key. Allowed by the secret's shape only
+# (lowercase words and a date), and only for generic-api-key, so the password and
+# provider rules below still catch such a value.
+# Allowlist false positives by value (regexTarget = "secret"), never by path: in
+# gitleaks 8.30.1 a path allowlist let every secret under the path through, even
+# with condition = "AND" and a value regex (tested 2026-12-20).
+[[allowlists]]
+description = "Claude Code anthropic-beta feature names (lowercase-words-YYYY-MM-DD)"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^[a-z]+(?:-[a-z]+)*-20\d{2}-\d{2}-\d{2}$''']
+
 # Extra rules for what gitleaks' default rules let through. Each one is tested in the python-dev-toolkit
 # plugin repo (tests/test_gitleaks_config.py): a realistic value is caught, and the same value with
-# FAKEFAKEFAKE in it passes. Add the project's own token formats as more [[rules]] at the end.
-# Rule format: https://github.com/gitleaks/gitleaks/blob/v8.30.1/README.md#configuration
+# FAKEFAKEFAKE in it passes. A repo adds its own token formats as more [[rules]] at the end of its copy.
 
-# Mistral AI keys have no default rule. Older keys are 32 letters and digits with no prefix, so the
-# second rule needs "mistral" or "mstrl" nearby. The first rule catches a key that starts with mstrl,
-# mstral or mistral followed by 20 or more letters and digits.
+# Mistral AI keys have no default rule. Current keys start with mstrl; mstral and mistral prefixes are
+# caught too. The first branch keeps the mstrl tail loose (20+ of letters, digits, _ or -) because the
+# exact length isn't pinned down; the second takes any of the three prefixes, in any case, followed by
+# 20 or more letters and digits.
 [[rules]]
 id = "mistral-api-key"
 description = "Mistral AI API key with a mstrl, mstral or mistral prefix and 20+ characters after it"
-regex = '''(?i)\b((?:mstrl|mstral|mistral)[-_]?[a-z0-9]{20,}(?:[-_][a-z0-9]{8,})*)(?:[\x60'"\s;,]|\\[nr]|$)'''
+regex = '''\b(mstrl[A-Za-z0-9_\-]{20,}|(?i:(?:mstrl|mstral|mistral)[-_]?[a-z0-9]{20,}(?:[-_][a-z0-9]{8,})*))(?:[\x60'"\s;,)]|\\[nr]|$)'''
+secretGroup = 1
 entropy = 3.0
 keywords = ["mstrl", "mstral", "mistral"]
+
+# Older Mistral API keys have no prefix: 32 letters and digits. Two rules catch them next to a Mistral
+# word, with different separators: this one MISTRAL_API_KEY=..., Mistral(api_key="..."), "mistral": "...";
+# the next one MSTRL_KEY = ..., os.environ["MSTRL_KEY"] = ... and YAML keys. Both may report one key.
+[[rules]]
+id = "mistral-api-key-unprefixed"
+description = "Mistral AI API key (older 32-character form, next to the word mistral)"
+regex = '''(?i)mistral[\w.\-(]{0,30}?[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([a-z0-9]{32})(?:[\x60'"\s;,)]|\\[nr]|$)'''
+secretGroup = 1
+entropy = 3
+keywords = ["mistral"]
 
 [[rules]]
 id = "mistral-api-key-assignment"
