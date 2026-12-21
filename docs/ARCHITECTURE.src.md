@@ -1,6 +1,6 @@
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: twelve skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run (including a gitleaks scan before every `git commit` Claude runs), one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ({{SECURITY.md}}) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: fifteen skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run (including a gitleaks scan before every `git commit` Claude runs), one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ({{SECURITY.md}}) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
@@ -47,7 +47,7 @@ flowchart LR
 
     subgraph Plugin["python-dev-toolkit (repo root)"]
         Manifest[".claude-plugin/plugin.json"]
-        Skills["skills/*/SKILL.md<br/>11 skills + templates"]
+        Skills["skills/*/SKILL.md<br/>15 skills + templates"]
         Agent["agents/ai-code-validator.md"]
         HooksJSON["hooks/hooks.json"]
         Gate["hooks/gate.py<br/>context, edit, stop,<br/>approve, secret-scan,<br/>session-allow, session-prompt"]
@@ -156,8 +156,10 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 
 | Skill | Claude loads it when the user... | Templates | Points to |
 |---|---|---|---|
-| {{skills/pytest/SKILL.md}} | writes, fixes or reviews pytest tests | none | `async-http`, `ai-code-test-gaps` |
-| {{skills/gherkin-pytest-bdd/SKILL.md}} | writes `.feature` files and pytest-bdd steps | none | none |
+| {{skills/pytest/SKILL.md}} | writes, fixes or reviews pytest tests, and routes other testing tasks to their skill | none | `async-http`, `ai-code-test-gaps`, `gherkin-feature-files`, `features-with-pytest-bdd`, `features-with-plain-pytest` |
+| {{skills/gherkin-feature-files/SKILL.md}} | writes or reviews `.feature` files | none | `features-with-pytest-bdd`, `features-with-plain-pytest` |
+| {{skills/features-with-pytest-bdd/SKILL.md}} | binds approved features with pytest-bdd steps | none | `gherkin-feature-files`, `features-with-plain-pytest`, `pytest` |
+| {{skills/features-with-plain-pytest/SKILL.md}} | binds approved features to plain pytest test functions | none | `gherkin-feature-files`, `features-with-pytest-bdd`, `pytest` |
 | {{skills/protocol-adapter/SKILL.md}} | adds a `typing.Protocol` or an implementation of one | none | `structlog-errors`, `pytest` |
 | {{skills/python-project-setup/SKILL.md}} | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings, README | `pyproject-template.toml`, `settings.py`, `cli.py`, `README-template.md` | `async-http`, `ai-code-test-gaps`, `ci-checks`, `beads-setup` |
 | {{skills/beads-setup/SKILL.md}} | needs `bd` or mentions beads: checks it's installed, installs it for the OS if not, then hands off to the beads standing rule (ask before `bd init`) | none | none |
@@ -168,6 +170,7 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | {{skills/create-investigation/SKILL.md}} | asks for a researched deep-dive or "how to set up X with Y" | none | none |
 | {{skills/architecture-reference/SKILL.md}} | asks for an architecture reference, ARCHITECTURE.md or deep dive of the repository's own code | `build_architecture.py`, `ARCHITECTURE.src.md` | `create-investigation` (for topics outside the repo), `ci-checks` (for the check job) |
 | {{skills/postmortem-writing/SKILL.md}} | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
+| {{skills/unslop/SKILL.md}} | asks to unslop or tighten prose, or is about to hand over prose others will read | `references/patterns.md` | none |
 
 The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example {{skills/python-project-setup/SKILL.md|## 7. CI and repository security}} hands new repos to `ci-checks`):
 
@@ -181,7 +184,9 @@ flowchart TD
     gaps["ai-code-test-gaps"]
     adapter["protocol-adapter"]
     errors["structlog-errors"]
-    bdd["gherkin-pytest-bdd"]
+    gherkin["gherkin-feature-files"]
+    bdd["features-with-pytest-bdd"]
+    plain["features-with-plain-pytest"]
     inv["create-investigation"]
     pm["postmortem-writing"]
     arch["architecture-reference"]
@@ -202,6 +207,15 @@ flowchart TD
     adapter --> errors
     adapter --> pytest
     errors --> pytest
+    gherkin --> bdd
+    gherkin --> plain
+    bdd --> gherkin
+    bdd --> pytest
+    plain --> gherkin
+    plain --> pytest
+    pytest --> gherkin
+    pytest --> bdd
+    pytest --> plain
     hook --> val
     arch --> ci
     rules -- "names" --> arch
@@ -211,7 +225,7 @@ flowchart TD
 
 `ai-code-test-gaps` is the hub. It holds the fourteen gaps ({{skills/ai-code-test-gaps/SKILL.md|## 2. The checklist}}), the automated checks, the findings-report format ({{skills/ai-code-test-gaps/SKILL.md|## 4. The findings report}}) and the "gap tests come first" procedure for new code ({{skills/ai-code-test-gaps/SKILL.md|## Writing new code: the gap tests come first}}). The validator agent and the hooks exist to apply that skill without anyone asking.
 
-`gherkin-pytest-bdd`, `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
+`gherkin-feature-files` writes the feature file and gets it approved. `features-with-plain-pytest` binds an approved one to plain pytest functions, which is the default; `features-with-pytest-bdd` binds it with pytest-bdd step definitions, only when the router says pytest-bdd fits and the user agrees. Both send a missing or vague scenario back. The router opens the `pytest` skill ({{skills/pytest/SKILL.md|## Which testing skill: the router}}): it says which behaviour needs no feature file at all, and when a feature is worth pytest-bdd. `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
 
 `architecture-reference` documents the repository's own code, where `create-investigation` researches a topic from outside sources; each description sends the other kind of request to the other skill. It writes to `docs/` at the repository root unless the user or the project names another folder ({{skills/architecture-reference/SKILL.md|## 1. Where it goes}}), and a standing rule names it, so the user's rule for architecture references holds even when a request doesn't match its description ([section 10](#10-standing-rules-the-context-hook)). It ships a general copy of this document's builder ({{skills/architecture-reference/templates/build_architecture.py}}), which projects add with a CI job, so their references get the same guarantee as this one ({{skills/architecture-reference/SKILL.md|## 2. Make the line numbers stay right}}).
 
@@ -531,7 +545,7 @@ flowchart TD
 
 Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "block", "reason": reason}))}}). The reason names only the pending files, lists the files reviewed earlier and unchanged (not to be reviewed again), and tells Claude to run `python-dev-toolkit:ai-code-validator` on them with the user's request as the spec, using the exact `gate.py validate` command it gives (with `--project`, so it works from any working directory) ({{hooks/gate.py|def validate_command(}}). A file that has a snapshot was reviewed earlier in the session, so its review is a **re-check**: the reason says so, asks Claude to tell the validator which earlier findings the edits were meant to fix and to have it verify each one and review only what changed since ({{hooks/gate.py|def split_by_review(}}). When some files are re-checks and some are new, it names each group. Claude is told to fix the gaps that belong to this task and tell the user about any it leaves. With `PYTHON_DEV_TOOLKIT_MUTMUT=1` the reason also asks for mutmut ({{hooks/gate.py|"PYTHON_DEV_TOOLKIT_MUTMUT"}}).
 
-**A review in flight does not block.** Claude Code starts the validator in the background, so Claude ends its turn to wait, and the Stop hook used to block that turn: three of five blocks in a real session came 5 to 38 s after Claude had started a validator, each costing a turn that said "still waiting". `review-start` ({{hooks/gate.py|def review_start(}}) runs on SubagentStart for the validator. It creates `inflight/<agent_id>/` and keeps each pending file as it is at that moment. While a record younger than 15 minutes exists ({{hooks/gate.py|def review_in_flight(}}), `stop` lets Claude stop without a block and without recording anything ({{hooks/gate.py|if review_in_flight(folder):}}). `review-stop` ({{hooks/gate.py|def review_stop(}}) runs on SubagentStop and moves those snapshots into `reviewed-files/`, so a review counts as done when the validator ends, and for the state it was started on. A file edited after the start stays pending and is re-checked later. A validator that ended with an empty final message records nothing. If the two events carry different ids, the only review in flight is used. If the events never arrive, nothing changes from before: there is no record, so the hook blocks and accepts as described next. The payload fields come from the hooks reference (`agent_id`, `agent_type`, `last_assistant_message`); that the events fire for background subagents and that the ids match are not documented, so the code does not rely on either.
+**A review in flight does not block.** Claude Code starts the validator in the background, so Claude ends its turn to wait, and the Stop hook used to block that turn: three of five blocks in a real session came 5 to 38 s after Claude had started a validator, each costing a turn that said "still waiting". `review-start` ({{hooks/gate.py|def review_start(}}) runs on SubagentStart for the validator. It creates `inflight/<agent_id>/` and keeps each pending file as it is at that moment. While a record younger than 15 minutes exists ({{hooks/gate.py|def review_in_flight(}}), `stop` lets Claude stop without a block and without recording anything ({{hooks/gate.py|if review_in_flight(folder):}}). `review-stop` ({{hooks/gate.py|def review_stop(}}) runs on SubagentStop and moves those snapshots into `reviewed-files/`, so a review counts as done when the validator ends, and for the state it was started on. A file edited after the start stays pending and is re-checked later. A validator that ended with an empty final message records nothing, unless it handed its report back with the `SubagentHandback` tool ({{hooks/gate.py|def finished_with_report(}}). A subagent that reports that way, as subagents do in auto mode, ends on the tool call rather than on words, so its `last_assistant_message` is empty although Claude got the report. `review-stop` then reads the end of the validator's transcript (`agent_transcript_path`) and counts the review when it finds a `SubagentHandback` call with a non-empty `message` whose result is not an error ({{hooks/gate.py|def handed_back_report(}}). Without that check the review went unrecorded and the Stop hook asked for a second one. If the two events carry different ids, the only review in flight is used. If the events never arrive, nothing changes from before: there is no record, so the hook blocks and accepts as described next. The payload fields come from the hooks reference (`agent_id`, `agent_type`, `last_assistant_message`, `agent_transcript_path`); that the events fire for background subagents and that the ids match are not documented, so the code does not rely on either.
 
 **How it can't loop.** When Claude Code calls the Stop hook again while Claude is already continuing because of a block, the payload has `stop_hook_active: true`. The hook then accepts the review Claude just ran, saves a snapshot of every pending file and lets Claude stop ({{hooks/gate.py|if payload.get("stop_hook_active"):}}). It asks again only if one of those files changes after that, and by enough lines.
 
@@ -659,7 +673,7 @@ Options for where a new piece of behaviour goes, and the recommendation:
 
 ## 18. Known limits and sharp edges
 
-Found while writing this document. The first and seventh are fixed; the rest are documented with a recommendation.
+Found while writing this document or since. The first, seventh and eighth are fixed; the rest are documented with a recommendation.
 
 **1. Fixed: tests were skipped when only `python3` was on `PATH`.** With no project `.venv`, the edit hook looked only for an executable named `python`, so on a machine with `python3` but no `python` (stock Debian and Ubuntu without `python-is-python3`) the module's tests never ran after an edit, silently. Reproduced on 2026-12-12 with a failing test. The hook now falls back to `python3` ({{hooks/gate.py|python = tool(project, "python") or tool(project, "python3")|1}}), keeping the "project's copy, else `PATH`" order; `sys.executable` was ruled out because it is whatever runs `gate.py`, not the project's interpreter. Regression test: {{tests/test_gate.py|def test_failing_tests_are_reported_when_only_python3_is_on_path(}}.
 
@@ -683,6 +697,8 @@ Found while writing this document. The first and seventh are fixed; the rest are
 **6. Small doc drift.** The README's layout block lists `hooks.json` as "PostToolUse (Edit, Write) and Stop hooks" and leaves out `standing-rules.md`, and the `ai-code-test-gaps` skill speaks of "two hooks" (it means the two that run its checks). Updated in the README with this document; the skill's wording is accurate for its scope.
 
 **7. Fixed: the plugin's own switches predated the two-way env var rule.** `PYTHON_DEV_TOOLKIT_HOOKS` and `PYTHON_DEV_TOOLKIT_RULES` took `off` and `PYTHON_DEV_TOOLKIT_MUTMUT` took `1`, though each has only two values. The user chose, on 2026-12-14, to add true/false names and keep reading the old ones: `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, `PYTHON_DEV_TOOLKIT_RULES_IS_ON` and `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON`, read by {{hooks/gate.py|def is_on(}} (section 9), with the old names used only when the new one is unset, so no repo that set them changes behaviour. Tested in {{tests/test_gate.py|class Switches(}}. The `code-health` plugin's `CODEHEALTH_GATE=warn|fail` got the same treatment as `CODEHEALTH_GATE_IS_FAIL`.
+
+**8. Fixed: a validator that reported through `SubagentHandback` was not recorded.** In auto mode a subagent hands its report back with the `SubagentHandback` tool, so it ends on that tool call and SubagentStop's `last_assistant_message` is empty. `review-stop` took the empty message as "ended without a report", recorded nothing, and the Stop hook asked for a second review of files the validator had just reviewed. Found on 2026-12-19 while planning the plan-review gate. `review-stop` now also counts a review when the validator's transcript shows a `SubagentHandback` call with a non-empty `message` whose result is not an error ({{hooks/gate.py|def handed_back_report(}}). This reads the transcript format, which can change between Claude Code versions (the trade-off limit 4 names), but here a missed match can't loop: it only falls back to the old behaviour, one block and then acceptance on `stop_hook_active`. Not yet seen in a real session: whether a report that auto mode withheld shows as an error result in the transcript. Tests: {{tests/test_gate.py|def test_a_report_handed_back_with_the_tool_is_recorded(}}.
 
 ## 19. Quick index for agents
 
