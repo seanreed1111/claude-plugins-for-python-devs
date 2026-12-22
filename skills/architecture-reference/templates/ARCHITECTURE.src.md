@@ -34,21 +34,30 @@
      the system is for and roughly how it works. -->
 
 ```mermaid
-flowchart LR
-    accTitle: SYSTEM in context
-    accDescr: Who uses the system, which external systems it talks to, and over what.
+flowchart TB
+    accTitle: System context diagram for SYSTEM
+    accDescr: Who uses SYSTEM, which external systems it talks to, and over what.
 
-    user(["Person: ROLE"])
-    subgraph sys["SYSTEM"]
-        app["MAIN PART<br/>Python 3.12, FastAPI"]
-    end
-    ext[("External: OTHER SYSTEM")]
+    user(["PERSON<br/>[Person]<br/>ROLE"]):::person
+    sys["SYSTEM<br/>[Software system]<br/>WHAT IT DOES"]:::system
+    ext["OTHER SYSTEM<br/>[External system]<br/>WHAT IT DOES"]:::external
 
-    user -- "uses, over HTTPS" --> app
-    app -- "reads orders from, REST and JSON" --> ext
+    user -->|"Uses, HTTPS"| sys
+    sys -->|"Reads orders from, REST and JSON"| ext
+
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
+    classDef external fill:#999999,stroke:#6b6b6b,color:#ffffff
 ```
 
-<!-- After every diagram, a few sentences saying what it shows and what to notice. -->
+| Key | Meaning |
+|---|---|
+| Dark blue, rounded ends | Person |
+| Blue | The system this document describes |
+| Grey | External system |
+
+<!-- After every diagram, a few sentences saying what it shows and what to notice. Draw the rest of
+     the diagrams with python-dev-toolkit:architecture-diagrams, from the architecture brief's diagram plan. -->
 
 ## 2. Where things live
 

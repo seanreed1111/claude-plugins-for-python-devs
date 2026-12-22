@@ -9,7 +9,10 @@ file's tests with the project's own tools, and feeds any failure back to Claude.
 the file as edited in this session. For a `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` file it scans for
 dangerous code with `script_scan.py` (rules in `script-danger-rules.toml`), plus ShellCheck or
 PSScriptAnalyzer when installed: a high or critical finding fails the check, medium findings and linter
-warnings are a note for Claude. SECURITY.md describes the rules and the inline suppression.
+warnings are a note for Claude. SECURITY.md describes the rules and the inline suppression. For a
+`.md`, `.mdx` or `.mmd` file that holds a Mermaid diagram it runs `diagram_check.py` (plus the render
+check when a `mermaid` CLI is on PATH) and hands any finding to Claude as a note: it never blocks, and
+it does not record the file for the Stop review.
 
 `gate.py stop` runs on Stop. If Python files edited in this session still differ from HEAD and
 haven't been reviewed in their current state, it blocks the stop once and asks Claude to run the
@@ -622,6 +625,78 @@ def edit_script(payload: dict, project: Path) -> int:
         + str(path)
         + ":\n"
         + "\n".join(lines + warnings)
+    )
+    output = {"hookEventName": "PostToolUse", "additionalContext": note}
+    print(json.dumps({"hookSpecificOutput": output}))
+    return 0
+
+
+# Diagram check (PostToolUse for Markdown and .mmd edits). A note for Claude only; it never blocks.
+# HOOKS_IS_ON=false turns it off with the Python checks; it has no switch of its own.
+
+DIAGRAM_SUFFIXES = (".md", ".mdx", ".mmd")
+DIAGRAM_EDIT_TOOLS = ("Edit", "Write")
+
+
+def load_diagram_check():
+    """hooks/diagram_check.py, loaded by path so it works however gate.py was started."""
+    module = sys.modules.get("diagram_check")
+    if module is None:
+        spec = importlib.util.spec_from_file_location(
+            "diagram_check", Path(__file__).with_name("diagram_check.py")
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError("hooks/diagram_check.py is missing")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["diagram_check"] = module
+        spec.loader.exec_module(module)
+    return module
+
+
+def is_diagram_edit(payload: dict) -> bool:
+    """An Edit or Write of a .md, .mdx or .mmd file (any letter case)."""
+    if payload.get("tool_name") not in DIAGRAM_EDIT_TOOLS:
+        return False
+    raw = str((payload.get("tool_input") or {}).get("file_path") or "")
+    return raw.lower().endswith(DIAGRAM_SUFFIXES)
+
+
+def edit_diagram(payload: dict, project: Path) -> int:
+    """PostToolUse for a Markdown or .mmd edit: check its Mermaid diagrams for readability.
+
+    Unsuppressed findings go to Claude as a note. A file with no Mermaid block, or with no
+    finding, gives no output. Always returns 0, and fails open if the checker can't run.
+    """
+    try:
+        raw = str((payload.get("tool_input") or {}).get("file_path") or "")
+        path = Path(raw)
+        if not path.is_absolute():
+            path = Path(payload.get("cwd") or project) / path
+        path = path.resolve()
+        if not path.is_file():
+            return 0
+        checker = load_diagram_check()
+        if path.stat().st_size > checker.MAX_BYTES:
+            return 0
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+        # The checker reads a name ending in .mmd as one whole diagram, so the suffix goes lower case.
+        name = path.stem + path.suffix.lower()
+        if not name.endswith(".mmd") and not checker.has_mermaid(text):
+            return 0
+        findings = checker.check_text(text, name, render_cli=checker.find_cli(None))
+        lines = [
+            checker.format_finding(str(path), f) for f in findings if not f.suppressed
+        ]
+    except Exception:  # noqa: BLE001  # fail open: a broken checker never gets in the way of an edit
+        return 0
+    if not lines:
+        return 0
+    note = (
+        "python-dev-toolkit's diagram checker found these diagram readability findings in "
+        + str(path)
+        + "; fix them, or explain why not (the python-dev-toolkit:architecture-diagrams skill "
+        "has the rules and the allow comment for a deliberate exception):\n"
+        + "\n".join(lines)
     )
     output = {"hookEventName": "PostToolUse", "additionalContext": note}
     print(json.dumps({"hookSpecificOutput": output}))
@@ -1649,6 +1724,9 @@ def main() -> int:
         return secret_scan(payload, project)
     if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):
         return 0
+    # Markdown diagrams get a note only, and are never recorded for the Stop review.
+    if mode == "edit" and is_diagram_edit(payload):
+        return edit_diagram(payload, project)
     if mode == "edit":
         return edit(payload, project)
     if mode == "stop":

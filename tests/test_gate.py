@@ -214,6 +214,152 @@ class EditHookScansScripts(unittest.TestCase):
         self.assertIn("SH002 critical", done.stderr)
 
 
+DIAGRAM_TITLE = "    accTitle: A title\n    accDescr: A description.\n"
+CLEAN_DIAGRAM = (
+    "# Doc\n\n```mermaid\nflowchart TB\n" + DIAGRAM_TITLE + "```\n\nProse.\n"
+)
+BAD_DIAGRAM = "# Doc\n\n```mermaid\nflowchart TB\n```\n\nProse.\n"
+
+
+@unittest.skipIf(os.name == "nt", "stand-in tools are POSIX shell scripts")
+class EditHookChecksDiagrams(unittest.TestCase):
+    """The PostToolUse hook runs hooks/diagram_check.py on Markdown and .mmd edits, as a note only.
+
+    PATH holds only the test's empty bin folder, so no `mermaid` CLI is found and the render check
+    never runs: the results depend on the static rules alone.
+    """
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.project = self.tmp / "project"
+        self.bin = self.tmp / "bin"
+        self.project.mkdir()
+        self.bin.mkdir()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_hook(
+        self, name: str, tool_name: str = "Write", **env: str
+    ) -> subprocess.CompletedProcess[str]:
+        payload = {
+            "session_id": "test",
+            "hook_event_name": "PostToolUse",
+            "tool_name": tool_name,
+            "tool_input": {"file_path": name},
+            "cwd": str(self.project),
+        }
+        base = {
+            "PATH": str(self.bin),
+            "CLAUDE_PROJECT_DIR": str(self.project),
+            "CLAUDE_PLUGIN_DATA": str(self.tmp / "data"),
+        }
+        return subprocess.run(
+            [sys.executable, str(GATE), "edit"],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            env={**base, **env},
+            check=False,
+        )
+
+    def run_edit(
+        self, name: str, text: str, tool_name: str = "Write", **env: str
+    ) -> subprocess.CompletedProcess[str]:
+        (self.project / name).write_text(text, encoding="utf-8")
+        return self.run_hook(name, tool_name, **env)
+
+    def test_a_clean_diagram_gives_no_output(self) -> None:
+        done = self.run_edit("design.md", CLEAN_DIAGRAM)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_a_bad_diagram_is_a_note_naming_the_rule(self) -> None:
+        done = self.run_edit("design.md", BAD_DIAGRAM, tool_name="Edit")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        output = json.loads(done.stdout)["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "PostToolUse")
+        context = output["additionalContext"]
+        self.assertIn("diagram readability findings", context)
+        self.assertIn("python-dev-toolkit:architecture-diagrams", context)
+        self.assertIn(f"{self.project / 'design.md'}:3: DG001 error:", context)
+
+    def test_mdx_and_upper_case_suffixes_are_checked(self) -> None:
+        for name in ("page.mdx", "NOTES.MD"):
+            with self.subTest(name=name):
+                done = self.run_edit(name, BAD_DIAGRAM)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("DG001", done.stdout)
+
+    def test_an_mmd_file_is_one_whole_diagram(self) -> None:
+        done = self.run_edit("flow.mmd", "flowchart TB\n    a -->|calls| b\n")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("DG001", done.stdout)
+        clean = self.run_edit("clean.mmd", "flowchart TB\n" + DIAGRAM_TITLE)
+        self.assertEqual((clean.returncode, clean.stdout, clean.stderr), (0, "", ""))
+
+    def test_markdown_without_a_diagram_gives_no_output(self) -> None:
+        done = self.run_edit("README.md", "# Title\n\n```python\nprint(1)\n```\n")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_hooks_is_on_false_turns_the_check_off(self) -> None:
+        done = self.run_edit(
+            "design.md", BAD_DIAGRAM, PYTHON_DEV_TOOLKIT_HOOKS_IS_ON="false"
+        )
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_the_hook_never_exits_2(self) -> None:
+        cases = (
+            ("design.md", CLEAN_DIAGRAM),
+            ("design.md", BAD_DIAGRAM),
+            ("README.md", "# Title\n"),
+            ("flow.mmd", "not a diagram at all {{{\n"),
+        )
+        for name, text in cases:
+            with self.subTest(name=name, text=text):
+                self.assertEqual(self.run_edit(name, text).returncode, 0)
+
+    def test_a_missing_file_gives_no_output(self) -> None:
+        done = self.run_hook("gone.md")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_a_markdown_edit_is_not_recorded_for_the_stop_review(self) -> None:
+        gate = load_gate()
+        self.run_edit("design.md", BAD_DIAGRAM)
+        data = {"CLAUDE_PLUGIN_DATA": str(self.tmp / "data")}
+        with mock.patch.dict(os.environ, data):
+            self.assertEqual(gate.edited_files(gate.session_dir("test")), [])
+
+    def test_a_checker_that_raises_fails_open(self) -> None:
+        gate = load_gate()
+        (self.project / "design.md").write_text(BAD_DIAGRAM, encoding="utf-8")
+        payload = {
+            "tool_name": "Write",
+            "tool_input": {"file_path": "design.md"},
+            "cwd": str(self.project),
+        }
+        out = io.StringIO()
+        with (
+            mock.patch.object(gate, "load_diagram_check", side_effect=ImportError),
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(gate.edit_diagram(payload, self.project), 0)
+        self.assertEqual(out.getvalue(), "")
+
+    def test_only_edit_and_write_of_diagram_files_count(self) -> None:
+        gate = load_gate()
+        for tool_name, name, expected in (
+            ("Edit", "a.md", True),
+            ("Write", "b.MMD", True),
+            ("Write", "c.mdx", True),
+            ("Write", "d.py", False),
+            ("Write", "e.markdown", False),
+            ("NotebookEdit", "f.md", False),
+        ):
+            with self.subTest(tool_name=tool_name, name=name):
+                payload = {"tool_name": tool_name, "tool_input": {"file_path": name}}
+                self.assertEqual(gate.is_diagram_edit(payload), expected)
+
+
 class TestsFor(unittest.TestCase):
     """Which test files the edit hook runs for a module (pure function, so it runs on Windows too)."""
 
