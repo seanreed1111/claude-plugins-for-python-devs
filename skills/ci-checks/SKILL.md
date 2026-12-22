@@ -28,6 +28,23 @@ Templates: `${CLAUDE_PLUGIN_ROOT}/skills/ci-checks/templates/checks.yml` and `..
    uvx zizmor@1.33.1 .   # same version as the job; add --offline to skip the GitHub API checks
    uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth delta
    ```
+   **No `gitleaks` on the machine?** Say in one line what you're installing and how, then get 8.30.1, the version the
+   CI job pins. On Linux (x64), the same download and SHA-256 check the template's "Install gitleaks 8.30.1" step runs,
+   into `~/.local/bin` (which must be on `PATH`) instead of `/usr/local/bin`:
+   ```bash
+   tmp="$(mktemp -d)"
+   curl -sSfL -o "$tmp/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
+   echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tmp/gitleaks.tar.gz" | sha256sum --check --strict
+   tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks
+   install -D -m 0755 "$tmp/gitleaks" ~/.local/bin/gitleaks
+   gitleaks version   # 8.30.1
+   ```
+   On macOS, gitleaks' README gives `brew install gitleaks`; check that `gitleaks version` prints 8.30.1, since Homebrew
+   installs its current release. On Windows, download `gitleaks_8.30.1_windows_x64.zip` from the
+   [v8.30.1 release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1), check it against the release's
+   `gitleaks_8.30.1_checksums.txt` (`Get-FileHash -Algorithm SHA256`), and put `gitleaks.exe` in a folder on `PATH`.
+   `pip install gitleaks` installs a different tool. If gitleaks can't be installed, say so in your report. Never
+   report the secret scan as passed.
    With the python-dev-toolkit plugin installed, every `git commit` Claude runs is scanned first, with the repo's `.gitleaks.toml`. For your own commits, `gitleaks git --pre-commit --staged --config .gitleaks.toml .` scans what's staged; run it from a git pre-commit hook or the [pre-commit](https://pre-commit.com/) framework (gitleaks ships a `gitleaks` hook id) if the repo doesn't already set `core.hooksPath` for another tool such as beads.
 
 ## 2. Rules the template follows (keep them when editing)
@@ -100,12 +117,12 @@ gh api "repos/$repo/actions/permissions/fork-pr-contributor-approval"   # public
 
 Each `PUT` returns 204 on success. A 409 on the first means an owning organization fixes the setting; check that it's read-only there.
 
-**If the commands can't run** (403 or 404: the token lacks admin rights, as GitHub App and most fine-grained tokens do, or there's no `gh`), don't work around it. Tell the user these settings are theirs to set, and put them on their to-do list for that repo as an explicit item, with the manual path:
+**If the commands can't run** (403 or 404: the token lacks admin rights, as GitHub App and most fine-grained tokens do, or there's no `gh`), don't work around it. Tell the user these settings are theirs to set, and end your report with a checklist item naming the repository and both settings, with the manual path below:
 
 - Settings > Actions > General > **Workflow permissions**: choose "Read repository contents and packages permissions", untick "Allow GitHub Actions to create and approve pull requests", Save.
 - Same page, **Approval for running fork pull request workflows from contributors**: choose "Require approval for all external contributors", Save. On a private repo, the section is **Fork pull request workflows in private repositories**: leave "Run workflows from fork pull requests" off, or turn on "Require approval for fork pull request workflows".
 
-Don't report the repo as set up until both are done or on the user's list.
+Don't report the repo as set up until both are done or in that checklist item.
 
 ## 6. Updating a pinned action
 

@@ -94,7 +94,6 @@ Register: default to short, direct and plain, which suits technical writing and 
 - It does not check facts. If the draft has a wrong flag, unslop makes the wrong flag plainer. Say so when the text makes factual claims you did not verify.
 - A clean pass does not prove who wrote the text. Do not claim the result is "undetectable" or "human".
 - Community evaluations of similar skills found they improve recall and repair but can still hit false positives and damage good text. That is why this skill makes no-change a valid result and asks for a diff read.
-- Pairs well with `american-grammar`: run unslop first, grammar second.
 
 ## Sources
 

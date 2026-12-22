@@ -39,10 +39,14 @@ One small test module binds a folder or file of features:
 # src/pkg/items/tests/bdd/test_items.py
 from pytest_bdd import scenarios
 
-from pkg.items.tests.bdd.steps.item_steps import *  # the step modules register their fixtures in this module
+from pkg.items.tests.bdd.steps.item_steps import *  # registers the step fixtures in this module
 
 scenarios("features")  # every feature under src/pkg/items/tests/bdd/features/, relative to this module
 ```
+
+The star import is how pytest-bdd registers the steps in this module; keep it. Ruff 0.17's default rules and the
+`python-project-setup` template don't enable `F403` (star imports), and they do report an unused `noqa`, so add
+`# noqa: F403` to that line only if `uv run ruff check` reports `F403` there.
 
 - Use `@scenario("file.feature", "Scenario name")` only when one scenario needs a custom test body; it must come
   before the `scenarios(...)` call in the module.
@@ -54,7 +58,19 @@ scenarios("features")  # every feature under src/pkg/items/tests/bdd/features/, 
 
 ```python
 # src/pkg/items/tests/bdd/steps/item_steps.py: step definitions for this package's features
+from collections.abc import Sequence
+from datetime import UTC, datetime
+
 from pytest_bdd import given, parsers, then, when
+
+# The project's own model and fake: use their real import paths.
+from pkg.items.models import Item
+from pkg.tests.fakes import FakeItemSource
+
+
+def _day(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=UTC)
+
 
 @given("a source with these items:", target_fixture="source")
 def source_with_items(datatable: Sequence[Sequence[object]]) -> FakeItemSource:
@@ -63,9 +79,11 @@ def source_with_items(datatable: Sequence[Sequence[object]]) -> FakeItemSource:
     items = [Item(id=r["id"], published_at=_day(r["published"]), text="") for r in records]
     return FakeItemSource(items=items)
 
+
 @when(parsers.parse("I fetch items since {cutoff}"), target_fixture="fetched")
 def fetch_since(source: FakeItemSource, cutoff: str) -> list[Item]:
     return list(source.fetch(since=_day(cutoff)))
+
 
 @then(parsers.parse("I get {count:d} items"))
 def got_count(fetched: list[Item], count: int) -> None:
