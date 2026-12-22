@@ -1,4 +1,4 @@
-# Runs ruff over the templates and the codehealth server, gitleaks over the repository's history (and its config tests), zizmor over the workflows and both workflow templates, the code-health CI action on this repo's own changes, the script-scan CI action (dangerous code in shell and PowerShell scripts, with ShellCheck and PSScriptAnalyzer warnings) over the repo, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's and dev-blog's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
+# Runs ruff over the templates and the codehealth server, gitleaks over the repository's history (and its config tests), zizmor over the workflows and both workflow templates, the code-health CI action on this repo's own changes, the script-scan CI action (dangerous code in shell and PowerShell scripts, with ShellCheck and PSScriptAnalyzer warnings) over the repo, the Mermaid diagram readability check over the diagram skills, the codehealth tests, ty and a check that its architecture reference is current, python-dev-toolkit's and dev-blog's hook tests, a check that its architecture reference is current, and a check that plugin versions follow the commit, on every pull request and push to main.
 # Same workflow as skills/ci-checks/templates/checks.yml, with ruff pinned here because this repo has no uv.lock.
 name: checks
 
@@ -121,6 +121,18 @@ jobs:
         uses: $/actions/script-scan
         with:
           exclude: tests/fixtures/scripts/dangerous/*
+
+  # python-dev-toolkit's Mermaid readability check (hooks/diagram_check.py) over the two diagram
+  # skills and the checker's good fixtures: accessible titles, at most 15 nodes, labelled one-way
+  # arrows, boundaries named by kind. Fails on errors; warnings only print.
+  diagrams:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: diagram check
+        run: python3 hooks/diagram_check.py check skills/architecture-diagrams skills/architecture-analysis tests/fixtures/diagrams/good
 
   # The tests in tests/: python-dev-toolkit's hook script and dev-blog's save hook script, tested with the
   # standard library only, like the scripts themselves, plus the repo's other tooling, and the
