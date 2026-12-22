@@ -184,5 +184,18 @@ class BuilderTest(unittest.TestCase):
         self.assertIn("No *.src.md files", result.stderr)
 
 
+class RepoBuilder(unittest.TestCase):
+    """This repository's own docs/build_architecture.py is a copy of the template, kept identical."""
+
+    def test_the_repo_builder_is_the_template(self) -> None:
+        repo_builder = TEMPLATE.parents[3] / "docs" / "build_architecture.py"
+        self.assertEqual(
+            repo_builder.read_bytes(),
+            TEMPLATE.read_bytes(),
+            "docs/build_architecture.py differs from the architecture-reference template: "
+            "copy the template over it, or make the change in the template too",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
