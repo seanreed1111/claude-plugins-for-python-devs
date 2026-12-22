@@ -73,8 +73,26 @@ If it still fails, stop and tell the user what happened, with the installer's la
 With `bd` working, follow the user's beads standing rule. In short:
 
 - In a git repository with no `.beads/`, ask the user for a yes, then run `bd init --non-interactive --skip-agents`. Never run it unasked, outside a git repository, or a second time. It adds `.beads/` (with its own `.gitignore` for the Dolt data and lock files), appends a Beads block to `.gitignore` (or leaves it alone if the `python-project-setup` gitignore template already has one), and points git's `core.hooksPath` at `.beads/hooks`. `--skip-agents` keeps it from writing `AGENTS.md`, `CLAUDE.md` or other agent files.
-- Track the plan's steps as issues: `bd create`, `bd dep add`, claim before starting, close with a reason, `--json` when parsing output.
+- Track the plan's steps as issues: `bd create`, `bd dep add`, claim before starting, close with a reason, `--json` when parsing output (exact syntax in "Commands you'll use" below).
 - Leave beads' configuration, its `.beads/` files and the git hooks path alone.
+
+### Commands you'll use
+
+Checked with `bd` 1.4.0 in a scratch git repository: each line below ran and did what it says. `bd <command> --help` has the rest.
+
+```bash
+bd create "Write the parser" -d "Parse the input rows" -t task -p 1   # title, description, type, priority 0-4 (0 is highest, default 2)
+bd create "Write the parser" -t task -p 1 --silent                     # prints only the new id, for scripts
+bd dep add <later-id> <earlier-id>                                     # <later-id> waits for <earlier-id>
+bd dep add <found-id> <source-id> -t discovered-from                   # <found-id> was found while working on <source-id>
+bd ready                                                               # open issues with nothing blocking them
+bd update <id> --claim                                                 # take it: assignee is you, status in_progress
+bd close <id> --reason "Parser done"                                   # close with a short reason
+bd show <id> --json                                                    # one issue, as JSON
+bd list --json                                                         # open issues, as JSON
+```
+
+The order in `bd dep add` is the classic mistake: the **first** id is the issue that waits, the **second** is the one it waits for (`--blocked-by` says the same thing as a flag: `bd dep add <later-id> --blocked-by <earlier-id>`). Check with `bd ready`: the waiting issue doesn't appear until the other one is closed. Types are `task`, `bug`, `feature`, `epic` and `decision`.
 
 `bd` sends anonymous usage metrics (which commands run, the `bd` version and OS; no issue text, paths or identity), and `bd metrics off` turns them off. Mention this once when you first install `bd` for the user; whether to turn them off is their call.
 

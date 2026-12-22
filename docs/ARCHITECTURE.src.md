@@ -142,7 +142,7 @@ Because the plugin root is the repository root, the cached copy can also contain
 
 A skill is one `SKILL.md` with YAML frontmatter. Claude sees only the `name` and `description` of every installed skill up front, and loads the body when a request matches the description. So the description is the trigger, and each one leads with "Use when..." followed by the situations, in the words a user would say. For example, {{skills/async-http/SKILL.md|description: Use whenever Python code}} lists building an API, calling a service, scraping a URL and "code still uses requests".
 
-The toolkit's own skills share one shape, which is a convention rather than code (`postmortem-writing`, copied from another repository, keeps its own). Keep it when adding a skill:
+The toolkit's own skills share one shape, which is a convention rather than code (`postmortem-writing`, copied from another repository, keeps its own, with a "Procedure for agents" section added on top). Keep it when adding a skill:
 
 1. **"Read the project first" is section 0.** The skill reads the project's `pyproject.toml`, `CLAUDE.md` and existing code before acting, and says the project's own rules win. Example: {{skills/pytest/SKILL.md|## 0. Read the project first}}. This is how one generic plugin serves many projects: project specifics live in each project's `CLAUDE.md` and `.claude/skills/`, never in the toolkit.
 2. **Numbered steps or a checklist**, then a **"Check before you finish"** section with the commands to run (for example {{skills/pytest/SKILL.md|## 8. Check before you finish}}).
@@ -161,13 +161,13 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | {{skills/features-with-pytest-bdd/SKILL.md}} | binds approved features with pytest-bdd steps | none | `gherkin-feature-files`, `features-with-plain-pytest`, `pytest` |
 | {{skills/features-with-plain-pytest/SKILL.md}} | binds approved features to plain pytest test functions | none | `gherkin-feature-files`, `features-with-pytest-bdd`, `pytest` |
 | {{skills/protocol-adapter/SKILL.md}} | adds a `typing.Protocol` or an implementation of one | none | `structlog-errors`, `pytest` |
-| {{skills/python-project-setup/SKILL.md}} | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings, README | `pyproject-template.toml`, `settings.py`, `cli.py`, `README-template.md` | `async-http`, `ai-code-test-gaps`, `ci-checks`, `beads-setup` |
+| {{skills/python-project-setup/SKILL.md}} | starts or aligns a project: uv, hatch, ruff, ty, pydantic-settings, README | `pyproject-template.toml`, `settings.py`, `cli.py`, `README-template.md`, `test_settings.py`, `LICENSE-MIT` | `async-http`, `ai-code-test-gaps`, `ci-checks`, `beads-setup` |
 | {{skills/beads-setup/SKILL.md}} | needs `bd` or mentions beads: checks it's installed, installs it for the OS if not, then hands off to the beads standing rule (ask before `bd init`) | none | none |
 | {{skills/ci-checks/SKILL.md}} | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `gitleaks.toml` | none (its template runs `code-health`'s CI action) |
 | {{skills/async-http/SKILL.md}} | builds an API or makes HTTP calls | `api.py`, `test_api.py` | `pytest` |
 | {{skills/structlog-errors/SKILL.md}} | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
 | {{skills/ai-code-test-gaps/SKILL.md}} | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py` | `pytest`, `async-http`, the validator |
-| {{skills/create-investigation/SKILL.md}} | asks for a researched deep-dive or "how to set up X with Y" | none | none |
+| {{skills/create-investigation/SKILL.md}} | asks for a researched deep-dive or "how to set up X with Y" | `investigation-skeleton.md` | none |
 | {{skills/architecture-reference/SKILL.md}} | asks for an architecture reference, ARCHITECTURE.md or deep dive of the repository's own code | `build_architecture.py`, `ARCHITECTURE.src.md` | `create-investigation` (for topics outside the repo), `ci-checks` (for the check job) |
 | {{skills/postmortem-writing/SKILL.md}} | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
 | {{skills/unslop/SKILL.md}} | asks to unslop or tighten prose, or is about to hand over prose others will read | `references/patterns.md` | none |

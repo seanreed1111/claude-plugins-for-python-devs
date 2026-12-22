@@ -39,11 +39,13 @@ For a reference on how the code in this repository works, use `architecture-refe
    - how it integrates with the other components (official integrations, plugins, adapters)
    - constraints, gotchas and limitations from the official docs
    - credible alternatives or criticisms
-3. If a result is thin, fetch the official docs page (WebFetch, or the `web-fetch` agent if that is what the session offers) for the key facts.
+3. If a result is thin, fetch the official docs page (with whatever web fetch tool the session has) for the key facts.
 4. Record which facts are verified and which come from marketing or third-party pages. Competitor comparison pages are not neutral; say so.
 5. Never invent API names, import paths, config keys, URLs or version numbers. If you can't verify one, use a clearly marked placeholder (`<your-gateway-url>`) and say "check with the vendor docs".
 
 ## Step 2: Write the document
+
+Copy `${CLAUDE_PLUGIN_ROOT}/skills/create-investigation/templates/investigation-skeleton.md` to the output path first, then fill it, replacing every `TODO:` line and every example diagram.
 
 Use this section skeleton. Adapt the headings to the topic, but keep the order and keep every section that applies.
 
@@ -82,6 +84,13 @@ Target 8–12 Mermaid diagrams, using several diagram types. Length should be pr
 
 1. If `npx` is available, extract each ```` ```mermaid ```` block to a scratch file and render it with `npx -y @mermaid-js/mermaid-cli@<current> -i <file> -o <file>.svg`, taking `<current>` from `npm view @mermaid-js/mermaid-cli version` rather than from memory. Fix any block that fails. If rendering isn't possible, review every block by hand against the safety rules and say that the diagrams weren't rendered.
 2. Check that every URL in Sources was actually returned by research, and that every placeholder is marked.
+3. Check before you report:
+   - [ ] All 14 sections are present, or marked "not applicable" with a reason.
+   - [ ] Every version has a date and a source.
+   - [ ] Every placeholder is marked (`<your-gateway-url>`, "check with the vendor docs").
+   - [ ] `grep -n 'TODO:' <file>` prints nothing: no skeleton text or example diagram is left.
+   - [ ] Every Sources link came from the research.
+   - [ ] The file name follows the output rules above.
 
 ## Step 4: Report
 
