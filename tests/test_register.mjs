@@ -152,6 +152,14 @@ describe('checkTool', () => {
     assert.equal(asked.length, 0)
   })
 
+  test("offers no session answer for Bash, and leaves a hook's ask on a command alone", async () => {
+    for (const decided of [ask(), ask({ hook: 'PreToolUse' })]) {
+      const $ = fakeDollar({ answer: 'Yes, for this session' })
+      assert.equal(await checkTool($, call('Bash'), nextReturning(decided)), decided)
+      assert.equal(asked.length, 0)
+    }
+  })
+
   test("if the mods API fails, Claude Code's own decision stands", async () => {
     const decided = ask()
     const $ = fakeDollar({ answer: 'Yes' })
