@@ -19,12 +19,24 @@ Take each version from `uv.lock` or `pyproject.toml`, not from memory.
 
 ## How it works
 
-A short explanation of the main pieces and how a request or a run flows through them. A diagram is optional:
+A short explanation of the main pieces and how a request or a run flows through them. A diagram is optional; draw it with the `architecture-diagrams` skill from its four-line short form (reader, question, elements, boundaries):
 
 ```mermaid
-flowchart LR
-    input["Input"] --> core["Core logic"] --> output["Output"]
+flowchart TB
+    accTitle: How a run of project-name works
+    accDescr: The input project-name reads, the core logic, and the output it writes.
+
+    input["Input<br/>[File: CSV]<br/>What the user supplies"]
+    subgraph app["System: project-name"]
+        core["Core logic<br/>[Python package]<br/>What it decides"]
+    end
+    output["Output<br/>[File: JSON]<br/>What the user gets"]
+
+    input -->|"Read by"| core
+    core -->|"Writes"| output
 ```
+
+One to three sentences on what the diagram shows and what to notice.
 
 Label anything still in progress as in progress.
 

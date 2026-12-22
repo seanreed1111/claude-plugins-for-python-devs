@@ -26,7 +26,7 @@ For a reader new to the topic who learns by doing. Every step must work as writt
 
 - One running example from start to finish.
 - Each section says first, in plain words, what it will do, then does it.
-- Start from the simplest working version and show its flow in a diagram, then add one step at a time, with an updated diagram after each step.
+- Start from the simplest working version and show its flow in a diagram, then add one step at a time, with an updated diagram after each step. Every diagram meets the checklist in `reference/diagrams.md`.
 - Write so a seasoned Python developer who is new to the topic understands exactly what is going on, using current best practice and citing the version of every package.
 - A dos and don'ts section, with ✅ for each do and ❌ for each don't.
 

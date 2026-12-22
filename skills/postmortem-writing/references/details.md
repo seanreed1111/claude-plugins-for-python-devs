@@ -63,15 +63,42 @@ The v2.3.4 deployment included a change to the database query pattern that inadv
    - Why did each request open new connection? → Code bypassed connection pool
 
 ### System Diagram
+
+Drawn with python-dev-toolkit's `architecture-diagrams` skill: the failing part is marked in the key.
+
+```mermaid
+flowchart TB
+    accTitle: Where the payment service's connections went
+    accDescr: Requests reach the payment service, whose new code bypassed the connection pool and opened a direct database connection per request.
+
+    client(["Client<br/>[Person]<br/>Pays for orders"]):::person
+    subgraph svc["System: Payments"]
+        lb["Load Balancer<br/>[Container: nginx]<br/>Spreads requests"]:::container
+        pay["Payment Service<br/>[Container: Python]<br/>Takes payments"]:::failed
+        pool["Connection Pool<br/>[Component: library]<br/>Bypassed by the change"]:::failed
+        db[("Database<br/>[Container: PostgreSQL]<br/>Ran out of connections")]:::datastore
+    end
+
+    client -->|"Pays, HTTPS"| lb
+    lb -->|"Forwards, HTTP"| pay
+    pay -.->|"Should borrow from"| pool
+    pay -->|"Opened one connection per request, SQL"| db
+
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef container fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef datastore fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef failed fill:#b3261e,stroke:#7a1a14,color:#ffffff
 ```
 
-[Client] → [Load Balancer] → [Payment Service] → [Database]
-↓
-Connection Pool (broken)
-↓
-Direct connections (cause)
+| Key | Meaning |
+|---|---|
+| Dark blue, rounded ends | Person |
+| Mid blue | Container that worked as designed |
+| Red | The part that failed |
+| Dashed arrow | The path the code should have taken |
 
-```
+The change sent every request straight to the database instead of through the pool, so connections grew with traffic until the database refused new ones.
+
 
 ## Detection
 

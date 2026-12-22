@@ -45,6 +45,8 @@ For a reference on how the code in this repository works, use `architecture-refe
 
 ## Step 2: Write the document
 
+Start from an architecture brief made from sources: run `python-dev-toolkit:architecture-analysis` on the topic, with each fact backed by a link from Step 1 instead of a `path::line`. Its reader questions, boundaries by kind and diagram plan decide which diagrams the document needs.
+
 Copy `${CLAUDE_PLUGIN_ROOT}/skills/create-investigation/templates/investigation-skeleton.md` to the output path first, then fill it, replacing every `TODO:` line and every example diagram.
 
 Use this section skeleton. Adapt the headings to the topic, but keep the order and keep every section that applies.
@@ -52,7 +54,7 @@ Use this section skeleton. Adapt the headings to the topic, but keep the order a
 1. **Title + date line**: `# Investigation: <Topic>` then `*Date: YYYY-MM-DD*`.
 2. **Summary**: 2–4 sentences on the core idea. Include a table mapping each concern or question to the component that handles it. Add a one-line rule that sums up the split (e.g. "X decides…, Y makes sure…, Z controls…"). Add a small overview Mermaid diagram.
 3. **What each component is**: one subsection each, covering what it is, key capabilities as bullets, and current status. Include verified constraints from the docs. Add a blockquote note wherever facts are unverified or vendor-sourced.
-4. **Reference architecture**: a full Mermaid `flowchart TB` with subgraphs for tiers (entry points, app tier, platform, workers, external services, identity, observability). Then a "responsibilities and boundaries" diagram and a numbered list of boundary rules.
+4. **Reference architecture**: a context diagram (the system as one box, the people and external systems around it), then one diagram per group of tiers (for example entry points and app tier; platform and workers; identity and observability), each at most 15 nodes, with `subgraph`s labelled by boundary kind (`System:`, `Container:`, `Deployment:`, `Trust:`). Then a numbered list of boundary rules.
 5. **Lifecycle / request flow**: a Mermaid `sequenceDiagram` tracing one realistic end-to-end use case, including the interesting parts (approval waits, policy checks, retries).
 6. **Core design**: the main logical model of the topic, such as a `stateDiagram-v2` for agents or state machines, a data model, or a pipeline DAG. Add variants (e.g. multi-agent, sharded) as a second diagram.
 7. **Failure handling / reliability**: a Mermaid decision flowchart of failure modes and responses, followed by concrete guidelines (idempotency, retries, timeouts, payload size, etc.).
@@ -64,7 +66,7 @@ Use this section skeleton. Adapt the headings to the topic, but keep the order a
 13. **Trade-offs and alternatives**: honest downsides, simpler options for smaller teams, competing products, and vendor-bias caveats. End with a labelled recommendation: the option you'd pick for the reader's setup and why.
 14. **Sources**: a markdown link list of every URL used.
 
-Target 8–12 Mermaid diagrams, using several diagram types. Length should be proportional to the topic; a thorough investigation is typically 400 to 600 lines.
+Draw one diagram per question in the brief's diagram plan, usually 6 to 12, using several diagram types, each with `python-dev-toolkit:architecture-diagrams`. Length should be proportional to the topic; a thorough investigation is typically 400 to 600 lines.
 
 ### Writing rules
 - Write plain, direct technical prose. Bold the key term in a bullet, then explain it.
@@ -73,16 +75,13 @@ Target 8–12 Mermaid diagrams, using several diagram types. Length should be pr
 - Put opinions and recommendations in clearly labelled guidance, separate from facts.
 - **Options always come with a recommendation.** Give only options that are architecturally sound and fit the project's current codebase (its structure, boundaries and conventions), or with no codebase, the setup the document targets. Every set of options, including possible code additions, deletions or updates, ends with your recommendation and the reason for it.
 
-### Mermaid safety rules (renderers are strict)
-- Avoid parentheses, `;`, `#` and unbalanced quotes inside unquoted node labels. Use `:` or `,` instead, or quote the whole label `A["label (x)"]`.
-- Use `<br/>` for line breaks only inside quoted labels.
-- Don't use `end` as a bare node id. Use unique ids across subgraphs.
-- In `sequenceDiagram`, keep participant aliases short and use `Note over` for long text.
-- In `gantt`, use `dateFormat YYYY-MM-DD` and `after <id>` dependencies.
+### Diagrams
+
+Draw every diagram with `python-dev-toolkit:architecture-diagrams`: its recipes, its readability checklist (one question per diagram, at most 15 nodes, `flowchart TB`, labelled one-way arrows, `accTitle` and `accDescr`, prose after each) and its Mermaid rules for renderers.
 
 ## Step 3: Validate
 
-1. If `npx` is available, extract each ```` ```mermaid ```` block to a scratch file and render it with `npx -y @mermaid-js/mermaid-cli@<current> -i <file> -o <file>.svg`, taking `<current>` from `npm view @mermaid-js/mermaid-cli version` rather than from memory. Fix any block that fails. If rendering isn't possible, review every block by hand against the safety rules and say that the diagrams weren't rendered.
+1. Run `python3 ${CLAUDE_PLUGIN_ROOT}/hooks/diagram_check.py check --render <file>`. `--render` needs the `mermaid` CLI (npm package `mermaid` 13.0.0, Node 20 or later): where `npx` is available and the user is fine with it, install it to a scratch folder with `npm install --prefix /tmp/mermaid-cli --ignore-scripts mermaid@13.0.0` and pass `--mermaid-cli /tmp/mermaid-cli/node_modules/.bin/mermaid`. Fix every error, and every warning you can. If rendering isn't possible, run the check without `--render` and say that the diagrams weren't rendered.
 2. Check that every URL in Sources was actually returned by research, and that every placeholder is marked.
 3. Check before you report:
    - [ ] All 14 sections are present, or marked "not applicable" with a reason.
@@ -91,6 +90,7 @@ Target 8–12 Mermaid diagrams, using several diagram types. Length should be pr
    - [ ] `grep -n 'TODO:' <file>` prints nothing: no skeleton text or example diagram is left.
    - [ ] Every Sources link came from the research.
    - [ ] The file name follows the output rules above.
+   - [ ] The diagram check in step 1 prints no errors.
 
 ## Step 4: Report
 

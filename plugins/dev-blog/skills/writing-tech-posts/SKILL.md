@@ -65,7 +65,7 @@ Anything you can't find becomes a question for the author, never a guess. **Neve
 Write the post in the blog's collection folder, as the file name the blog uses for its URL (for example `src/content/blog/<slug>.md`), with the blog's frontmatter and `draft: true` (or the blog's own draft marker).
 
 - **Opening first.** Use the approved brief as written. No heading, code fence or table before it ends; the hook rejects one in the first 120 words.
-- **Lead each section with the artifact,** then explain it: the code, the output, the diagram or the number, then what it shows and why it matters.
+- **Lead each section with the artifact,** then explain it: the code, the output, the diagram or the number, then what it shows and why it matters. Every Mermaid diagram meets the checklist in `reference/diagrams.md`: one question per diagram, `flowchart TB`, at most 15 nodes, `accTitle` and `accDescr`, and prose after it.
 - **Snippets under 20 lines.** Link to the full file at the pinned commit for the rest. Every code fence names its language (```` ```python ````, ```` ```bash ````, ```` ```text ```` for output).
 - **Versions cited** the first time each package or tool appears: "FastAPI 0.167.0", "Astro 7.5.1".
 - **Tutorials and how-tos end with a dos and don'ts section**, with ✅ for each do and ❌ for each don't, about current practice.

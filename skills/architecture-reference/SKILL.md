@@ -14,7 +14,7 @@ Follow these steps in order. Each one points to the section with the detail.
 
 1. Read the project and pick the destination folder (sections 0 and 1).
 2. Copy the builder and the skeleton (section 2, steps 1 and 2).
-3. Read the entry points, the tests and the git hotspots (section 3).
+3. Produce an architecture brief with `architecture-analysis`, then read the entry points and tests it points to (section 3).
 4. Write the `.src.md`, every code reference as `{{path|needle}}` (section 2).
 5. Run the builder, then `--check` (section 7).
 6. Add the CI job (section 2, step 3).
@@ -98,13 +98,14 @@ Set it up:
 
 The document is only as good as the reading behind it. Never describe a part from its file name.
 
+Produce an architecture brief with `python-dev-toolkit:architecture-analysis` first. It names the reader and their questions, gathers the facts with `path::line` evidence (entry points, run-time units, what imports what, stores, external calls, tests, git hotspots and the invisible rules the code shows by what is missing), sorts boundaries by kind and ends with a diagram plan. The brief's sections use arc42's names, so they map onto this document's sections (section 4). Then:
+
 1. **Get the date and commit** for the Covers line: `date +%F` and `git rev-parse --short HEAD`.
-2. **Find the entry points**: console scripts and `[project.scripts]`, `__main__.py`, the app factory or `main()`, CLI commands, request handlers, scheduled jobs, hooks. Follow each one inward.
-3. **Map the parts and their dependencies**: packages and modules, what imports what, where the composition root is (where concrete adapters are wired to Protocols). Use `rg` and the project's own tools; read the code, not only signatures.
-4. **Read the tests**: they show the intended behaviour and the edge cases, and are the best evidence for a claim.
-5. **Find where change happens**: `git log --format= --name-only | sort | uniq -c | sort -rn | head -20` shows the hotspots a reader is most likely to need. If the `code-health` plugin is installed, its hotspot tool does this better.
-6. **Look for the invisible rules**: things that must never happen (a layer that must not import another, a client that must be shared, a function that must stay pure). They show up as absences, so check them with a search.
-7. **Write down what surprised you** as you go. Each surprise is either a sharp edge for section 11 or a sign that the document needs to explain something.
+2. **Follow each entry point inward** from the brief, reading the code, not only signatures.
+3. **Read the tests** the brief lists: they show the intended behaviour and the edge cases, and are the best evidence for a claim.
+4. **Write down what surprised you** as you go. Each surprise is either a sharp edge for section 11 or a sign that the document needs to explain something.
+
+The hotspot and invisible-rules steps now live in `architecture-analysis` (its section 3), so every skill that analyzes a system gets them.
 
 For a large repository, read in parallel (one subagent per top-level part, each returning facts with `path::line` evidence), then write the document yourself so it has one voice.
 
@@ -160,22 +161,11 @@ The reference explains; it is not an API listing or a tutorial. Diátaxis calls 
 
 ## 6. Diagrams
 
-Mermaid renders on GitHub and GitLab and is text an agent can read. Use the stable diagram types: `flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`. Mermaid's `architecture-beta` is still marked beta (its syntax may change incompatibly), and its `C4Context`/`C4Container` syntax lists unfinished features and renders unevenly between viewers, so draw C4-style views with `flowchart` and `subgraph` instead.
+Draw every diagram with `python-dev-toolkit:architecture-diagrams`, from the brief's diagram plan. It has the tested recipes (context, container, component, dynamic, deployment), the readability checklist and the Mermaid rules renderers need.
 
-Apply the C4 model's diagram review checklist to every diagram:
-
-- **A title and a clear scope.** Put `accTitle:` and `accDescr:` (Mermaid's accessible title and description) at the top of each diagram, so screen readers and agents get a text version.
-- **Every element named, with its purpose** and its technology where relevant (`"API<br/>FastAPI"`).
-- **Every arrow labelled with what it does**, in the direction it points, with the protocol where relevant (`-- "publishes OrderPlaced, AMQP" -->`).
-- **A key** when shapes, colours or line styles carry meaning; otherwise keep them uniform.
-- **One idea per diagram.** Split a crowded diagram into several that each tell part of the same story.
-
-Mermaid safety rules:
-
-- Quote any label with parentheses, colons, `#`, `;` or `<br/>`: `A["parse (strict)"]`.
-- Don't use `end` as a node id, and keep node ids unique across subgraphs.
-- In `sequenceDiagram`, keep participant aliases short and put long text in `Note over`.
-- A Mermaid comment is `%%`; nothing inside a diagram is a heading or a link.
+- One question and one level of zoom per diagram, at most 15 nodes, `flowchart TB`, labelled one-way arrows, boundaries named by kind (`System:`, `Container:`, `Layer:`, `Deployment:`, `Trust:`).
+- `accTitle` and `accDescr` on every diagram, a key table under any that uses colours, and prose after each one saying what to notice.
+- Never `architecture-beta`, Mermaid's `C4*` types or `block`: draw C4-style views with `flowchart` and `subgraph`.
 
 ## 7. Check before you finish
 
@@ -185,7 +175,7 @@ python3 <destination>/build_architecture.py --check  # what CI runs; must say "u
 ```
 
 - The build reports no broken references, no contents links without a heading and no section missing from the contents.
-- **Every diagram renders.** View the file on GitHub, or, where Node is already set up and the user is fine with it, run `npx -p @mermaid-js/mermaid-cli mmdc -i <destination>/ARCHITECTURE.md -o /tmp/architecture-check.md`, which fails on a syntax error.
+- **Every diagram renders and is readable.** Run `python3 ${CLAUDE_PLUGIN_ROOT}/hooks/diagram_check.py check --render <destination>/ARCHITECTURE.src.md`, which needs the `mermaid` CLI (npm package `mermaid` 13.0.0, Node 20 or later) where Node is already set up and the user is fine with it, and fails on a syntax error, a diagram too wide to read and the checklist's other errors. Without the CLI, run it without `--render` and say the diagrams weren't rendered.
 - **Spot-check the claims**: open ten code links at random and confirm each line says what the text claims.
 - **Run every command** the document quotes, or say it was not run.
 - **Read the first paragraph of each section alone**: does it say what the section is about?
@@ -209,7 +199,7 @@ python3 <destination>/build_architecture.py --check  # what CI runs; must say "u
 
 ✅ Do state invariants and boundaries, above all the things that must never happen.
 
-✅ Do give every diagram `accTitle`, `accDescr`, named elements and labelled arrows.
+✅ Do draw every diagram with `architecture-diagrams`, from the brief's diagram plan, and run its checker.
 
 ✅ Do update an existing reference in place and keep its structure.
 
@@ -238,12 +228,12 @@ python3 <destination>/build_architecture.py --check  # what CI runs; must say "u
 
 ## Versions this skill was checked against
 
-Checked on 2026-12-12. Before stating version-specific behaviour, check the current release notes.
+Checked on 2026-12-22. Before stating version-specific behaviour, check the current release notes.
 
 | Tool or standard | Version | Note |
 |---|---|---|
 | Python (for `build_architecture.py`) | 3.12+ | Standard library only |
-| Mermaid | 12.4.1 | `architecture-beta` is still beta (since 11.1.0) |
-| `@mermaid-js/mermaid-cli` | 12.2.0 | Optional local render check |
+| Mermaid | 13.0.0 | GitHub rendered 12.3.0 on 2026-12-22; `architecture` and C4 diagrams are not used |
+| `mermaid` CLI (npm package `mermaid`) | 13.0.0 | `mermaid render`, used by `diagram_check.py --render`; Node 20 or later |
 | MADR | 4.0.0 | ADR template, `docs/decisions/NNNN-title.md` |
 | arc42, C4 model | no version numbers | Used for structure and the diagram checklist |

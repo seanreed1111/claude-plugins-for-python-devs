@@ -57,6 +57,7 @@ plugins/dev-blog/
     writing-tech-posts/SKILL.md
     writing-tech-posts/reference/post-types.md     # the five post types and their shapes
     writing-tech-posts/reference/project-brief.md  # the opening structure, with a good and a bad example
+    writing-tech-posts/reference/diagrams.md       # the diagram readability checklist (kept in step with python-dev-toolkit's)
     plain-prose-pass/SKILL.md
     plain-prose-pass/reference/tells.md            # the tell catalog; its last section feeds the hook
   agents/blog-reader.md
