@@ -37,7 +37,7 @@ The evidence is measured, not anecdotal:
 
 - **Instruction count.** In the IFScale benchmark, claude-3.5-haiku followed 98% of 10 instructions, 78% of 50 and 43.4% of 100. The best frontier models stayed near 98% at 100. Small models decay early and steeply ([IFScale, arXiv 2507.11538](https://arxiv.org/html/2507.11538v1)).
 - **Position.** The same study found a primacy effect: earlier instructions are followed more reliably than later ones. At high load the main failure is **omission**, the instruction simply skipped, not a wrong attempt at it.
-- **Stacking and the checklist fix.** At 20 stacked instructions, GPT-5-mini complied 20.1% of the time. Rewriting the same rules as one grouped, numbered checklist with explicit precedence raised it by 11.0 points, and barely changed a strong model ([Instruction Stacking Collapse, arXiv 2608.02639](https://arxiv.org/pdf/2608.02639)).
+- **Stacking and the checklist fix.** At 20 stacked instructions, GPT-5-mini complied 20.1% of the time. Rewriting the same rules as one grouped, numbered checklist with explicit precedence raised its compliance by 11.0 points on average across 8 to 20 stacked instructions, and barely changed a strong model ([Instruction Stacking Collapse, arXiv 2608.02639](https://arxiv.org/pdf/2608.02639)).
 - **Anthropic’s own advice** says to test a skill with Haiku as well as Sonnet and Opus, and asks of the weakest: “does the Skill provide enough guidance?” ([Skill authoring best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)).
 
 What that means for a skill:
@@ -601,7 +601,7 @@ A strong agent fills every gap correctly from what it knows: it runs `uv lock --
 
 ### The revised skill
 
-It is about three times longer, and the whole procedure is on the first screen.
+It is about five times as long as the original (924 words against 184), and the whole procedure is still on the first screen.
 
 ````markdown
 ---
