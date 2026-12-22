@@ -1,9 +1,24 @@
 ---
 name: features-with-plain-pytest
-description: The default way to bind approved Gherkin .feature files to tests in a Python project. Use when turning approved features into plain pytest test functions, with no BDD library, including in projects that have pytest-bdd installed, unless the pytest skill's router says pytest-bdd fits and the user agrees, or fixing or reviewing such tests. Covers one test per scenario, names and docstrings taken from the scenario, every step copied as a comment, Background as a fixture, Scenario Outline as parametrize, exact asserts and refusals, stubs for code that does not exist yet, and proving every new test fails first. Writing the feature files is the gherkin-feature-files skill; binding them with pytest-bdd step definitions is the features-with-pytest-bdd skill.
+description: Use when turning approved Gherkin .feature files into plain pytest test functions in a Python project, with no BDD library, or when fixing or reviewing such tests. This is the default binding, including in projects that have pytest-bdd installed, unless the pytest skill's router says pytest-bdd fits and the user agrees. Covers one test per scenario, names and docstrings taken from the scenario, every step copied as a comment, Background as a fixture, Scenario Outline as parametrize, exact asserts and refusals, stubs for code that does not exist yet, and proving every new test fails first. Writing the feature files is the gherkin-feature-files skill; binding them with pytest-bdd step definitions is the features-with-pytest-bdd skill.
 ---
 
 # Binding features to plain pytest tests
+
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Read the project (section 0).
+2. Check the feature file is approved and every scenario has an exact `Then`. If not, stop and go back to `gherkin-feature-files`.
+3. Make one test module per feature file and one test per scenario, in the feature's order (section 1).
+4. Name each test from its scenario title, add its docstring and copy every step line as a comment (section 2).
+5. Write each body: Given arranges, one `When` call, one exact assert per `Then` (sections 3 and 4).
+6. Turn Background into a fixture and each Scenario Outline into `parametrize` (sections 5 and 6).
+7. Add stubs only for code that does not exist yet (section 7).
+8. Run the new module and see each test fail for the missing behaviour, then run the suite (section 8).
+
+**Done when:** every box in section 10 is ticked and each new test was seen failing for the missing behaviour.
 
 This is the default binding: feature files as the specification, no BDD library, no step registry, no parsers, no
 extra dependency. Each scenario then becomes one ordinary pytest function, and the feature file stays the readable

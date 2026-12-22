@@ -154,6 +154,7 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | {{tests/test_architecture_builder.py}} | Tests for the `architecture-reference` skill's builder template, standard library only | Repo tooling |
 | {{tests/test_code_health_action.py}} | Tests for `code-health`'s CI action and for the two workflow templates sharing one pin | Repo tooling |
 | {{tests/test_dev_blog_check_post.py}} | Tests for `dev-blog`'s save hook script, standard library only | Repo tooling |
+| {{tests/test_skill_shape.py}} | Mechanical checks on every skill's shape: name, description, Quick path, length, named files | Repo tooling |
 | {{templates/github-actions/python-checks.yml}} | A workflow anyone can copy into their own repo: code-health in warn mode, ruff, zizmor | Template |
 | {{ruff.toml}} | Ruff settings for the templates and scripts in this repo | Repo tooling |
 | {{.github/workflows/checks.yml}} | CI for the whole repository, all three plugins | Repo tooling |
@@ -207,6 +208,8 @@ The toolkit's own skills share one shape, which is a convention rather than code
 4. **Versions it was checked against**, as a table, where the skill names packages (for example the table under {{skills/ai-code-test-gaps/SKILL.md|Versions this skill was checked against}}). Skills tell Claude to check current release notes before stating version-specific behaviour.
 5. **Templates referenced, not inlined**, through `${CLAUDE_PLUGIN_ROOT}` ([section 6](#6-templates)).
 6. **A Quick path** at the top of a long skill: four to eight numbered steps pointing into its sections, and a done-check.
+
+The parts a script can decide are checked in CI by {{tests/test_skill_shape.py}}: the `name` matches the folder; the description is under 1,024 characters and starts "Use when" or "Use before"; a skill over 135 lines has `## Quick path` in its first 40 lines and a `**Done when:**` line ({{tests/test_skill_shape.py|QUICK_PATH_EXEMPT = }} names `postmortem-writing` as the one exemption); the body is under 500 lines; and every `references/` or `templates/` file a skill names exists.
 
 Skills are namespaced by the plugin, so a project skill with the same short name never clashes, and a project skill can build on one ("follow `/python-dev-toolkit:protocol-adapter`, plus: ...").
 
@@ -780,7 +783,7 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | {{.github/workflows/checks.yml|  secret-scan:}} | No secrets in tracked files or history: gitleaks 8.30.1 (checked against its release checksum) scans the whole history with {{.gitleaks.toml}}, then {{tests/test_gitleaks_config.py}} runs the real gitleaks against built-at-runtime secrets and `FAKEFAKEFAKE` fakes |
 | {{.github/workflows/checks.yml|  zizmor:}} | The repo's workflows, the ci-checks template workflow and {{templates/github-actions/python-checks.yml}} |
 | {{.github/workflows/checks.yml|  version-follows-commit:}} | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
-| {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the diagram checker {{tests/test_diagram_check.py}} and the two copies of its checklist {{tests/test_diagram_checklist_sync.py}}, the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
+| {{.github/workflows/checks.yml|  hooks:}} | The tests in `tests/` (`gate.py`, the diagram checker {{tests/test_diagram_check.py}} and the two copies of its checklist {{tests/test_diagram_checklist_sync.py}}, the skill shape {{tests/test_skill_shape.py}}, the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
 | {{.github/workflows/checks.yml|  script-scan:}} | The dangerous-code scan over the repo's scripts with {{actions/script-scan/action.yml}}, from the commit under test ({{.github/workflows/checks.yml|uses: $/actions/script-scan}}), leaving out the dangerous fixtures. Fails on high or critical findings; ShellCheck and PSScriptAnalyzer only warn |
 | {{.github/workflows/checks.yml|  diagrams:}} | Every Mermaid diagram in the README, `docs/`, `plugins/` and `skills/` (and the checker's good fixtures) passes {{hooks/diagram_check.py}} with `--render`, using the `mermaid` 13.0.0 CLI installed by `npm ci --ignore-scripts` from {{.github/diagram-render/package-lock.json}} on the runner's Node. `investigations/` and the generated `ARCHITECTURE.md` copies are left out. Fails on errors, prints warnings |
 | {{.github/workflows/checks.yml|  toolkit-architecture:}} | This document is current and every code reference resolves |

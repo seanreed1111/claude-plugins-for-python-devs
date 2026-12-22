@@ -5,6 +5,21 @@ description: Use when binding approved Gherkin .feature files to tests with pyte
 
 # Binding features to tests with pytest-bdd
 
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Check that the `pytest` skill's router says pytest-bdd fits and the user agreed. If not, stop and use `features-with-plain-pytest` (the paragraph "Check first that pytest-bdd is the right binding" below).
+2. Check the feature file is approved and every scenario has an exact `Then`. If not, stop and go back to `gherkin-feature-files`.
+3. Read the project and list the existing step phrases (section 0).
+4. Wire the features to a test module with `scenarios()` (section 1).
+5. Write the step definitions, reusing existing phrases (section 2), with outline values through parsers (section 3) and failure fakes at the boundary (section 4).
+6. Register every new tag as a pytest marker (section 5).
+7. Run the new scenarios and see each one fail for the missing behaviour (section 6).
+8. Run the four checks in section 7.
+
+**Done when:** all four checks in section 7 pass and each new scenario was seen failing for the missing behaviour.
+
 Written against pytest-bdd 9.0.1 (the API below has been stable since 8.x). Check the installed version in `uv.lock`
 or `uv tree` if anything doesn't match.
 

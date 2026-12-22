@@ -7,6 +7,21 @@ description: Use when adding a new implementation of an existing typing.Protocol
 
 An adapter is done only when all five pieces exist: **Protocol, adapter, fake, tests, wiring.** Don't stop after the adapter file.
 
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Read the project and find the Protocols, adapters, composition root, fakes and settings (section 0).
+2. Decide the case: a new implementation of an existing Protocol, or a new Protocol (section 1).
+3. For a new Protocol only, write the Protocol (section 2).
+4. Write the adapter (section 3).
+5. For a new Protocol, write the in-memory fake (section 4).
+6. Write the tests, including the fake-versus-real contract tests (section 5).
+7. Wire the adapter into the composition root and the settings (section 6).
+8. Run the checks and the import-boundary command (section 7).
+
+**Done when:** the section 7 commands pass and the import-boundary command prints nothing.
+
 Versions this skill was checked against (PyPI, 22 December 2026):
 
 | Package | Version | Role |
