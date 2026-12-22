@@ -5,6 +5,20 @@ description: Use when writing, reviewing or extending Gherkin .feature files (ac
 
 # Writing complete Gherkin feature files
 
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Read the requirements, the project's `CLAUDE.md` and the existing feature files (section 0).
+2. Decide for each case whether it is a scenario or a unit test (section 1).
+3. Write each rule as one plain sentence, then build the coverage table (section 2, steps 1 and 2).
+4. Try each rule along every axis that applies (section 4).
+5. Write the feature, grouped by `Rule:`, with a Background and Scenario Outlines for repeats (sections 3 and 5).
+6. Run the review checklist and fix every miss (section 7).
+7. Show the feature file and the coverage table to the requirements' owner, then stop: no tests until they approve (section 2, steps 7 and 8).
+
+**Done when:** every box in section 7 is ticked and the feature file and coverage table were sent to the owner for approval.
+
 A feature file is a specification a domain reader can check, and it is also the list of tests that will be written.
 Two things make it useful: each scenario reads clearly, and no requirement is left without one. Most of this skill is
 about the second, because a clear, well-written feature file that misses a case passes review and lets the defect
