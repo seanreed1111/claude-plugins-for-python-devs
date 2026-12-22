@@ -280,11 +280,18 @@ def scan_text(text: str, shell: str, rules: list[Rule]) -> list[Finding]:
 
 
 def scan_file(
-    path: Path, rules: list[Rule], max_bytes: int = MAX_BYTES
+    path: Path,
+    rules: list[Rule],
+    max_bytes: int = MAX_BYTES,
+    *,
+    shell: str | None = None,
 ) -> list[Finding]:
     """Findings for a script file. A file over max_bytes gives one SCAN001 finding, an unreadable
-    one SCAN002, and a file that is not a shell or PowerShell script none."""
-    shell = shell_for(path)
+    one SCAN002, and a file that is not a shell or PowerShell script none.
+
+    `shell` ("sh" or "ps") scans the file as that kind of script whatever its name, for a file a
+    command hands to an interpreter (`bash install`); by default the extension decides."""
+    shell = shell or shell_for(path)
     if shell is None:
         return []
     try:

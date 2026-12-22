@@ -61,12 +61,14 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import dataclasses
 import difflib
 import hashlib
 import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -77,7 +79,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 OFF_VALUES = {"0", "off", "false", "no"}
 SKIP_DIRS = {
@@ -628,6 +630,379 @@ def edit_script(payload: dict, project: Path) -> int:
     )
     output = {"hookEventName": "PostToolUse", "additionalContext": note}
     print(json.dumps({"hookSpecificOutput": output}))
+    return 0
+
+
+# Run-time script scan (PreToolUse for Bash and PowerShell commands) and the guard on the session
+# allow files. Same switch as the edit-time scan: HOOKS_IS_ON=false leaves it on.
+
+PRE_RUN_SHELLS = {"Bash": "sh", "PowerShell": "ps"}
+PRE_RUN_EDIT_TOOLS = ("Edit", "Write")
+SESSION_SCRIPT_FILE = "session-allowed-scripts.json"
+# Either allow file by name, or a glob that starts with its name (`session-allowed-*`).
+ALLOW_FILE_NAMED = re.compile(
+    r"session-allowed-(?:scripts|tools)\.json|session-allowed-[^\s'\"/\\]*[*?\[{]",
+    re.IGNORECASE,
+)
+# A redirect straight into an allow file: `> .../session-allowed-tools.json`, `>> "..."`.
+ALLOW_FILE_REDIRECT = re.compile(
+    r">>?\|?\s*['\"]?[^\s;|&<>]*session-allowed-", re.IGNORECASE
+)
+# Commands that can write a file they are given, and interpreters that can write anything, as the
+# first word of a part of the command. With an allow file named anywhere in the same command, the
+# command counts as a write to it.
+ALLOW_FILE_WRITERS = {
+    "tee", "cp", "mv", "ln", "install", "rsync", "dd", "truncate", "touch",
+    "perl", "python", "python3", "py", "node", "deno", "bun", "ruby", "php", "lua", "awk",
+    "gawk", "xargs", "eval", "source", ".", "bash", "sh", "zsh", "dash", "pwsh", "powershell",
+    "cmd", "set-content", "add-content", "out-file", "new-item", "copy-item", "move-item",
+    "rename-item", "invoke-expression", "iex", "start-process", "sc", "ac", "ni", "cpi", "mi",
+    "copy", "move", "ren",
+}  # fmt: skip
+# Writes that can sit anywhere in a command: `sed -i`, `-OutFile`, .NET's file API.
+ALLOW_FILE_WRITE_ANYWHERE = re.compile(
+    r"(?<![\w-])(?:sed\s+(?:-\w*i|--in-place)|-outfile|\[(?:system\.)?io\.file\])",
+    re.IGNORECASE,
+)
+# Subshells and groups start a new command, so their first word counts too.
+GUARD_PARTS = re.compile(r"&&|\|\||[;|\n`(){}]|\$\(")
+COMMAND_PARTS = re.compile(r"&&|\|\||[;|\n]")
+SH_INTERPRETERS = {"bash", "sh", "zsh", "dash"}
+PS_INTERPRETERS = {"pwsh", "powershell"}
+# Words that run the rest of the line as a command: `sudo bash x.sh` runs x.sh.
+COMMAND_PREFIXES = {
+    "sudo",
+    "env",
+    "exec",
+    "nohup",
+    "time",
+    "command",
+    "builtin",
+    "nice",
+}
+ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+SH_OPTIONS_WITH_VALUE = {"-o", "+o", "-O", "+O"}
+REASON_FINDINGS = 5
+GUARD_RULE = "SCAN004"
+GUARD_REASON = (
+    "Writes python-dev-toolkit's session allow files, which only the user may change "
+    "with /python-dev-toolkit:allow-for-session"
+)
+
+
+class Flagged(NamedTuple):
+    """A finding and where it was found: a script path for the reason text, or None for the command."""
+
+    where: str | None
+    finding: Any  # a script_scan.Finding
+
+
+def unquote(word: str) -> str:
+    """A word as shlex's non-POSIX mode leaves it, without its surrounding quotes."""
+    if len(word) >= 2 and word[0] == word[-1] and word[0] in "'\"":
+        return word[1:-1]
+    return word
+
+
+def interpreter_name(word: str) -> str:
+    """`/usr/bin/bash` and `pwsh.exe` are `bash` and `pwsh`."""
+    name = re.split(r"[\\/]", word)[-1].lower()
+    return name.removesuffix(".exe")
+
+
+def script_in_part(words: list[str]) -> tuple[str, str | None] | None:
+    """The script file one simple command runs, with the shell to read it as (None: by its
+    extension), or None. Never expands or runs anything."""
+    words = [unquote(w) for w in words]
+    while words and (
+        ENV_ASSIGNMENT.match(words[0]) or interpreter_name(words[0]) in COMMAND_PREFIXES
+    ):
+        words = words[1:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+    if not words:
+        return None
+    first, rest = words[0], words[1:]
+    name = interpreter_name(first)
+    if name in SH_INTERPRETERS:
+        skip = False
+        for word in rest:
+            if skip:
+                skip = False
+                continue
+            if word == "-c":
+                return None  # the command string is part of the scanned text already
+            if word in SH_OPTIONS_WITH_VALUE:
+                skip = True
+                continue
+            if word.startswith(("-", "+")):
+                continue
+            return word, "sh"
+        return None
+    if name in PS_INTERPRETERS:
+        for index, word in enumerate(rest):
+            lowered = word.lower()
+            if lowered in ("-file", "-f") and index + 1 < len(rest):
+                return rest[index + 1], "ps"
+            if lowered in ("-command", "-c", "-encodedcommand", "-enc", "-e", "-ec"):
+                return None
+            if not word.startswith("-") and lowered.endswith(".ps1"):
+                return word, "ps"
+        return None
+    if name in ("source", ".", "&") and rest:
+        return rest[0], None
+    if load_script_scan().shell_for(first) is not None:
+        return first, None
+    return None
+
+
+def scripts_in_command(command: str, shell: str) -> list[tuple[str, str | None]]:
+    """The script files a command runs: `bash x.sh`, `sh -e x`, `source x`, `. x`, `./x.sh`,
+    `pwsh -File x.ps1`, `& ./x.ps1` and `x.ps1`, also after `&&`, `||`, `;`, `|` or a new line. A
+    part shlex can't split is skipped; the text scan still covers it."""
+    found = []
+    for part in COMMAND_PARTS.split(command):
+        if not part.strip():
+            continue
+        try:
+            words = shlex.split(part, posix=(shell == "sh"))
+        except ValueError:
+            continue
+        script = script_in_part(words)
+        if script is not None:
+            found.append(script)
+    return found
+
+
+def resolve_script(raw: str, cwd: Path) -> Path | None:
+    """The file a command names, resolved against the command's folder, or None if there is none.
+    `~` is the home folder; nothing else is expanded."""
+    candidates = [raw]
+    if "\\" in raw and os.sep == "/":
+        candidates.append(raw.replace("\\", "/"))  # .\x.ps1 written for Windows
+    for candidate in candidates:
+        path = Path(candidate).expanduser()
+        if not path.is_absolute():
+            path = cwd / path
+        try:
+            path = path.resolve()
+        except OSError:
+            continue
+        if path.is_file():
+            return path
+    return None
+
+
+def script_shell(path: Path) -> str:
+    """How to read a script someone allows by name: by its extension, else by a pwsh or powershell
+    #! line, else as a shell script."""
+    shell = load_script_scan().shell_for(path)
+    if shell:
+        return shell
+    try:
+        with path.open("rb") as handle:
+            first = handle.readline(200).decode("utf-8", errors="replace").lower()
+    except OSError:
+        return "sh"
+    return (
+        "ps"
+        if first.startswith("#!") and ("pwsh" in first or "powershell" in first)
+        else "sh"
+    )
+
+
+def file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def session_scripts(session_id: str) -> list[dict]:
+    """Scripts allowed for this session with /python-dev-toolkit:allow-for-session script <path>:
+    each a path, the SHA-256 of the file as allowed, and the rule ids allowed for it."""
+    if not session_id:
+        return []
+    path = state_root() / safe_session_id(session_id) / SESSION_SCRIPT_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    entries = []
+    for entry in data:
+        if (
+            isinstance(entry, dict)
+            and isinstance(entry.get("path"), str)
+            and isinstance(entry.get("sha256"), str)
+            and isinstance(entry.get("rules"), list)
+        ):
+            entries.append(
+                {
+                    "path": entry["path"],
+                    "sha256": entry["sha256"],
+                    "rules": [str(r) for r in entry["rules"]],
+                }
+            )
+    return entries
+
+
+def allowed_rules(entries: list[dict], path: Path, sha256: str | None) -> set[str]:
+    """Rule ids the session allows for this file as it is now: same path and same SHA-256."""
+    if sha256 is None:
+        return set()
+    return {
+        rule
+        for entry in entries
+        if entry["path"] == str(path) and entry["sha256"] == sha256
+        for rule in entry["rules"]
+    }
+
+
+def writes_allow_file(command: str) -> bool:
+    """Whether a command could write a session allow file: it names one (or a `session-allowed-*`
+    glob) and redirects into it, or runs anything that can write a file. Reading one, searching for
+    its name or mentioning it in a commit message is not a write."""
+    if not ALLOW_FILE_NAMED.search(command):
+        return False
+    if ALLOW_FILE_REDIRECT.search(command) or ALLOW_FILE_WRITE_ANYWHERE.search(command):
+        return True
+    for part in GUARD_PARTS.split(command):
+        words = part.split()
+        while words and (
+            ENV_ASSIGNMENT.match(words[0])
+            or interpreter_name(words[0]) in COMMAND_PREFIXES
+            or words[0].startswith("-")
+            or words[0] == "&"
+        ):
+            words = words[1:]
+        name = interpreter_name(words[0].strip("'\"")) if words else ""
+        if name in ALLOW_FILE_WRITERS or name.startswith("python"):
+            return True
+    return False
+
+
+def guard_finding():
+    scanner = load_script_scan()
+    return scanner.Finding(GUARD_RULE, "critical", 1, GUARD_REASON, suppressed=False)
+
+
+def in_state_root(raw: str, cwd: Path) -> bool:
+    """Whether an Edit or Write path is inside the folder that holds every session's state."""
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = cwd / path
+    try:
+        return path.resolve().is_relative_to(state_root().resolve())
+    except OSError:
+        return False
+
+
+def flagged_reason(flagged: list[Flagged], cwd: Path) -> str:
+    """`python-dev-toolkit script scan: SH006 critical: <reason> (setup.sh:12); ...`, worst first,
+    at most REASON_FINDINGS of them."""
+    scanner = load_script_scan()
+    ordered = sorted(
+        enumerate(flagged),
+        key=lambda item: (-scanner.rank(item[1].finding.severity), item[0]),
+    )
+    parts = []
+    for _, item in ordered[:REASON_FINDINGS]:
+        f = item.finding
+        if item.where is None:
+            where = "command"
+        else:
+            where = f"{item.where}:{f.line}"
+        parts.append(f"{f.rule} {f.severity}: {f.reason} ({where})")
+    text = "python-dev-toolkit script scan: " + "; ".join(parts)
+    more = len(flagged) - REASON_FINDINGS
+    if more > 0:
+        text += f", and {more} more"
+    return text
+
+
+def pre_run_findings(payload: dict, project: Path) -> list[Flagged]:
+    """Unsuppressed findings for a Bash or PowerShell command and the scripts it runs, after the
+    session's script allows; the SCAN004 guard for any tool. Raises ValueError on a bad rules file."""
+    tool_name = str(payload.get("tool_name") or "")
+    tool_input = payload.get("tool_input")
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    cwd = Path(str(payload.get("cwd") or project))
+    if tool_name in PRE_RUN_EDIT_TOOLS:
+        raw = str(tool_input.get("file_path") or "")
+        if raw and in_state_root(raw, cwd):
+            return [Flagged(None, guard_finding())]
+        return []
+    shell = PRE_RUN_SHELLS.get(tool_name)
+    command = tool_input.get("command")
+    if shell is None or not isinstance(command, str) or not command.strip():
+        return []
+    if writes_allow_file(command):
+        return [Flagged(None, guard_finding())]
+    scanner = load_script_scan()
+    rules = scanner.load_rules()
+    flagged: list[Flagged] = []
+    # A command can't carry its own allow: an inline suppression in it counts for nothing.
+    for finding in scanner.scan_text(command, shell, rules):
+        if finding.rule.startswith("SCAN"):
+            continue
+        flagged.append(Flagged(None, dataclasses.replace(finding, suppressed=False)))
+    entries = session_scripts(str(payload.get("session_id") or ""))
+    seen: set[Path] = set()
+    for raw, script_shell_name in scripts_in_command(command, shell):
+        path = resolve_script(raw, cwd)
+        if path is None or path in seen:
+            continue
+        seen.add(path)
+        read_as = script_shell_name or scanner.shell_for(path) or shell
+        findings = scanner.scan_file(path, rules, shell=read_as)
+        allowed = allowed_rules(entries, path, file_sha256(path)) if entries else set()
+        try:
+            where = path.relative_to(cwd.resolve()).as_posix()
+        except ValueError:
+            where = str(path)
+        flagged += [
+            Flagged(where, f)
+            for f in findings
+            if not f.suppressed and f.rule not in allowed
+        ]
+    return flagged
+
+
+def pre_run(payload: dict, project: Path) -> int:
+    """PreToolUse for Bash, PowerShell, Edit and Write: scan a command and the scripts it runs.
+
+    A critical finding denies the call, a high one asks the user, a medium one is a note for Claude,
+    and nothing flagged prints nothing. It never allows, so it can only add caution to the user's own
+    permission rules. Edit and Write get only the guard that keeps Claude out of the session allow
+    files. If the scan itself fails, it asks, so a broken scanner neither blocks every command nor
+    lets one through unseen.
+    """
+    if payload.get("hook_event_name") != "PreToolUse":
+        return 0
+    if script_scan_skipped(project):
+        return 0
+    cwd = Path(str(payload.get("cwd") or project))
+    try:
+        flagged = pre_run_findings(payload, project)
+        if not flagged:
+            return 0
+        worst = load_script_scan().worst([item.finding for item in flagged])
+        reason = flagged_reason(flagged, cwd)
+    except Exception as exc:  # noqa: BLE001  # fail to an ask: never block everything, never wave through
+        pre_tool_decision(
+            "ask",
+            f"python-dev-toolkit script scan couldn't check this call ({exc}). Run it anyway?",
+        )
+        return 0
+    if worst == "critical":
+        pre_tool_decision("deny", reason)
+    elif worst == "high":
+        pre_tool_decision("ask", reason)
+    else:
+        output = {"hookEventName": "PreToolUse", "additionalContext": reason}
+        print(json.dumps({"hookSpecificOutput": output}))
     return 0
 
 
@@ -1292,6 +1667,69 @@ def grant_pattern(name: str) -> str | None:
     return f"mcp__{server}__*"
 
 
+def script_allow_path(args: str) -> str | None:
+    """The path in `script <path>`, without surrounding quotes, or None for any other arguments.
+    `script` alone is still an MCP server's name."""
+    word, _, rest = args.partition(" ")
+    if word.lower() != "script" or not rest.strip():
+        return None
+    return unquote(rest.strip())
+
+
+def allow_script(payload: dict, project: Path, folder: Path, raw: str) -> str:
+    """Record a flagged script as allowed for this session, keyed to its SHA-256 and the rule ids it
+    raised, and say what was recorded. A missing or clean file records nothing."""
+    if script_scan_skipped(project):
+        return (
+            f"Nothing was allowed: the script scan is off in this repo ({SCRIPT_SCAN_SWITCH}=true), "
+            "so python-dev-toolkit doesn't stop scripts here."
+        )
+    cwd = Path(str(payload.get("cwd") or project))
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = cwd / path
+    path = path.resolve()
+    if not path.is_file():
+        return f"Nothing was allowed: there is no file at {path}."
+    scanner = load_script_scan()
+    try:
+        data = path.read_bytes()
+        findings = scanner.scan_file(
+            path, scanner.load_rules(), shell=script_shell(path)
+        )
+    except OSError as exc:
+        return f"Nothing was allowed: {path} couldn't be read ({exc})."
+    except ValueError as exc:
+        return f"Nothing was allowed: the script scan's rules file is invalid ({exc})."
+    sha256 = hashlib.sha256(data).hexdigest()
+    rules = sorted(
+        {
+            f.rule
+            for f in findings
+            if not f.suppressed
+            and f.severity in scanner.BLOCKING
+            and not f.rule.startswith("SCAN")
+        }
+    )
+    if not rules:
+        return (
+            f"Nothing to allow: {path} has no high or critical finding, so python-dev-toolkit "
+            "doesn't stop it."
+        )
+    entries = [
+        e
+        for e in session_scripts(str(payload.get("session_id") or ""))
+        if not (e["path"] == str(path) and e["sha256"] == sha256)
+    ]
+    entries.append({"path": str(path), "sha256": sha256, "rules": rules})
+    write_atomic(folder / SESSION_SCRIPT_FILE, json.dumps(entries))
+    return (
+        f"Allowed for the rest of this session: script {path} (sha256 {sha256[:12]}) for "
+        f"{', '.join(rules)}. Any change to the file makes it checked again, and commands typed "
+        "out in full are always checked. /python-dev-toolkit:allow-for-session clear ends it now."
+    )
+
+
 def session_allow(payload: dict, project: Path) -> int:
     """UserPromptExpansion for /python-dev-toolkit:allow-for-session: record, list or clear this
     session's grants, then block the expansion with a message for the user.
@@ -1309,19 +1747,38 @@ def session_allow(payload: dict, project: Path) -> int:
     session_id = str(payload.get("session_id") or "")
     if not session_id:
         return 0
-    path = session_dir(session_id) / SESSION_ALLOW_FILE
+    folder = session_dir(session_id)
+    path = folder / SESSION_ALLOW_FILE
     grants = session_grants(session_id)
     args = str(payload.get("command_args") or "").strip()
+    script = script_allow_path(args)
+    if script is not None:
+        message = allow_script(payload, project, folder, script)
+        print(
+            json.dumps(
+                {
+                    "decision": "block",
+                    "reason": message,
+                    "hookSpecificOutput": {"hookEventName": "UserPromptExpansion"},
+                }
+            )
+        )
+        return 0
     if args.lower() == "clear":
         grants = []
-        message = (
-            "Cleared: no tools are allowed for this session by python-dev-toolkit now."
-        )
+        (folder / SESSION_SCRIPT_FILE).unlink(missing_ok=True)
+        message = "Cleared: no tools or scripts are allowed for this session by python-dev-toolkit now."
     elif args.lower() in ("", "list"):
+        scripts = [
+            f"script {entry['path']} (sha256 {entry['sha256'][:12]}, {', '.join(entry['rules'])})"
+            for entry in session_scripts(session_id)
+        ]
+        allowed = grants + scripts
         message = (
-            "Allowed for this session: " + ", ".join(grants)
-            if grants
-            else "Nothing is allowed for this session yet. Usage: /python-dev-toolkit:allow-for-session <server or tool>[, ...]"
+            "Allowed for this session: " + ", ".join(allowed)
+            if allowed
+            else "Nothing is allowed for this session yet. Usage: /python-dev-toolkit:allow-for-session "
+            "<server or tool>[, ...] | script <path>"
         )
     else:
         names = [part.strip() for part in args.split(",") if part.strip()]
@@ -1716,6 +2173,13 @@ def main() -> int:
     # The script scan has its own switch too, so turning the checks off keeps it.
     if mode == "edit" and is_script_edit(payload):
         return edit_script(payload, project)
+    # The run-time script scan and a script allow follow the script scan's switch, not this one.
+    if mode == "pre-run":
+        return pre_run(payload, project)
+    if mode == "session-allow" and script_allow_path(
+        str(payload.get("command_args") or "").strip()
+    ):
+        return session_allow(payload, project)
     # So does the secret scan: it guards commits even when the checks are off.
     if mode == "secret-scan":
         skip = setting(project, "PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN") or ""

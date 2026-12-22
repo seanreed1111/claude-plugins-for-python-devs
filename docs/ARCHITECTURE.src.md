@@ -356,6 +356,7 @@ It can be started three ways: by the Stop hook's request ([section 12](#12-the-s
 | {{hooks/hooks.json|"UserPromptExpansion": [}} | the allow command ({{hooks/hooks.json|"matcher": "^(python-dev-toolkit:)?allow-for-session$",}}) | `gate.py session-allow` | 10 s | Record, list or clear a session-only allow |
 | {{hooks/hooks.json|"PreToolUse": [}} | MCP tools and `Artifact` ({{hooks/hooks.json|"matcher": "^(mcp__.*}}) | `gate.py approve` | 10 s | Skip the prompt for an approved or session-allowed tool |
 | {{hooks/hooks.json|"PreToolUse": [}} | `Bash` ({{hooks/hooks.json|"matcher": "^Bash$",}}) | `gate.py secret-scan` | 200 s | Scan a `git commit` with gitleaks and stop it on a leak |
+| {{hooks/hooks.json|"PreToolUse": [}} | `Bash`, `PowerShell`, `Edit`, `Write` ({{hooks/hooks.json|"matcher": "^(Bash}}) | `gate.py pre-run` | 10 s | Scan a command and the scripts it runs; guard the session allow files |
 | {{hooks/hooks.json|"PostToolUse": [}} | `Edit|Write` ({{hooks/hooks.json|"matcher": "Edit}}) | `gate.py edit` | 300 s | ruff, ty and tests on the edited `.py` file |
 | {{hooks/hooks.json|"Stop": [}} | none | `gate.py stop` | 30 s | Ask once for a validator review |
 
@@ -564,9 +565,10 @@ The dispatch order is the design:
 
 1. {{hooks/gate.py|if mode == "context":}} goes first, before the checks' off switch, so turning the checks off keeps the rules.
 2. {{hooks/gate.py|if mode == "edit" and is_script_edit(payload):}} sends an edit of a shell or PowerShell script to the dangerous-code scan ([section 11](#11-the-edit-hook-checks-after-every-python-edit)), before the hooks' off switch, so `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn the scan off. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN` ({{hooks/gate.py|def script_scan_skipped(}}).
-3. {{hooks/gate.py|if mode == "secret-scan":}} goes next, also before that switch, so turning the checks off keeps the secret scan. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN`, read with {{hooks/gate.py|def setting(}} and true only for `true` in any case.
-4. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
-5. Unknown modes return 0.
+3. {{hooks/gate.py|if mode == "pre-run":}} sends the run-time script scan to {{hooks/gate.py|def pre_run(}}, and a `script <path>` allow ({{hooks/gate.py|def script_allow_path(}}) to `session_allow`, before the hooks' off switch for the same reason: they follow `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN`.
+4. {{hooks/gate.py|if mode == "secret-scan":}} goes next, also before that switch, so turning the checks off keeps the secret scan. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN`, read with {{hooks/gate.py|def setting(}} and true only for `true` in any case.
+5. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` (apart from `script <path>`) and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
+6. Unknown modes return 0.
 
 **Reading a switch.** {{hooks/gate.py|def setting(}} looks in the environment first, then in the `env` block of the project's `.claude/settings.local.json`, then `.claude/settings.json`. That mirrors Claude Code's own precedence (local over shared), and it means a team can turn the hooks off for everyone in a committed file while one person can override it locally. Reading the files directly means the switch works whether or not Claude Code passes the settings' `env` block to the hook process. {{hooks/gate.py|def is_on(}} reads an on/off switch: `<NAME>_IS_ON` set to `true` or `false` (any case) decides, and any other value is ignored. When it is unset, the older `<NAME>` still counts as it did before the switches were booleans: for HOOKS and RULES, one of {{hooks/gate.py|OFF_VALUES = }} (`0`, `off`, `false`, `no`) turns them off; for MUTMUT, `1` turns it on. So the new name wins over the old one wherever each is set.
 
@@ -575,7 +577,7 @@ The dispatch order is the design:
 | `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_HOOKS=off`) | true | `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` return at once |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_RULES=off`) | true | `context` adds nothing |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` (older: `PYTHON_DEV_TOOLKIT_MUTMUT=1`) | false | The Stop hook's request also asks for mutmut on the changed modules |
-| `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` | false | `edit` skips the dangerous-code scan of `.sh`, `.bash`, `.ps1`, `.psm1` and `.psd1` files. Only `true` (any case) skips; any other value scans |
+| `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` | false | `edit` skips the dangerous-code scan of `.sh`, `.bash`, `.ps1`, `.psm1` and `.psd1` files, `pre-run` returns at once (the `SCAN004` guard included), and `script <path>` allows nothing. Only `true` (any case) skips; any other value scans |
 | `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true` | false | `secret-scan` returns at once, so commits aren't scanned. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` doesn't turn the scan off |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
 
@@ -662,6 +664,36 @@ flowchart TB
 - **Linters ride along.** {{hooks/gate.py|def linter_warnings(}} adds ShellCheck warnings (`--severity=warning`) or PSScriptAnalyzer warnings (through `pwsh`, {{hooks/gate.py|PSSA_TIMEOUT = }} seconds) when the tool is installed. Their warnings never block on their own; a missing tool or a timeout adds nothing.
 - **The CLI.** {{hooks/script_scan.py|def check(}} scans files and folders for CI: exit 1 on a high or critical finding, exit 2 on a usage error, `--exclude` globs on the path relative to the current folder, `--list FILE` to write the scanned scripts for the linters, `::error`/`::warning` annotations and a Markdown table in `GITHUB_STEP_SUMMARY` under GitHub Actions. The composite action {{actions/script-scan/action.yml}} runs it, then ShellCheck (its archive checked against {{actions/script-scan/action.yml|SHELLCHECK_SHA256: }}) and PSScriptAnalyzer over the listed files in warn mode, and only then fails the job with the scanner's exit code ({{actions/script-scan/action.yml|run: exit "$CODE"}}), so the warnings show even when the scan fails.
 
+### Commands: the scan before a command runs
+
+{{hooks/gate.py|def pre_run(}} runs on `PreToolUse` for `Bash`, `PowerShell`, `Edit` and `Write`. For a command it scans the text with `scan_text`, then each script the command runs, found by {{hooks/gate.py|def scripts_in_command(}}: the command is split on `&&`, `||`, `;`, `|` and new lines ({{hooks/gate.py|COMMAND_PARTS = }}), each part with `shlex` (POSIX rules for `Bash`, Windows rules for `PowerShell`), and {{hooks/gate.py|def script_in_part(}} picks the file out of `bash`/`sh`/`zsh`/`dash` (skipping their options, and nothing after `-c`), `source`, `.`, `&`, `pwsh`/`powershell` with `-File` or a `.ps1`, or a first word ending in a script extension, after any `VAR=value`, `sudo`, `env` or `exec` in front. A script handed to an interpreter is read as that interpreter reads it, through `scan_file`'s `shell` argument, so `bash install` is a shell script. A part `shlex` can't split is skipped; the text scan still covers it. Nothing is expanded or run.
+
+```mermaid
+flowchart TB
+    accTitle: How the run-time scan answers one command
+    accDescr: The steps gate.py pre_run takes before a Bash or PowerShell command, from the guard to the deny, ask or note it prints.
+
+    A["PreToolUse: Bash or PowerShell"] --> B{"names an allow file?"}
+    B -->|"yes"| X["deny: SCAN004"]
+    B -->|"no"| C["scan the command text,<br/>its own suppressions ignored"]
+    C --> D["find and scan the scripts it runs,<br/>file suppressions counted"]
+    D --> E["drop findings the session<br/>allows for that file and hash"]
+    E --> F{"worst finding left"}
+    F -->|"critical"| X2["deny"]
+    F -->|"high"| Q["ask the user"]
+    F -->|"medium"| N["note for Claude"]
+    F -->|"none"| Z["no output"]
+```
+
+- **Never allow.** The answers are deny, ask, `additionalContext` or nothing ({{hooks/gate.py|def pre_tool_decision(}}), so the hook can only add caution to the user's permission rules. Any failure, such as a bad rules file, prints an ask with the error ({{hooks/gate.py|# fail to an ask}}).
+- **The reason.** {{hooks/gate.py|def flagged_reason(}} lists up to five findings, worst first, each with `(file:line)` or `(command)`, then `, and N more`.
+- **A command can't allow itself.** Suppressions in the command's own text are ignored ({{hooks/gate.py|# A command can't carry its own allow}}); suppressions in a script file count, as at write time.
+- **Session allows for scripts.** `/python-dev-toolkit:allow-for-session script <path>` goes to {{hooks/gate.py|def allow_script(}}, which scans the file and, when it has unsuppressed high or critical findings, appends its resolved path, SHA-256 and those rule ids to {{hooks/gate.py|SESSION_SCRIPT_FILE = }} in the session folder. {{hooks/gate.py|def allowed_rules(}} drops a script's findings only for the same path and the same hash, so an edited file is checked again. `list` shows the entries and `clear` deletes the file.
+- **The guard.** {{hooks/gate.py|def writes_allow_file(}} denies a command that names either allow file or a `session-allowed-*` glob ({{hooks/gate.py|ALLOW_FILE_NAMED = }}) and could write it: a redirect into it ({{hooks/gate.py|ALLOW_FILE_REDIRECT = }}), `sed -i` or `-OutFile` ({{hooks/gate.py|ALLOW_FILE_WRITE_ANYWHERE = }}), or a writing command or interpreter as the first word of any part of the command, subshells included ({{hooks/gate.py|ALLOW_FILE_WRITERS = }}). Reading the files, searching for their names or naming them in a commit message goes through. An `Edit` or `Write` inside {{hooks/gate.py|def state_root(}} is caught by {{hooks/gate.py|def in_state_root(}}. Both give `SCAN004`, critical, which no suppression or session allow covers.
+- **Two hooks on `Bash`.** `secret-scan` and `pre-run` both run before a `Bash` call. Claude Code runs them in parallel and takes the strictest answer.
+
+Tested in {{tests/test_gate.py|class PreRunScan(}}, {{tests/test_gate.py|class SessionScriptAllow(}} and {{tests/test_gate.py|class AllowGuard(}}.
+
 ### Markdown: the diagram check
 
 {{hooks/diagram_check.py}} checks Mermaid diagrams against the readability checklist in the `architecture-diagrams` skill ({{skills/architecture-diagrams/SKILL.md|<!-- diagram-checklist:start -->}}). Like the script scan, it is one standard-library module with a `check` command for CI ({{hooks/diagram_check.py|def check(argv}}) and functions the hooks can import ({{hooks/diagram_check.py|def check_text(}}).
@@ -734,7 +766,11 @@ $CLAUDE_PLUGIN_DATA/gate/
     session-allowed-tools.json  # MCP tools the user allowed for this session (the command or the
                                 # mod's "Yes, for this session"); a JSON list of
                                 # mcp__server__tool, mcp__server__* or Artifact
+    session-allowed-scripts.json # scripts the user let through with `script <path>`; a JSON list
+                                # of {path, sha256, rules}
 ```
+
+Claude must not write these two allow files itself, so the run-time scan's `SCAN004` guard denies a command that names them and could write them, and an `Edit` or `Write` anywhere under this folder ([section 11](#11-the-edit-hook-checks-after-every-python-edit)).
 
 - **One marker file per edited path** ({{hooks/gate.py|hashlib.sha256(str(path).encode())|1}}). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
 - **Atomic writes with a temp file of their own** ({{hooks/gate.py|def write_atomic(}}): `mkstemp` in the same folder, then `os.replace`, so two writers never share a temp name and a reader never sees half a file.
@@ -862,6 +898,7 @@ Found while writing this document or since. The first, seventh and eighth are fi
 | Change the checks after an edit | {{hooks/gate.py|def edit(}} |
 | Change or add a dangerous-code rule | {{hooks/script-danger-rules.toml}}, with a fixture in `tests/fixtures/scripts/dangerous/` |
 | Change how scripts are read or suppressions work | {{hooks/script_scan.py|def scan_text(}}, {{hooks/script_scan.py|def suppressions(}} |
+| Change which scripts a command is found to run | {{hooks/gate.py|def script_in_part(}}, {{hooks/gate.py|def scripts_in_command(}} |
 | Change what the edit hook does with script findings | {{hooks/gate.py|def edit_script(}} |
 | Change which tests run for a module | {{hooks/gate.py|def tests_for(}} |
 | Change how tools are found | {{hooks/gate.py|def tool(}} |
