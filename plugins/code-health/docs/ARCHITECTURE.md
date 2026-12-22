@@ -44,45 +44,97 @@
 There are three front doors and one engine. Claude Code talks to the engine over MCP (stdio), a person talks to it through the `codehealth` CLI, and the plugin's skills tell Claude when to use which tool and how to turn numbers into advice. Underneath, a single class, `CodeHealth`, does all four analyses by talking to three small interfaces: one for the language (Python's `ast`), one for history (the `git` CLI) and one for the cache (SQLite). Nothing leaves the machine and nothing is written into the analysed repository.
 
 ```mermaid
-flowchart LR
-    subgraph CC["Claude Code"]
-        Skills["Skills<br/>code-health-review<br/>hotspot-triage"]
-        Cmds["Commands<br/>/code-health:health<br/>/code-health:hotspots"]
-        Client["MCP client"]
-    end
-    Person(["Person in a terminal"])
+flowchart TB
+    accTitle: System context diagram for code-health
+    accDescr: Who uses the code-health plugin, what starts it, what it reads, and the plugin it hands test work to.
 
-    subgraph Plugin["plugins/code-health"]
-        MCPJSON[".mcp.json<br/>uv run --project server"]
-        subgraph Server["codehealth (server/)"]
-            MCP["server.py<br/>MCPServer, 4 read-only tools"]
-            CLI["cli.py<br/>codehealth review, delta,<br/>hotspots, coupling, mcp"]
-            App["app.py<br/>build()"]
-            Core["analysis.py<br/>CodeHealth"]
-            Analyzer["analyzer.py<br/>PythonAnalyzer"]
-            Git["git.py<br/>GitHistory"]
-            Cache["cache.py<br/>SqliteCache"]
-        end
-    end
+    dev(["Developer<br/>[Person]<br/>Changes Python code"]):::person
+    claude["Claude Code<br/>[External system]<br/>Loads plugins, runs MCP servers"]:::external
+    actions["GitHub Actions<br/>[External system]<br/>Runs CI on push and PR"]:::external
+    ch["code-health<br/>[Software system]<br/>Scores Python files and<br/>judges each change"]:::system
+    repo[("Analysed repository<br/>[External: git repo]<br/>History, files, pyproject.toml")]:::external
+    toolkit["python-dev-toolkit<br/>[External system: plugin]<br/>Test-gap skill, validator"]:::external
 
-    Repo[("Analysed repo<br/>.git + working tree<br/>pyproject.toml")]
-    Sqlite[("~/.cache/codehealth/repo-id/cache.sqlite3")]
+    dev -->|"Asks for a review, chat"| claude
+    dev -->|"Runs codehealth, terminal"| ch
+    claude -->|"Calls 4 read-only tools,<br/>MCP over stdio"| ch
+    actions -->|"Runs the delta,<br/>composite action"| ch
+    ch -->|"Reads history and files,<br/>git subprocess"| repo
+    ch -->|"Hands test gaps to,<br/>if installed"| toolkit
 
-    Cmds --> Skills
-    Skills --> Client
-    Client -- "stdio JSON-RPC" --> MCP
-    MCPJSON -. "starts" .-> CLI
-    Person --> CLI
-    CLI -- "mcp subcommand" --> MCP
-    MCP --> App
-    CLI --> App
-    App --> Core
-    Core --> Analyzer
-    Core --> Git
-    Core --> Cache
-    Git -- "subprocess" --> Repo
-    Cache --> Sqlite
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
+    classDef external fill:#999999,stroke:#6b6b6b,color:#ffffff
 ```
+
+| Key | Meaning |
+|---|---|
+| Dark blue, rounded ends | Person |
+| Blue | The system this diagram is about |
+| Grey | External system or plugin, outside code-health |
+| Grey cylinder | The repository being analysed |
+
+The plugin is one box with three ways in: a person in a terminal, Claude Code over MCP and GitHub Actions in CI. It only reads the analysed repository, and it reaches python-dev-toolkit only by naming that plugin's skills in its own.
+
+Inside the box, the same `codehealth` package serves every way in:
+
+```mermaid
+flowchart TB
+    accTitle: Container diagram for code-health
+    accDescr: What the code-health plugin is made of, how Claude Code, a terminal and GitHub Actions reach the codehealth engine, and what the engine reads and writes.
+
+    dev(["Developer<br/>[Person]<br/>Changes Python code"]):::person
+    claude["Claude Code<br/>[External system]<br/>Loads plugins, runs MCP servers"]:::external
+    actions["GitHub Actions<br/>[External system]<br/>Runs CI on push and PR"]:::external
+
+    subgraph plugin["System: code-health plugin"]
+        skills["Skills and commands<br/>[Container: Markdown]<br/>When to measure, how to explain"]:::container
+        ciaction["CI action<br/>[Container: composite action]<br/>action.yml, report.py"]:::container
+        subgraph pkg["Container: codehealth, a Python package run by uv"]
+            mcpserver["MCP server<br/>[Component: server.py, MCP SDK]<br/>4 read-only tools"]:::component
+            cli["CLI<br/>[Component: cli.py]<br/>review, delta, hotspots,<br/>coupling, mcp"]:::component
+            engine["Engine<br/>[Component: app.py, analysis.py]<br/>CodeHealth: the 4 analyses"]:::component
+            adapters["Adapters<br/>[Component: analyzer, git, cache]<br/>ast, git CLI, SQLite"]:::component
+        end
+        cachedb[("Score cache<br/>[Container: SQLite]<br/>~/.cache/codehealth")]:::datastore
+    end
+
+    repo[("Analysed repository<br/>[External: git repo]<br/>History, files, pyproject.toml")]:::external
+    toolkit["python-dev-toolkit<br/>[External system: plugin]<br/>Test-gap skill, validator"]:::external
+
+    dev -->|"Asks for a review, chat"| claude
+    dev -->|"Runs codehealth, terminal"| cli
+    claude -->|"Loads and follows"| skills
+    claude -->|"Starts codehealth mcp<br/>with uv, .mcp.json"| cli
+    cli -->|"Runs, for mcp"| mcpserver
+    claude -->|"Calls tools,<br/>MCP over stdio"| mcpserver
+    actions -->|"Runs on push and PR"| ciaction
+    ciaction -->|"Runs codehealth delta,<br/>JSON out"| cli
+    mcpserver -->|"Builds one per call,<br/>worker thread"| engine
+    cli -->|"Builds and calls"| engine
+    engine -->|"Calls through<br/>3 Protocols"| adapters
+    adapters -->|"Reads history and files,<br/>git subprocess"| repo
+    adapters -->|"Reads and writes<br/>scores, SQL"| cachedb
+    skills -->|"Hands test gaps to,<br/>if installed"| toolkit
+
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef container fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef component fill:#85bbf0,stroke:#5d82a8,color:#000000
+    classDef datastore fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef external fill:#999999,stroke:#6b6b6b,color:#ffffff
+```
+
+| Key | Meaning |
+|---|---|
+| Dark blue, rounded ends | Person |
+| Mid blue | Container: part of the plugin that Claude Code or GitHub Actions loads or runs |
+| Mid blue cylinder | The SQLite score cache the plugin owns |
+| Light blue | Component inside the codehealth package |
+| Grey | External system or plugin, outside code-health |
+| Box with a `System:` label | Everything the plugin folder holds or creates |
+| Box with a `Container:` label | The codehealth package, one process per `codehealth` run |
+
+Claude Code, a terminal and the CI action all reach the same engine through the CLI or the MCP server, so a score is computed the same way everywhere. The engine touches git, the analyzer and the SQLite cache only through the adapters, and the cache lives under `~/.cache/codehealth`, outside the analysed repository.
 
 The four analyses, and what each one costs:
 
@@ -142,35 +194,84 @@ The one exception to "the core imports no adapter" is a pure function: `analysis
 The adapters are picked in exactly one place, [`server/src/codehealth/app.py::14`](../server/src/codehealth/app.py#L14): it finds the repo root, loads that repo's settings and hands `CodeHealth` a `GitHistory`, a `PythonAnalyzer` and whatever `open_cache` returns.
 
 ```mermaid
-flowchart TD
-    server["server.py"] --> app["app.py (composition root)"]
-    cli["cli.py"] --> app
-    cli -. "lazy import for mcp" .-> server
-    app --> analysis["analysis.py (CodeHealth)"]
-    app --> analyzer["analyzer.py"]
-    app --> git["git.py"]
-    app --> cache["cache.py"]
-    app --> config["config.py"]
-    analysis --> protocols["protocols.py"]
-    analysis --> models["models.py"]
-    analysis --> config
-    analysis --> globs["globs.py"]
-    analysis -. "is_test_file only" .-> analyzer
-    analyzer --> models
-    analyzer --> config
-    git --> protocols
-    git --> errors["errors.py"]
-    cache --> models
-    config --> errors
-    protocols --> models
-    protocols --> config
-    server --> errors
-    server --> config
-    server --> models
-    server -. "type only" .-> analysis
-    cli --> logging["logging_setup.py"]
-    cli --> errors
+flowchart TB
+    accTitle: Which modules choose and build the adapters
+    accDescr: The two front doors import the composition root app.py, and app.py is the only module that imports the engine and all three adapters.
+
+    subgraph doors["Layer: Front doors"]
+        cli["cli.py<br/>[Module: pydantic-settings]<br/>The codehealth command"]:::component
+        server["server.py<br/>[Module: MCP SDK]<br/>4 read-only tools"]:::component
+    end
+    subgraph wiring["Layer: Wiring"]
+        app["app.py<br/>[Module: composition root]<br/>build()"]:::component
+    end
+    subgraph core["Layer: Core"]
+        analysis["analysis.py<br/>[Module]<br/>CodeHealth"]:::component
+    end
+    subgraph adapters["Layer: Adapters"]
+        analyzer["analyzer.py<br/>[Module: ast]<br/>PythonAnalyzer"]:::component
+        git["git.py<br/>[Module: git CLI]<br/>GitHistory"]:::component
+        cache["cache.py<br/>[Module: sqlite3]<br/>open_cache()"]:::component
+    end
+
+    cli -->|"Imports lazily, for mcp"| server
+    cli -->|"Imports build"| app
+    server -->|"Imports build"| app
+    server -->|"Imports for type hints"| analysis
+    app -->|"Builds CodeHealth"| analysis
+    app -->|"Picks analyzer"| analyzer
+    app -->|"Picks history"| git
+    app -->|"Picks cache"| cache
+
+    classDef component fill:#85bbf0,stroke:#5d82a8,color:#000000
 ```
+
+| Key | Meaning |
+|---|---|
+| Light blue | A module in `server/src/codehealth/` |
+| Box with a `Layer:` label | A code layer from the table in [section 2](#2-where-things-live) |
+
+Only `app.py` imports the engine and all three adapters; `server.py` imports `CodeHealth` for type hints alone, and `cli.py` loads `server.py` only for the `mcp` subcommand. Not drawn: `app.py` also imports `load_settings` from `config.py`.
+
+```mermaid
+flowchart TB
+    accTitle: What the engine and the adapters import
+    accDescr: analysis.py and the three adapters depend on the same shared modules of types and settings; analysis.py takes only one pure function from an adapter.
+
+    subgraph engine["Layer: Core, the engine"]
+        analysis["analysis.py<br/>[Module]<br/>CodeHealth"]:::component
+    end
+    subgraph adapters["Layer: Adapters"]
+        analyzer["analyzer.py<br/>[Module: ast]<br/>PythonAnalyzer"]:::component
+        git["git.py<br/>[Module: git CLI]<br/>GitHistory"]:::component
+        cache["cache.py<br/>[Module: sqlite3]<br/>SqliteCache"]:::component
+    end
+    subgraph shared["Layer: Core, shared types"]
+        protocols["protocols.py<br/>[Module: Protocol]<br/>The 3 seams"]:::component
+        config["config.py<br/>[Module: pydantic]<br/>Settings"]:::component
+        models["models.py<br/>[Module: pydantic]<br/>Result models"]:::component
+    end
+
+    analysis -->|"Takes is_test_file only"| analyzer
+    analysis -->|"Calls only these"| protocols
+    analysis -->|"Reads Settings"| config
+    analysis -->|"Builds results"| models
+    analyzer -->|"Reads Thresholds"| config
+    analyzer -->|"Returns FileHealth"| models
+    git -->|"Returns Commit, DiffEntry"| protocols
+    cache -->|"Stores FileHealth"| models
+    protocols -->|"Names Thresholds"| config
+    protocols -->|"Names FileHealth"| models
+
+    classDef component fill:#85bbf0,stroke:#5d82a8,color:#000000
+```
+
+| Key | Meaning |
+|---|---|
+| Light blue | A module in `server/src/codehealth/` |
+| Box with a `Layer:` label | A code layer from the table in [section 2](#2-where-things-live) |
+
+The arrows from `analysis.py` end at the Protocols, settings and result models, never at an adapter's behaviour; the one arrow into the adapters layer is the pure `is_test_file` function. Not drawn, to keep the diagram readable: `analysis.py` also imports `globs.py`; `git.py` and `config.py` raise errors from `errors.py`; `server.py` imports `errors.py`, `config.py` and `models.py`; and `cli.py` imports `errors.py` and `logging_setup.py`.
 
 Two smaller rules hold the design together:
 
@@ -195,21 +296,26 @@ The `codehealth` entry point is [`server/pyproject.toml::17`](../server/pyprojec
 
 ```mermaid
 sequenceDiagram
+    accTitle: Startup, from a Claude Code session to a running MCP server
+    accDescr: Claude Code runs uv, uv runs the codehealth CLI in the user's repo, the CLI starts the MCP server on stdio, and Claude Code then lists its four tools.
+
     participant CC as Claude Code
     participant UV as uv
-    participant CLI as cli.main / Cli.cli_cmd
-    participant S as server.run
-    participant M as MCPServer (stdio)
+    participant CLI as cli.main()
+    participant S as server.py
 
-    CC->>UV: uv run --frozen --project ${CLAUDE_PLUGIN_ROOT}/server codehealth mcp
-    UV->>UV: sync .venv from uv.lock (first run only)
-    UV->>CLI: codehealth mcp (cwd = user's repo)
-    CLI->>CLI: configure_logging(WARNING) to stderr
-    CLI->>S: run(explicit --repo or None)
+    CC->>UV: uv run ... codehealth mcp
+    Note over CC,UV: Flags come from .mcp.json
+    UV->>UV: Syncs .venv, first run only
+    UV->>CLI: codehealth mcp
+    Note over UV,CLI: cwd stays the user's repo
+    CLI->>CLI: configure_logging(WARNING)
+    CLI->>S: run(--repo or None)
     S->>S: set_default_repo()
-    S->>M: mcp.run()
-    CC->>M: initialize, tools/list
-    M-->>CC: 4 tools, all readOnlyHint, with output schemas
+    S->>S: mcp.run() on stdio
+    CC->>S: initialize, tools/list
+    S-->>CC: 4 read-only tools
+    Note over CC,S: Each tool has an output schema
 ```
 
 The server is created at import time ([`server/src/codehealth/server.py::30`](../server/src/codehealth/server.py#L30)) with `instructions` that tell Claude when to reach for `delta_review` and `list_hotspots`. Every tool carries the same annotations ([`server/src/codehealth/server.py::41`](../server/src/codehealth/server.py#L41)): read-only, not destructive, idempotent, closed world.
@@ -219,7 +325,10 @@ The server is created at import time ([`server/src/codehealth/server.py::30`](..
 The server holds no repository state between calls. On every call [`server/src/codehealth/server.py::52`](../server/src/codehealth/server.py#L52) picks the repo in this order and builds a fresh `CodeHealth` for it:
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: How the server chooses the repository for one call
+    accDescr: The server takes the first of four sources that gives a path, then finds that path's git root and loads that repo's settings.
+
     A{"Tool argument<br/>repo given?"} -- yes --> USE["use it"]
     A -- no --> B{"codehealth mcp --repo<br/>given at start?"}
     B -- yes --> USE
@@ -239,28 +348,47 @@ All four tools follow the same path. The tool function is a thin `async` wrapper
 
 ```mermaid
 sequenceDiagram
+    accTitle: A tool call, from Claude to the worker thread and back
+    accDescr: The delta_review tool hands its work to _call, which runs the build and the analysis in a worker thread and returns a pydantic result as structured content.
+
     participant C as Claude
-    participant T as delta_review (async)
+    participant T as delta_review
     participant W as _call
-    participant B as app.build
-    participant H as CodeHealth (worker thread)
+    participant H as Worker thread
+
+    C->>T: tools/call delta_review
+    Note over C,T: For example target "staged"
+    T->>W: _call(repo, s.delta(...))
+    W->>H: anyio run_sync
+    Note over W,H: Runs _build_and_run
+    H->>H: build(chosen repo)
+    H->>H: CodeHealth.delta(...)
+    H-->>W: DeltaResult
+    W-->>T: DeltaResult
+    T-->>C: Structured content
+    Note over C,W: A CodeHealthError becomes a ToolError
+```
+
+The event loop only awaits: `build()` and the analysis both run in the worker thread, so no git, parsing or SQLite work blocks the event loop. Inside that thread, `CodeHealth` reaches git, the cache and the analyzer only through its three seams:
+
+```mermaid
+sequenceDiagram
+    accTitle: Inside the worker thread, how CodeHealth scores the changed files
+    accDescr: CodeHealth asks git what changed, reads cached scores, reads only the missing blobs in one batch, analyzes them and writes them back to the cache with one flush.
+
+    participant H as CodeHealth
     participant G as GitHistory
     participant K as Cache
     participant A as PythonAnalyzer
 
-    C->>T: tools/call delta_review {target: "staged"}
-    T->>W: _call(repo, lambda s: s.delta(...))
-    W->>B: anyio.to_thread.run_sync: build(chosen repo)
-    B-->>H: CodeHealth(settings, GitHistory, PythonAnalyzer, cache)
     H->>G: default_base, diff, blob_at
-    H->>K: get(blob, key) for each file
-    H->>G: read_blobs(misses) via one git cat-file --batch
-    H->>A: analyze(path, source, thresholds)
-    H->>K: put(blob, key, FileHealth), then one flush()
-    H-->>W: DeltaResult
-    W-->>T: DeltaResult
-    T-->>C: structured content (+ summary markdown)
-    Note over W,C: CodeHealthError becomes ToolError(code, message, fix)
+    H->>K: get(blob, key) per file
+    H->>G: read_blobs(misses)
+    Note over H,G: One git cat-file --batch
+    H->>A: analyze(path, source)
+    H->>K: put(blob, key, health)
+    H->>K: flush(), once
+    Note over H: Builds the DeltaResult
 ```
 
 Every result model ends with a short markdown `summary` written by a helper at the bottom of `analysis.py` ([`server/src/codehealth/analysis.py::575`](../server/src/codehealth/analysis.py#L575), [`server/src/codehealth/analysis.py::592`](../server/src/codehealth/analysis.py#L592), [`server/src/codehealth/analysis.py::613`](../server/src/codehealth/analysis.py#L613), [`server/src/codehealth/analysis.py::622`](../server/src/codehealth/analysis.py#L622)). Claude can quote the summary as is and reason over the structured fields for anything deeper; the CLI prints the summary in text mode.
@@ -270,12 +398,14 @@ Every result model ends with a short markdown `summary` written by a helper at t
 Configuration is a pydantic-settings model, [`server/src/codehealth/config.py::55`](../server/src/codehealth/config.py#L55), with every field defaulted, so a repo with no configuration works. Sources, highest priority first, are fixed in [`server/src/codehealth/config.py::92`](../server/src/codehealth/config.py#L92):
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: Configuration sources, highest priority first
+    accDescr: Settings come from init overrides, then CODEHEALTH_ environment variables, then the analysed repo's pyproject.toml, then field defaults; dotenv and secrets files are never read.
+
     I["1. init overrides<br/>(e.g. CLI --gate-is-fail)"] --> E["2. CODEHEALTH_* env<br/>nested with __"]
     E --> P["3. [tool.codehealth] in the<br/>analysed repo's pyproject.toml"]
     P --> D["4. field defaults"]
-    X["dotenv and secrets files:<br/>not read"]:::off
-    classDef off stroke-dasharray: 4 4
+    X["dotenv and secrets files:<br/>not read"]
 ```
 
 Dotenv and secret-file sources are deliberately left out of the returned tuple ([`server/src/codehealth/config.py::103`](../server/src/codehealth/config.py#L103)).
@@ -302,9 +432,11 @@ Dotenv and secret-file sources are deliberately left out of the returned tuple (
 [`server/src/codehealth/analyzer.py::324`](../server/src/codehealth/analyzer.py#L324) is the `LanguageAnalyzer` for Python. It uses only the standard library's `ast`, so it needs no third-party parser and handles any syntax the running Python understands.
 
 ```mermaid
-flowchart TD
-    S["source text"] --> L["count lines"]
-    L --> P{"ast.parse ok?"}
+flowchart TB
+    accTitle: How PythonAnalyzer turns source text into FileHealth
+    accDescr: The analyzer counts lines, parses with ast, measures each function, turns metrics into smells, scores the file and hashes statement windows for the duplicate check.
+
+    S["source text: count lines"] --> P{"ast.parse ok?"}
     P -- "SyntaxError / ValueError" --> ERR["FileHealth(score=None, band=None,<br/>error='cannot parse: ...')"]
     P -- yes --> C["_Collector walks the tree<br/>qualified names: Class.method, outer.inner"]
     C --> M["measure() each function:<br/>lines, cyclomatic, nesting, bumps,<br/>bool ops, arguments, consecutive asserts"]
@@ -313,9 +445,8 @@ flowchart TD
     MOD -- yes --> LM["add large_module"]
     MOD -- no --> SORT
     LM --> SORT["sort smells: biggest penalty first, then line"]
-    SORT --> SC["score = max(1, 10 - sum of penalties)"]
-    SC --> BAND["band_for(score)"]
-    BAND --> BH["block_hashes(): every run of<br/>duplicate_statements statements, hashed<br/>(none in test files)"]
+    SORT --> SC["score = max(1, 10 - sum of penalties)<br/>band = band_for(score)"]
+    SC --> BH["block_hashes(): every run of<br/>duplicate_statements statements, hashed<br/>(none in test files)"]
     BH --> FH["FileHealth"]
 ```
 
@@ -344,7 +475,10 @@ The `elif` rule is the subtle one. `ast` represents `elif` as an `If` alone insi
 [`server/src/codehealth/analyzer.py::194`](../server/src/codehealth/analyzer.py#L194) compares each function's metrics with the thresholds. A smell records the function, line, metric, value, threshold, severity and penalty ([`server/src/codehealth/models.py::46`](../server/src/codehealth/models.py#L46)).
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: How one function's metrics become smells
+    accDescr: A function that is complex, deep and large at once gets one brain_method instead of three smells; the other checks run on their own.
+
     M["FunctionMetrics"] --> Q{"complex AND deep AND large?"}
     Q -- yes --> BR["brain_method (always red)"]
     Q -- no --> SEP["each of complex_method, deep_nesting,<br/>large_method on its own"]
@@ -430,7 +564,10 @@ The working-tree case is the clever one. [`server/src/codehealth/git.py::22`](..
 Every analysis funnels file scoring through one method, [`server/src/codehealth/analysis.py::75`](../server/src/codehealth/analysis.py#L75). It takes a mapping of path to blob id and returns path to `FileHealth`:
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: How health_of scores a batch of files
+    accDescr: Cached results are copied; misses are read from git in one batch, or from disk for new content, analyzed, stored and flushed once.
+
     IN["{path: blob id}"] --> LOOP{"cache.get(blob, key)?"}
     LOOP -- hit --> COPY["copy result, set path<br/>(same content may live at another path)"]
     LOOP -- miss --> MISS["collect misses"]
@@ -483,7 +620,10 @@ Pass `ref` to see the code as it was at a tag or commit; the cache makes repeate
 The delta is the heart of the plugin: it judges a change against where it started, not against an absolute bar. [`server/src/codehealth/analysis.py::160`](../server/src/codehealth/analysis.py#L160) runs this pipeline:
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: The delta_review pipeline
+    accDescr: The delta picks a base and a target, diffs them, scores the changed files before and after, counts duplicate windows, then gives each file and the change a verdict.
+
     A{"base given?"} -- yes --> RB["resolve(base)"]
     A -- no --> DB["default_base():<br/>first of base_branches that resolves,<br/>merge-base with HEAD;<br/>else HEAD"]
     RB --> T["target: worktree -> None,<br/>staged -> ':', else a ref"]
@@ -506,7 +646,10 @@ flowchart TD
 [`server/src/codehealth/analysis.py::497`](../server/src/codehealth/analysis.py#L497) matches smells before and after by their key, the pair `(kind, qualified function name)` ([`server/src/codehealth/models.py::59`](../server/src/codehealth/models.py#L59)), and sorts them into added, fixed and worse (same key, higher value). Then:
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: The verdict for one changed file
+    accDescr: A deleted file passes; a score drop, a new red smell or a file that stops parsing fails; any other smell change or copied statements warns; otherwise it passes.
+
     D{"status deleted?"} -- yes --> PASS["pass"]
     D -- no --> F{"score dropped?<br/>OR a new red smell?<br/>(added red, or worse and newly red)<br/>OR stopped parsing?"}
     F -- yes --> FAIL["fail"]
@@ -552,7 +695,10 @@ Hotspots and coupling share [`server/src/codehealth/analysis.py::257`](../server
 2. **Bulk commits.** A commit that touches more than `bulk_commit_files` analysed files (default 30) is dropped ([`server/src/codehealth/analysis.py::277`](../server/src/codehealth/analysis.py#L277)). Only selected Python files count, so a commit with two Python files and forty docs is kept. A mass reformat or a vendored import would otherwise make every file look hot and coupled to every other. Renames inside a bulk commit are still recorded first, so a large move does not break the rename chain.
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: How the history reader treats each commit
+    accDescr: Each commit's renames are recorded first, then a commit that touches more than 30 analysed files is skipped as bulk; the rest are kept.
+
     LOG["git log (newest first)"] --> R{"commit has renames?"}
     R -- yes --> AL["alias old -> current(new)"]
     R -- no --> B
@@ -579,6 +725,9 @@ The top `limit` files then get a **trend** from [`server/src/codehealth/analysis
 
 ```mermaid
 stateDiagram-v2
+    accTitle: How a hotspot's trend is decided
+    accDescr: With no commit before the window every hotspot is new; otherwise the file's health at that commit is compared with its health now.
+
     [*] --> NoStart: no commit before the window
     NoStart --> new
     [*] --> HasStart: commit before the window exists
@@ -604,7 +753,10 @@ percent = shared commits / mean(commits of a, commits of b) x 100
 The same pass answers a second question: **which source files change without their tests?** [`server/src/codehealth/analysis.py::424`](../server/src/codehealth/analysis.py#L424) walks the same commit sets, skips test files, `__init__.py` and `conftest.py`, and for each source file finds its test file with [`server/src/codehealth/analysis.py::414`](../server/src/codehealth/analysis.py#L414): `x.py` (or `_x.py`) maps to `test_x.py` or `x_test.py`, and when several match, the one whose folders share the most path parts with the source wins. Each commit where the source changed and that test did not is counted. A source with no test file at all counts every commit.
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: How change_coupling reads the kept commits
+    accDescr: One pass over the kept commits gives per-file counts, pair counts filtered by the two thresholds, and the source files that changed without their matching test.
+
     C["kept commits"] --> SET["files per commit<br/>(current + selected, renamed to newest)"]
     SET --> PF["per-file commit counts"]
     SET --> PR["pair counts: combinations(sorted files, 2)"]
@@ -614,12 +766,17 @@ flowchart TD
     SRC --> MISS["changed_without_tests, most first"]
 ```
 
+Pairs and `changed_without_tests` come from the same commit sets, so one call reads the history once and answers both questions.
+
 ## 15. Result models
 
 All results are pydantic models in [`server/src/codehealth/models.py`](../server/src/codehealth/models.py). The MCP SDK derives each tool's output schema from them, the CLI serialises them with `--format json`, and the `Field` descriptions become schema descriptions that Claude reads.
 
 ```mermaid
 classDiagram
+    accTitle: What one file scores, and the review result
+    accDescr: FileHealth holds a file's smells and function metrics; ReviewResult lists FileSummary rows, each with its worst smells.
+
     class FileHealth {
         +str path
         +float score
@@ -665,6 +822,19 @@ classDiagram
         +int smell_count
         +list~Smell~ smells
     }
+    FileHealth "1" *-- "many" Smell
+    FileHealth "1" *-- "many" FunctionMetrics
+    ReviewResult "1" *-- "many" FileSummary
+    FileSummary "1" *-- "many" Smell
+```
+
+`ReviewResult` carries one `FileSummary` per file, trimmed to its three worst smells unless `detail` is on; the full `FileHealth`, with every function's metrics, stays inside the server.
+
+```mermaid
+classDiagram
+    accTitle: The delta result
+    accDescr: DeltaResult holds one FileDelta per changed file, with the smells added, fixed and worse, the functions that got worse and the copied blocks.
+
     class DeltaResult {
         +str base
         +str base_label
@@ -686,6 +856,13 @@ classDiagram
         +list~DuplicateBlock~ duplicates_added
         +str verdict
     }
+    class Smell
+    class FunctionChange {
+        +str function
+        +str metric
+        +int before
+        +int after
+    }
     class DuplicateBlock {
         +int line
         +int end_line
@@ -693,12 +870,19 @@ classDiagram
         +str other_path
         +int other_line
     }
-    class FunctionChange {
-        +str function
-        +str metric
-        +int before
-        +int after
-    }
+    DeltaResult "1" *-- "many" FileDelta
+    FileDelta "1" *-- "many" Smell
+    FileDelta "1" *-- "many" FunctionChange
+    FileDelta "1" *-- "many" DuplicateBlock
+```
+
+`Smell` has the fields shown in the first diagram. A `FileDelta` keeps the smells added, fixed and worse in three lists, so a review can say what changed and not only how the score moved.
+
+```mermaid
+classDiagram
+    accTitle: The hotspot and coupling results
+    accDescr: HotspotsResult lists Hotspot rows; CouplingResult lists coupled pairs and the source files that changed without their tests.
+
     class HotspotsResult {
         +str since
         +int commits_analysed
@@ -734,20 +918,12 @@ classDiagram
         +int source_commits
         +int commits_without_test
     }
-    FileHealth "1" *-- "many" Smell
-    FileHealth "1" *-- "many" FunctionMetrics
-    ReviewResult "1" *-- "many" FileSummary
-    FileSummary "1" *-- "many" Smell
-    DeltaResult "1" *-- "many" FileDelta
-    FileDelta "1" *-- "many" Smell
-    FileDelta "1" *-- "many" FunctionChange
-    FileDelta "1" *-- "many" DuplicateBlock
     HotspotsResult "1" *-- "many" Hotspot
     CouplingResult "1" *-- "many" CouplingPair
     CouplingResult "1" *-- "many" MissingTestChange
 ```
 
-`FileHealth` is internal: it is what the analyzer returns and the cache stores. The four `*Result` models are what leaves the server; each also carries `repo` and, for review and delta, the `thresholds` in force. The diagram leaves out a few fields for space; [`server/src/codehealth/models.py::95`](../server/src/codehealth/models.py#L95) through [`server/src/codehealth/models.py::203`](../server/src/codehealth/models.py#L203) have them all.
+`FileHealth` is internal: it is what the analyzer returns and the cache stores. The four `*Result` models are what leaves the server; each also carries `repo` and, for review and delta, the `thresholds` in force. The diagrams leave out a few fields for space; [`server/src/codehealth/models.py::95`](../server/src/codehealth/models.py#L95) through [`server/src/codehealth/models.py::203`](../server/src/codehealth/models.py#L203) have them all.
 
 ## 16. Errors
 
@@ -779,7 +955,10 @@ The CLI is also reachable without installing the plugin: `uvx --from "git+https:
 Cloud coding sessions can't install plugins, so the delta also runs in GitHub Actions, where it checks every push whoever wrote it. [`action/action.yml::20`](../action/action.yml#L20) is a composite action with two steps: it installs a pinned uv ([`action/action.yml::23`](../action/action.yml#L23)), then runs the CLI from the `server/` folder next to it ([`action/action.yml::66`](../action/action.yml#L66)) with `--format json`, and hands the result to [`action/report.py`](../action/report.py).
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: What the composite action does on each push and pull request
+    accDescr: After a full checkout the action picks a base from the event, runs codehealth delta against HEAD, and report.py turns the JSON into a job summary and annotations; the step exits with the CLI's code.
+
     EV["pull_request or push"] --> CO["actions/checkout<br/>fetch-depth: 0"]
     CO --> BASE{"event"}
     BASE -- "pull_request" --> PR["base = HEAD^1<br/>(the merge commit's base side)"]
@@ -805,23 +984,46 @@ The marketplace repo runs the action on its own changes from the commit under te
 The server only measures. The plugin's markdown files decide **when** Claude measures and **how** it explains the numbers.
 
 ```mermaid
-flowchart TD
-    U(["User: 'is this change OK?'"]) --> CHR
-    U2(["User: 'where is my debt?'"]) --> HT
-    HC["/code-health:health"] --> CHR["skill: code-health-review"]
-    HS["/code-health:hotspots"] --> HT["skill: hotspot-triage"]
+flowchart TB
+    accTitle: How the plugin's commands and skills route work to the tools and to python-dev-toolkit
+    accDescr: Two commands lead into two skills; each skill has Claude call a fixed set of codehealth tools, and hands test work to python-dev-toolkit when that plugin is installed.
 
-    CHR --> DR["delta_review"]
-    CHR --> CR["code_health_review (detail)"]
-    CHR --> CC["change_coupling (path)"]
-    HT --> LH["list_hotspots"]
-    HT --> CC2["change_coupling"]
-    HT --> CR2["code_health_review (top files, detail)"]
+    user(["User<br/>[Person]<br/>Works with Claude Code"]):::person
 
-    CHR -. "if installed" .-> TG["python-dev-toolkit:<br/>ai-code-test-gaps skill"]
-    CHR -. "if installed" .-> VAL["python-dev-toolkit:<br/>ai-code-validator agent"]
-    HT -. "if installed" .-> PT["python-dev-toolkit:<br/>pytest + ai-code-test-gaps"]
+    subgraph plugin["System: code-health plugin"]
+        health["/code-health:health<br/>[Command: Markdown]<br/>staged or a base ref"]:::component
+        hotspots["/code-health:hotspots<br/>[Command: Markdown]<br/>a glob or a since value"]:::component
+        review["code-health-review<br/>[Skill: Markdown]<br/>Is this change OK?"]:::component
+        triage["hotspot-triage<br/>[Skill: Markdown]<br/>Where is my debt?"]:::component
+        server["codehealth MCP server<br/>[Container: Python]<br/>4 read-only tools"]:::container
+    end
+
+    toolkit["python-dev-toolkit<br/>[External system: plugin]<br/>Tests and validation"]:::external
+
+    user -->|"Asks 'is this change OK?'"| review
+    user -->|"Asks 'where is my debt?'"| triage
+    user -->|"Types the command"| health
+    user -->|"Types the command"| hotspots
+    health -->|"Starts, with arguments"| review
+    hotspots -->|"Starts, with arguments"| triage
+    review -->|"Calls delta_review, then<br/>code_health_review (detail),<br/>change_coupling (path)"| server
+    triage -->|"Calls list_hotspots,<br/>change_coupling, code_health_review<br/>(top files, detail)"| server
+    review -->|"Hands tests to ai-code-test-gaps<br/>and review to ai-code-validator,<br/>if installed"| toolkit
+    triage -->|"Points to pytest and<br/>ai-code-test-gaps, if installed"| toolkit
+
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef container fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef component fill:#85bbf0,stroke:#5d82a8,color:#000000
+    classDef external fill:#999999,stroke:#6b6b6b,color:#ffffff
 ```
+
+| Key | Meaning |
+|---|---|
+| Dark blue, rounded ends | Person |
+| Light blue | A command or skill file in the plugin |
+| Mid blue | The codehealth MCP server |
+| Grey | Another plugin, outside code-health |
+| Box with a `System:` label | The code-health plugin |
 
 - [`skills/code-health-review/SKILL.md`](../skills/code-health-review/SKILL.md) runs `delta_review`, drills into the worst failed or warned files with `code_health_review` and `detail`, writes one line per decline (function, metric before and after, why it matters, one fix from its smell-to-fix table), and hands missing tests to `python-dev-toolkit`. It suggests fixes and changes code only when asked.
 - [`skills/hotspot-triage/SKILL.md`](../skills/hotspot-triage/SKILL.md) gathers hotspots, coupling and detailed reviews of the top files, then picks three targets weighing rank, trend, coupling across modules and missing tests, says what to leave alone, and recommends which target to start with.
@@ -836,25 +1038,37 @@ The plugin depends on `python-dev-toolkit` only by reference: the skills mention
 98 tests run with `uv run pytest` in `server/`, plus `ty check` with every rule an error and ruff, all in CI (the `codehealth` job in `.github/workflows/checks.yml`, which also checks that this document is current).
 
 ```mermaid
-flowchart LR
-    subgraph Pure["Pure functions"]
-        TA["test_analyzer.py<br/>metrics, smells, boundaries, bands"]
-        TGL["test_globs.py"]
-        TPL["test_git.py: parse_log"]
-        TCF["test_config.py: gate_is_fail and the older gate"]
+flowchart TB
+    accTitle: Which tests check which layer, and what each runs over
+    accDescr: Pure functions are tested directly, the core over in-memory fakes and over throwaway git repos, and the front doors through the real MCP server and CLI.
+
+    subgraph pure["Layer: Pure functions"]
+        TA["test_analyzer.py<br/>[Test: pytest]<br/>metrics, smells, boundaries, bands"]
+        TGL["test_globs.py, test_git.py<br/>[Test: pytest]<br/>globs, parse_log"]
+        TCF["test_config.py<br/>[Test: pytest]<br/>gate_is_fail and the older gate"]
     end
-    subgraph Fakes["Core over in-memory fakes"]
-        FH["FakeHistory + FakeCache"] --> TAN["test_analysis.py<br/>compare_file, hotspots, coupling"]
+    subgraph fakes["Layer: Core over in-memory fakes"]
+        FH["FakeHistory + FakeCache<br/>[Fixture: fakes.py]<br/>Hand-built commits"]
+        TAN["test_analysis.py<br/>[Test: pytest]<br/>compare_file, hotspots, coupling"]
     end
-    subgraph RealGit["Core over real git"]
-        RP["Repo fixture: git init in tmp,<br/>fixed clock, isolated cache dir"] --> TAG["test_analysis.py, test_git.py<br/>delta on worktree / staged / refs"]
+    subgraph realgit["Layer: Core over real git"]
+        RP["Repo fixture<br/>[Fixture: conftest.py]<br/>git init in tmp, fixed clock,<br/>isolated cache dir"]
+        TAG["test_analysis.py, test_git.py<br/>[Test: pytest]<br/>delta on worktree, staged, refs"]
     end
-    subgraph Doors["Front doors"]
-        MC["in-memory mcp.Client(mcp)"] --> TS["test_server.py"]
-        TC["test_cli.py: exit codes, formats"]
-        TE["test_edge_cases.py: regressions"]
-        BDD["delta.feature + test_delta_feature.py"]
+    subgraph doors["Layer: Front doors"]
+        MC["mcp.Client(mcp)<br/>[Fixture: MCP SDK, in memory]<br/>Drives the real server"]
+        TS["test_server.py<br/>[Test: pytest]<br/>tool list, calls, errors"]
+        TC["test_cli.py<br/>[Test: pytest]<br/>exit codes, formats"]
+        TE["test_edge_cases.py<br/>[Test: pytest]<br/>regressions"]
+        BDD["delta.feature<br/>[Test: pytest-bdd]<br/>the delta's contract"]
     end
+
+    FH -->|"Stands in for git and SQLite"| TAN
+    RP -->|"Creates throwaway repos for"| TAG
+    MC -->|"Calls the tools for"| TS
+    pure ~~~ fakes
+    fakes ~~~ realgit
+    realgit ~~~ doors
 ```
 
 - [`server/tests/fakes.py::30`](../server/tests/fakes.py#L30) and [`server/tests/fakes.py::10`](../server/tests/fakes.py#L10) implement the protocols in memory, so hotspot ranking, rename following, bulk skipping, trends and coupling percentages are tested with hand-built commit lists. `FakeCache` counts hits, which is how the cache is tested.
@@ -935,4 +1149,4 @@ python plugins/code-health/docs/build_architecture.py          # rebuild ARCHITE
 python plugins/code-health/docs/build_architecture.py --check  # what CI runs
 ```
 
-The build stops, listing every problem, when a referenced file is gone, a piece of code is no longer found, or it now matches more than one line. CI runs `--check` in the `codehealth` job, so a code change that moves a referenced line fails until the document is rebuilt and committed. Mermaid diagrams are not rendered in CI; preview a changed diagram on GitHub or with `npx @mermaid-js/mermaid-cli` before merging.
+The build stops, listing every problem, when a referenced file is gone, a piece of code is no longer found, or it now matches more than one line. CI runs `--check` in the `codehealth` job, so a code change that moves a referenced line fails until the document is rebuilt and committed. The repository's `diagrams` CI job checks this document's Mermaid diagrams with python-dev-toolkit's `hooks/diagram_check.py --render` and fails on an error, such as a diagram too wide to read; run `python3 hooks/diagram_check.py check --render plugins/code-health/docs/ARCHITECTURE.src.md` from the repository root with the `mermaid` 13.0.0 CLI before pushing a changed one.
