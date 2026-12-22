@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 EXTENSIONS = {".md", ".mdx", ".mmd"}
-SKIP_DIRS = {".git", "node_modules"}
+SKIP_DIRS = {".git", "node_modules", ".venv"}
 MAX_BYTES = 1_000_000
 COLUMN_PX = 900
 MIN_TEXT_PX = 12.0

@@ -71,7 +71,10 @@ plugins/dev-blog/
 Scripted checks live in the hook, judgment lives in the subagent, and the tell catalog lives in one file that both the editing skill and the hook read.
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: How dev-blog turns a request into a checked post
+    accDescr: The six steps from the author's request to a pull request, with the save hook and the reader subagent sending a draft back when it fails a check.
+
     A[Author asks for a post] --> W[writing-tech-posts]
     W -->|1. intake| Q[Thesis, reader, post type]
     Q -->|2. brief and outline| OK{Author approves?}

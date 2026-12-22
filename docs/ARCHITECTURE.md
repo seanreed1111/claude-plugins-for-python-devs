@@ -40,44 +40,95 @@
 
 There is no server and no build step. Claude Code reads the plugin's files from its plugin cache: skill descriptions decide when Claude loads a skill, the agent file defines a subagent Claude can start, and `hooks.json` tells Claude Code to run `gate.py` at seven points in a session. `gate.py` is the main executable code, and it uses only the standard library; the mod ([`hooks/register.mjs`](../hooks/register.mjs)) is a few dozen lines of JavaScript that Claude Code loads in-process and that hands every decision to `gate.py`. Everything it runs against a project (ruff, ty, pytest, git, gitleaks) is the project's own copy or one already on `PATH`; it never installs anything.
 
+### Context: what is around the plugin
+
 ```mermaid
-flowchart LR
-    subgraph CC["Claude Code session"]
-        Model["Claude"]
-        Events["Hook events<br/>SessionStart, SubagentStart, SubagentStop,<br/>PostToolUse Edit or Write, Stop,<br/>PreToolUse MCP or Bash, UserPromptExpansion"]
-        Sub["Subagent<br/>ai-code-validator"]
-    end
+flowchart TB
+    accTitle: System context diagram for python-dev-toolkit
+    accDescr: Who uses the python-dev-toolkit plugin, the Claude Code host that runs it, and the folders and services the plugin reads and writes.
 
-    subgraph Plugin["python-dev-toolkit (repo root)"]
-        Manifest[".claude-plugin/plugin.json"]
-        Skills["skills/*/SKILL.md<br/>17 skills + templates"]
-        Agent["agents/ai-code-validator.md"]
-        HooksJSON["hooks/hooks.json"]
-        Gate["hooks/gate.py<br/>context, edit, stop,<br/>approve, secret-scan,<br/>session-allow, session-prompt"]
-        Mod["hooks/register.mjs<br/>mod: tool.check"]
-        Approved["hooks/approved-mcp-servers.json"]
-        Rules["hooks/standing-rules.md"]
-    end
+    user(["Developer<br/>[Person]<br/>Asks Claude for work,<br/>answers prompts"]):::person
+    market["Marketplace repo<br/>[External system: GitHub]<br/>The plugin's files at main"]:::external
+    cc["Claude Code<br/>[External system: CLI]<br/>Runs the model, hooks<br/>and mods"]:::external
+    toolkit["python-dev-toolkit<br/>[Software system]<br/>Skills, a reviewer agent,<br/>hooks and a mod"]:::system
+    project[("The user's project<br/>[External: git repo]<br/>Code, tests, .venv,<br/>.claude/settings*.json")]:::external
+    data[("Plugin data folder<br/>[External: CLAUDE_PLUGIN_DATA]<br/>Per-session state")]:::external
+    pypi["PyPI<br/>[External system]<br/>Package metadata"]:::external
 
-    Project[("The user's project<br/>.venv, tests, git,<br/>.claude/settings*.json")]
-    Data[("CLAUDE_PLUGIN_DATA/gate/<br/>per-session state")]
+    user -->|"Asks for work, answers prompts"| cc
+    cc -->|"Installs from, git over HTTPS"| market
+    cc -->|"Loads skills, runs hooks<br/>and the mod"| toolkit
+    toolkit -->|"Answers with context,<br/>blocks and decisions"| cc
+    toolkit -->|"Runs ruff, ty, pytest,<br/>git, gitleaks in"| project
+    toolkit -->|"Keeps edits, reviews<br/>and grants in"| data
+    toolkit -->|"Looks up new<br/>dependencies, HTTPS"| pypi
 
-    Skills -- "loaded when a request<br/>matches a description" --> Model
-    Agent -- "defines" --> Sub
-    Events --> HooksJSON
-    HooksJSON -- "python3 gate.py mode" --> Gate
-    Gate -- "reads" --> Rules
-    Gate -- "reads" --> Approved
-    Gate -- "additionalContext,<br/>stderr on exit 2,<br/>decision block" --> Model
-    Gate -- "ruff, ty, pytest,<br/>git, gitleaks" --> Project
-    Gate <--> Data
-    HooksJSON -- "modules" --> Mod
-    Mod -- "python3 gate.py session-prompt" --> Gate
-    Mod -- "Yes / Yes, for this session / No" --> Model
-    Model -- "starts when the Stop<br/>hook asks" --> Sub
-    Sub -- "reads" --> Skills
-    Sub -- "runs tests, ruff, ty" --> Project
+    classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+    classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
+    classDef external fill:#999999,stroke:#6b6b6b,color:#ffffff
 ```
+
+| Key | Meaning |
+|---|---|
+| Dark blue, rounded ends | Person |
+| Blue | The plugin, as one box |
+| Grey | Outside the plugin: the host, a service or a folder it doesn't own |
+| Grey cylinder | A folder of files the plugin reads or writes |
+
+The plugin never runs on its own. Claude Code loads it and starts every hook, and the plugin answers only through what its hooks and its mod return. Outside itself it touches only the user's project, the data folder Claude Code gives it, and PyPI, which `gate.py validate` asks about newly added dependencies.
+
+### Containers: what is inside the plugin
+
+```mermaid
+flowchart TB
+    accTitle: Container diagram for python-dev-toolkit
+    accDescr: The parts inside the plugin, how Claude Code starts each one, and what gate.py reads, runs and writes.
+
+    cc["Claude Code<br/>[External system: CLI]<br/>Runs the model, hooks<br/>and mods"]:::external
+
+    subgraph toolkit["System: python-dev-toolkit"]
+        skills["Skills<br/>[Container: 17 SKILL.md]<br/>Guidance, plus templates"]:::container
+        agent["ai-code-validator<br/>[Container: subagent .md]<br/>Read-only reviewer"]:::container
+        manifest["hooks.json<br/>[Container: JSON manifest]<br/>7 events to gate.py modes"]:::container
+        mod["register.mjs<br/>[Container: JavaScript mod]<br/>Asks Yes, for this session"]:::container
+        gate["gate.py<br/>[Container: Python 3, stdlib]<br/>Every hook mode"]:::container
+        scans["script_scan.py,<br/>diagram_check.py<br/>[Container: Python modules]<br/>Script and diagram checks"]:::container
+        rules[("standing-rules.md<br/>[Container: Markdown]<br/>The user's rules")]:::datastore
+        approved[("approved-mcp-servers.json<br/>[Container: JSON]<br/>MCP tools that skip<br/>the prompt")]:::datastore
+    end
+
+    project[("The user's project<br/>[External: git repo]<br/>Code, tests, settings")]:::external
+    data[("Plugin data folder<br/>[External: CLAUDE_PLUGIN_DATA]<br/>Per-session state")]:::external
+
+    cc -->|"Loads on a<br/>matching request"| skills
+    cc -->|"Starts when the<br/>Stop hook asks"| agent
+    cc -->|"Reads events<br/>and modules"| manifest
+    cc -->|"Runs the named mode,<br/>JSON on stdin"| gate
+    cc -->|"Calls tool.check,<br/>in-process"| mod
+    mod -->|"Runs session-prompt,<br/>subprocess"| gate
+    agent -->|"Follows<br/>ai-code-test-gaps"| skills
+    agent -->|"Runs gate.py validate,<br/>Bash"| gate
+    gate -->|"Answers: context,<br/>exit 2, block, allow"| cc
+    gate -->|"Reads in<br/>context mode"| rules
+    gate -->|"Reads in<br/>approve mode"| approved
+    gate -->|"Loads for script<br/>and Markdown edits"| scans
+    gate -->|"Runs ruff, ty, pytest,<br/>git, gitleaks"| project
+    gate -->|"Writes edits,<br/>snapshots, grants"| data
+
+    classDef container fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef datastore fill:#438dd5,stroke:#2e6295,color:#ffffff
+    classDef external fill:#999999,stroke:#6b6b6b,color:#ffffff
+```
+
+| Key | Meaning |
+|---|---|
+| Mid blue | A file the plugin ships that Claude Code or `gate.py` reads or runs |
+| Mid blue cylinder | A data file `gate.py` reads |
+| Grey | Outside the plugin |
+| Grey cylinder | A folder outside the plugin that `gate.py` runs tools in or writes to |
+| Box with a `System:` label | Everything the plugin ships |
+
+`gate.py` is the one part with logic: Claude Code runs it for every hook event, the mod and the validator both call it, and it reads the rules and approval files, runs the project's tools and keeps the session state. Skills and the agent are Markdown that Claude reads, and `hooks.json` only tells Claude Code which `gate.py` mode to run for each event. Two parts are left out to keep the diagram readable: the `allow-for-session` command ([section 8](#mcp-approvals-and-session-only-allows)) and the two manifests Claude Code reads at install ([section 3](#3-how-claude-code-loads-the-plugin)).
 
 The plugin works in two ways at once:
 
@@ -119,18 +170,24 @@ The repository is both a marketplace and a plugin. [`.claude-plugin/marketplace.
 
 ```mermaid
 sequenceDiagram
+    accTitle: Dynamic diagram for installing the plugin and starting a session
+    accDescr: The steps Claude Code takes to add the marketplace, install python-dev-toolkit from the head of main, and load its parts in each new session.
+
     actor U as User
     participant CC as Claude Code
     participant GH as GitHub repo
-    participant Cache as Plugin cache
-    U->>CC: /plugin marketplace add seanreed1111/claude-plugins-for-python-devs
-    CC->>GH: read .claude-plugin/marketplace.json
-    U->>CC: /plugin install python-dev-toolkit@seanreed1111
-    CC->>GH: fetch the commit at the head of main
-    CC->>Cache: copy the plugin root, versioned by commit SHA
-    Note over CC,Cache: Each new session
-    CC->>Cache: read skill descriptions, agents, hooks/hooks.json
-    CC->>CC: register hooks with CLAUDE_PLUGIN_ROOT and CLAUDE_PLUGIN_DATA set
+    participant C as Plugin cache
+    U->>CC: /plugin marketplace add
+    Note over U,CC: seanreed1111/claude-plugins-for-python-devs
+    CC->>GH: reads marketplace.json
+    U->>CC: /plugin install
+    Note over U,CC: python-dev-toolkit@seanreed1111
+    CC->>GH: fetches main's head
+    CC->>C: copies the plugin root
+    Note over CC,C: The cache folder is versioned by commit SHA
+    Note over CC,C: Each new session
+    CC->>C: reads skills, agents, hooks.json
+    Note over CC: Registers the hooks with CLAUDE_PLUGIN_ROOT<br/>and CLAUDE_PLUGIN_DATA set
 ```
 
 Three consequences matter for the rest of this document:
@@ -178,64 +235,73 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | [`skills/postmortem-writing/SKILL.md`](../skills/postmortem-writing/SKILL.md) | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
 | [`skills/unslop/SKILL.md`](../skills/unslop/SKILL.md) | asks to unslop or tighten prose, or is about to hand over prose others will read | `references/patterns.md` | none |
 
-The skills form a small graph. Arrows mean "this skill tells Claude to follow that one" (for example [`skills/python-project-setup/SKILL.md::115`](../skills/python-project-setup/SKILL.md#L115) hands new repos to `ci-checks`):
+The skills form two small graphs, one for testing and one for project setup and docs. In both, an arrow means "this skill tells Claude to follow that one", and its label says what for (for example [`skills/python-project-setup/SKILL.md::115`](../skills/python-project-setup/SKILL.md#L115) hands new repos to `ci-checks`). Rounded boxes are not skills: the Stop hook, the validator agent and the standing rules.
 
 ```mermaid
-flowchart TD
-    setup["python-project-setup"]
-    ci["ci-checks"]
-    beads["beads-setup"]
-    http["async-http"]
-    pytest["pytest"]
-    gaps["ai-code-test-gaps"]
-    adapter["protocol-adapter"]
-    errors["structlog-errors"]
-    gherkin["gherkin-feature-files"]
-    bdd["features-with-pytest-bdd"]
-    plain["features-with-plain-pytest"]
-    inv["create-investigation"]
-    pm["postmortem-writing"]
-    arch["architecture-reference"]
-    analysis["architecture-analysis"]
-    diagrams["architecture-diagrams"]
-    rules(["standing rules"])
-    val(["agent: ai-code-validator"])
-    hook(["Stop hook"])
+flowchart TB
+    accTitle: Skill graph for the testing skills
+    accDescr: Which testing skill tells Claude to follow which other one, and how the Stop hook and the validator agent reach the ai-code-test-gaps checklist.
 
-    setup --> ci
-    setup --> beads
-    setup --> http
-    setup --> gaps
-    pytest --> http
-    pytest --> gaps
-    http --> pytest
-    gaps --> pytest
-    gaps --> http
-    gaps --> val
-    adapter --> errors
-    adapter --> pytest
-    errors --> pytest
-    gherkin --> bdd
-    gherkin --> plain
-    bdd --> gherkin
-    bdd --> pytest
-    plain --> gherkin
-    plain --> pytest
-    pytest --> gherkin
-    pytest --> bdd
-    pytest --> plain
-    hook --> val
-    arch --> ci
-    analysis --> diagrams
-    arch --> analysis
-    arch --> diagrams
-    inv --> analysis
-    inv --> diagrams
-    diagrams --> analysis
-    rules -- "names" --> arch
-    rules -- "names" --> beads
-    val -- "uses as its checklist" --> gaps
+    hook(["Stop hook"])
+    val(["ai-code-validator<br/>agent"])
+    gaps["ai-code-test-gaps<br/>the gap checklist"]
+    pytest["pytest<br/>tests, and the router"]
+    http["async-http<br/>APIs and HTTP calls"]
+    gherkin["gherkin-feature-files<br/>writes .feature files"]
+    bind["features-with-plain-pytest,<br/>features-with-pytest-bdd<br/>bind approved features"]
+    adapter["protocol-adapter<br/>typing.Protocol seams"]
+    errors["structlog-errors<br/>error codes and logs"]
+
+    hook -->|"asks Claude to start"| val
+    val -->|"uses as its checklist"| gaps
+    gaps -->|"asks for a review"| val
+    gaps -->|"for test style"| pytest
+    gaps -->|"for HTTP fixes"| http
+    pytest -->|"for gap tests"| gaps
+    pytest -->|"for HTTP tests"| http
+    http -->|"for test style"| pytest
+    pytest -->|"for feature files"| gherkin
+    pytest -->|"to bind features"| bind
+    gherkin -->|"to bind"| bind
+    bind -->|"sends a vague<br/>scenario back"| gherkin
+    bind -->|"for test style"| pytest
+    adapter -->|"for error codes"| errors
+    adapter -->|"for fake tests"| pytest
+    errors -->|"for test style"| pytest
 ```
+
+Most arrows end at `pytest`, because the other testing skills send Claude there for test style. The review path is the top of the graph: the Stop hook or `ai-code-test-gaps` asks for the validator, and the validator uses `ai-code-test-gaps` as its checklist. The two feature-binding skills share one box because they have the same links; `features-with-plain-pytest` is the default.
+
+```mermaid
+flowchart TB
+    accTitle: Skill graph for the project setup and docs skills
+    accDescr: Which setup and documentation skill tells Claude to follow which other one, and the two skills the standing rules name.
+
+    rules(["standing rules"])
+    setup["python-project-setup<br/>new or aligned projects"]
+    ci["ci-checks<br/>GitHub Actions checks"]
+    beads["beads-setup<br/>installs bd"]
+    testing["async-http,<br/>ai-code-test-gaps<br/>testing graph above"]
+    arch["architecture-reference<br/>documents this repo's code"]
+    inv["create-investigation<br/>researched deep-dives"]
+    analysis["architecture-analysis<br/>writes the brief"]
+    diagrams["architecture-diagrams<br/>draws from the brief"]
+
+    rules -->|"names"| beads
+    rules -->|"names"| arch
+    setup -->|"for CI"| ci
+    setup -->|"for issue tracking"| beads
+    setup -->|"for HTTP code<br/>and gap tests"| testing
+    arch -->|"for the check job"| ci
+    arch -->|"for the brief"| analysis
+    arch -->|"for every diagram"| diagrams
+    inv -->|"for a brief<br/>from sources"| analysis
+    inv -->|"for every diagram"| diagrams
+    analysis -->|"hands the<br/>diagram plan to"| diagrams
+    diagrams -->|"for the brief<br/>it starts from"| analysis
+```
+
+`architecture-analysis` and `architecture-diagrams` point to each other: the analysis ends in a diagram plan, and the diagram skill starts from that brief. `postmortem-writing` and `unslop` link to no other skill, so neither graph shows them.
 
 `ai-code-test-gaps` is the hub. It holds the fourteen gaps ([`skills/ai-code-test-gaps/SKILL.md::78`](../skills/ai-code-test-gaps/SKILL.md#L78)), the automated checks, the findings-report format ([`skills/ai-code-test-gaps/SKILL.md::127`](../skills/ai-code-test-gaps/SKILL.md#L127)) and the "gap tests come first" procedure for new code ([`skills/ai-code-test-gaps/SKILL.md::68`](../skills/ai-code-test-gaps/SKILL.md#L68)). The validator agent and the hooks exist to apply that skill without anyone asking.
 
@@ -303,44 +369,63 @@ Why one script and not three: the modes share the off-switch logic, the settings
 
 ```mermaid
 sequenceDiagram
+    accTitle: Dynamic diagram for the context and edit hooks
+    accDescr: How gate.py adds the standing rules at session start and runs the project's checks after Claude edits a Python file.
+
+    participant M as Claude
     participant CC as Claude Code
     participant G as gate.py
     participant P as Project tools
-    participant D as Plugin data
-    participant M as Claude
-    CC->>G: SessionStart JSON, mode context
-    G-->>CC: additionalContext = standing-rules.md
+    CC->>G: SessionStart, mode context
+    G-->>CC: additionalContext
+    Note over G,CC: the text of standing-rules.md
     CC->>M: rules in context
     M->>CC: Edit src/pkg/mod.py
-    CC->>G: PostToolUse JSON, mode edit
-    G->>D: marker for mod.py
-    G->>P: ruff check, ruff format --check, ty check, pytest test_mod.py
+    CC->>G: PostToolUse, mode edit
+    Note over G: records a marker for mod.py<br/>in the plugin data folder
+    G->>P: ruff, ty, pytest
+    Note over G,P: ruff check, ruff format --check,<br/>ty check, pytest test_mod.py
     alt any check failed
-        G-->>CC: exit 2, failures on stderr
-        CC->>M: failures after the tool result
+        G-->>CC: exit 2, stderr
+        CC->>M: failures after the result
     else all passed or nothing to run
         G-->>CC: exit 0
     end
+```
+
+Only the edit hook feeds anything back mid-turn, and only on failure: exit 2 puts the failures in front of Claude after the tool result. A check whose tool isn't installed is skipped, so a project with no ruff or ty still gets its tests run.
+
+```mermaid
+sequenceDiagram
+    accTitle: Dynamic diagram for the Stop hook and the review it asks for
+    accDescr: How gate.py decides at Stop whether to ask Claude for an ai-code-validator review, and how the review is recorded.
+
+    participant M as Claude
+    participant CC as Claude Code
+    participant G as gate.py
+    participant D as Plugin data
     M->>CC: about to stop
     CC->>G: Stop JSON, mode stop
-    G->>D: edited files, reviewed snapshots
-    G->>P: git status for the edited files
-    alt a file changed since its review and the change is big enough
-        G-->>CC: decision block, run ai-code-validator
-        CC->>M: continue with the reason
-        M->>CC: starts ai-code-validator, fixes gaps
+    G->>D: edited, reviewed files
+    Note over G: git status for the edited files
+    alt a file changed enough since its review
+        G-->>CC: decision block
+        CC->>M: reason: run the validator
+        M->>CC: runs it, fixes gaps
         M->>CC: about to stop again
-        CC->>G: Stop JSON, stop_hook_active true
-        G->>D: write snapshots of the pending files
+        CC->>G: Stop, stop_hook_active true
+        G->>D: snapshots of pending files
         G-->>CC: exit 0
     else a validator is already running
         G-->>CC: exit 0, no block
-        CC->>G: SubagentStop JSON, mode review-stop
-        G->>D: move its snapshots to reviewed-files
+        CC->>G: SubagentStop, review-stop
+        G->>D: snapshots to reviewed-files
     else nothing to review
         G-->>CC: exit 0
     end
 ```
+
+The Stop hook blocks at most once for a state of the code. On the second Stop, `stop_hook_active` tells it Claude already acted on the block, so it records the files as reviewed and lets Claude stop; [section 12](#12-the-stop-hook-one-review-per-state-of-the-code) has the details.
 
 ### MCP approvals and session-only allows
 
@@ -350,22 +435,29 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant U as User
+    accTitle: Dynamic diagram for allowing an MCP server for one session
+    accDescr: How the allow-for-session command records a grant, and how the approve hook then lets a matching tool call run with no prompt.
+
+    actor U as User
     participant CC as Claude Code
     participant G as gate.py
-    participant D as Plugin data
     participant M as Claude
-    U->>CC: /python-dev-toolkit:allow-for-session claude.ai Linear
-    CC->>G: UserPromptExpansion JSON, mode session-allow
-    G->>D: add mcp__claude_ai_Linear__* to session-allowed-tools.json
-    G-->>CC: decision block, reason "Allowed for the rest of this session"
+    U->>CC: types the allow command
+    Note over U,CC: /python-dev-toolkit:allow-for-session<br/>claude.ai Linear
+    CC->>G: UserPromptExpansion
+    Note over G: mode session-allow adds<br/>mcp__claude_ai_Linear__* to<br/>session-allowed-tools.json
+    G-->>CC: decision block
     CC->>U: shows the reason
-    M->>CC: call mcp__claude_ai_Linear__list_issues
-    CC->>G: PreToolUse JSON, mode approve
-    G->>D: read this session's grants
+    Note over U,CC: Allowed for the rest of this session
+    M->>CC: calls a Linear tool
+    Note over M,CC: mcp__claude_ai_Linear__list_issues
+    CC->>G: PreToolUse, mode approve
+    Note over G: reads this session's grants
     G-->>CC: permissionDecision allow
     CC->>M: tool result, no prompt
 ```
+
+The grant is kept in this session's folder only, so it doesn't carry over to other sessions. The command sets `disable-model-invocation: true`, which is why only the user, never Claude, starts the first half of this flow.
 
 [SECURITY.md](../SECURITY.md) is the policy behind the list, and a test ([`tests/test_gate.py::1097`](../tests/test_gate.py#L1097)) fails when a tool name or an `always_ask` entry in the JSON file is missing from it.
 
@@ -379,30 +471,34 @@ The mod holds no policy of its own. It runs `python3 gate.py session-prompt` ([`
 
 ```mermaid
 sequenceDiagram
-    participant M as Claude
+    accTitle: Dynamic diagram for the mod's "Yes, for this session" answer
+    accDescr: How register.mjs asks the user in place of Claude Code's prompt, has gate.py record a session grant, and how Claude's next call to the same tool runs with no prompt.
+
     participant CC as Claude Code
     participant G as gate.py
     participant Mod as register.mjs
-    participant U as User
-    participant D as Plugin data
-    M->>CC: call mcp__linear__create_issue
-    CC->>G: PreToolUse JSON, mode approve
-    G-->>CC: no decision (not approved, not granted)
+    actor U as User
+    Note over CC: Claude calls<br/>mcp__linear__create_issue
+    CC->>G: PreToolUse, approve
+    G-->>CC: no decision
     CC->>Mod: tool.check
     Mod->>CC: next(e)
-    CC-->>Mod: ask, no rule, hook or ceiling
-    Mod->>G: session-prompt, action offer
-    G-->>Mod: Yes, Yes for this session, No
-    Mod->>U: Allow Claude to use mcp__linear__create_issue?
+    CC-->>Mod: ask
+    Note over Mod: no rule, hook or<br/>ceiling made it
+    Mod->>G: session-prompt, offer
+    G-->>Mod: three choices
+    Note over Mod: Yes, Yes for this<br/>session, No
+    Mod->>U: Allow this tool?
     U-->>Mod: Yes, for this session
-    Mod->>G: session-prompt, action grant
-    G->>D: add mcp__linear__create_issue to session-allowed-tools.json
+    Mod->>G: session-prompt, grant
+    Note over G: adds mcp__linear__create_issue<br/>to session-allowed-tools.json
     Mod-->>CC: allow
-    CC->>M: tool result
-    M->>CC: call mcp__linear__create_issue again
-    CC->>G: PreToolUse JSON, mode approve
-    G-->>CC: permissionDecision allow, no prompt
+    Note over CC: the tool runs, and Claude<br/>calls it again later
+    CC->>G: PreToolUse, approve
+    G-->>CC: allow, no prompt
 ```
+
+`gate.py` holds the policy and the mod only asks: the mod writes nothing itself, and on the second call to the same tool `gate.py approve` has already allowed it, so the mod passes that verdict through without asking.
 
 The mod's tests ([`tests/test_register.mjs`](../tests/test_register.mjs)) fake the mods API but run the real `gate.py`, so the answers offered and the grant written are checked end to end; CI runs them with `node --test`.
 
@@ -429,22 +525,27 @@ The config ([`skills/ci-checks/templates/gitleaks.toml`](../skills/ci-checks/tem
 
 ```mermaid
 sequenceDiagram
+    accTitle: Dynamic diagram for the secret scan before a commit
+    accDescr: How gate.py secret-scan runs gitleaks over what a git commit would take in, and stops the commit when it finds a secret.
+
     participant M as Claude
     participant CC as Claude Code
-    participant G as gate.py secret-scan
+    participant G as gate.py
     participant L as gitleaks
 
-    M->>CC: Bash "git add -A && git commit -m ..."
-    CC->>G: PreToolUse JSON
-    G->>L: git --pre-commit --staged, git --pre-commit, dir (new files)
+    M->>CC: Bash: git commit
+    Note over M,CC: git add -A && git commit -m ...
+    CC->>G: PreToolUse, secret-scan
+    G->>L: two or three scans
+    Note over G,L: git --pre-commit --staged,<br/>git --pre-commit, and dir on<br/>new files when git add runs
     alt a finding without FAKEFAKEFAKE
-        L-->>G: exit 99, JSON report (redacted)
-        G-->>CC: permissionDecision deny, file:line (rule)
-        CC-->>M: the reason, the commit doesn't run
+        L-->>G: exit 99, redacted report
+        G-->>CC: deny, file:line (rule)
+        CC-->>M: the reason, no commit
     else clean
         L-->>G: exit 0
         G-->>CC: nothing
-        CC->>CC: usual permission flow, the commit runs
+        Note over CC: usual permission flow,<br/>the commit runs
     end
 ```
 
@@ -493,22 +594,25 @@ The rules file is written as facts about the user ("The user who installed... ha
 [`hooks/gate.py::448`](../hooks/gate.py#L448) runs after every `Edit` or `Write`. It returns 0 at once unless the tool wrote a `.py` file ([`hooks/gate.py::450`](../hooks/gate.py#L450)) that exists, is inside the project and is not under a skipped folder such as `.venv`, `node_modules` or mutmut's `mutants` ([`hooks/gate.py::83`](../hooks/gate.py#L83), applied at [`hooks/gate.py::459`](../hooks/gate.py#L459)).
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: How the edit hook checks one Python edit
+    accDescr: The decisions gate.py edit makes after an Edit or Write, from which files it skips to when it feeds failures back to Claude with exit 2.
+
     A["PostToolUse: Edit or Write"] --> B{"file_path ends in .py,<br/>exists, inside project,<br/>not in a skipped folder?"}
-    B -- no --> Z0["exit 0"]
-    B -- yes --> C["record_edit: marker file<br/>for this session"]
+    B -->|"no"| Z0["exit 0"]
+    B -->|"yes"| C["record_edit: marker file<br/>for this session"]
     C --> D{"ruff found?<br/>.venv then PATH"}
-    D -- yes --> D1["ruff check --output-format concise<br/>ruff format --check"]
-    D -- no --> E
+    D -->|"yes"| D1["ruff check --output-format concise<br/>ruff format --check"]
+    D -->|"no"| E
     D1 --> E{"ty found?"}
-    E -- yes --> E1["ty check file"]
-    E -- no --> F
+    E -->|"yes"| E1["ty check file"]
+    E -->|"no"| F
     E1 --> F{"tests_for finds tests<br/>and python or python3 found?"}
-    F -- yes --> F1["python -m pytest -q -x<br/>on those test files"]
-    F -- no --> G
+    F -->|"yes"| F1["python -m pytest -q -x<br/>on those test files"]
+    F -->|"no"| G
     F1 --> G{"any failures?"}
-    G -- no --> Z1["exit 0"]
-    G -- yes --> Z2["exit 2, failures on stderr"]
+    G -->|"no"| Z0
+    G -->|"yes"| Z2["exit 2, failures on stderr"]
 ```
 
 The pieces:
@@ -527,19 +631,22 @@ Subprocesses run with fixed tool paths, file paths as the only arguments, and no
 An `Edit` or `Write` of a `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` file goes to [`hooks/gate.py::584`](../hooks/gate.py#L584) instead of `edit`. It loads [`hooks/script_scan.py`](../hooks/script_scan.py) by file path ([`hooks/gate.py::530`](../hooks/gate.py#L530)), so the scanner is one stdlib-only module that both the hook and CI run, and its rules from [`hooks/script-danger-rules.toml`](../hooks/script-danger-rules.toml).
 
 ```mermaid
-flowchart TD
+flowchart TB
+    accTitle: How the dangerous-code scan checks one script edit
+    accDescr: The steps gate.py edit_script and script_scan.py take after an edit of a shell or PowerShell script, and which findings block Claude.
+
     A["PostToolUse: Edit or Write<br/>of a .sh .bash .ps1 .psm1 .psd1"] --> B{"PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN<br/>= true?"}
-    B -- yes --> Z0["exit 0"]
-    B -- no --> C["decode: UTF-16 or UTF-8 BOM, else UTF-8"]
+    B -->|"yes"| Z0["exit 0"]
+    B -->|"no"| C["decode: UTF-16 or UTF-8 BOM, else UTF-8"]
     C --> D["suppressions: allow[ID] reason<br/>on the line or the line above"]
     D --> E["raw rules on each physical line"]
     D --> F["logical lines: comments dropped,<br/>continuations joined;<br/>PowerShell normalized"]
     F --> G["normalized rules on each logical line"]
     E --> H{"worst unsuppressed finding"}
     G --> H
-    H -- "high or critical" --> Z2["exit 2: findings and<br/>linter warnings on stderr"]
-    H -- "medium, or linter warnings" --> Z1["exit 0 with additionalContext"]
-    H -- none --> Z3["exit 0"]
+    H -->|"high or critical"| Z2["exit 2: findings and<br/>linter warnings on stderr"]
+    H -->|"medium, or linter warnings"| Z1["exit 0 with additionalContext"]
+    H -->|"none"| Z0
 ```
 
 - **Rules are data.** Each `[[rule]]` has an id (`SH001` to `SH013`, `PS001` to `PS013`), a shell, a severity (`medium`, `high`, `critical`), a stage and a Python regex. [`hooks/script_scan.py::93`](../hooks/script_scan.py#L93) refuses the whole file, with exit 2 from the hook and the CLI, when an entry has an unknown shell, severity or stage, a malformed id, a regex that doesn't compile, or the same id and pattern twice. Two entries may share an id with different patterns and severities (`SH002`, `PS006`: deleting `/` is critical, deleting an unguarded `$VAR/` is high).
@@ -581,19 +688,22 @@ Then it prints a block decision ({{hooks/gate.py|print(json.dumps({"decision": "
 
 ```mermaid
 stateDiagram-v2
+    accTitle: State diagram for one session's Stop review
+    accDescr: The states the Stop hook moves a session through, from no edits to a recorded review, and which events move it.
+
     [*] --> NoEdits
-    NoEdits --> Edited: Edit or Write of a .py file
-    Edited --> Committed: files match HEAD again
+    NoEdits --> Edited: .py edited
+    Edited --> Committed: files match HEAD
     Committed --> Edited: edited again
-    Edited --> Blocked: Stop, pending and big enough
-    Blocked --> Reviewed: Stop again with stop_hook_active
+    Edited --> Blocked: Stop, pending, big enough
+    Blocked --> Reviewed: Stop with stop_hook_active
     Edited --> InFlight: validator starts
     Blocked --> InFlight: validator starts
-    InFlight --> Reviewed: validator stops with a report
-    InFlight --> Edited: validator ends without a report
-    InFlight --> InFlight: Stop, allowed without a block
+    InFlight --> Reviewed: stops with a report
+    InFlight --> Edited: ends with no report
+    InFlight --> InFlight: Stop allowed
     Reviewed --> Edited: a reviewed file changes
-    Reviewed --> Reviewed: Stop, nothing pending, allowed
+    Reviewed --> Reviewed: Stop, nothing pending
     NoEdits --> NoEdits: Stop allowed
     Committed --> Committed: Stop allowed
 ```
@@ -636,15 +746,18 @@ The toolkit checks AI-written Python at three points, each catching what the one
 | 3. Fresh-context review | Once per state of a file, and only for changes of 5 lines or more, before Claude stops | Stop hook + validator agent | Weak oracles, mocked-away behaviour, invented APIs, edited tests, spec drift | One subagent run per changed state |
 
 ```mermaid
-flowchart LR
+flowchart TB
+    accTitle: The three layers of validation in one change
+    accDescr: Where each layer of validation runs while Claude turns a user request into code, and where each sends Claude back to fix it.
+
     Req["User request<br/>= the spec"] --> L1["Layer 1<br/>gap tests from the spec"]
     L1 --> Code["Claude writes code"]
     Code --> L2["Layer 2<br/>ruff, ty, module tests<br/>after each edit"]
-    L2 -- "exit 2: fix" --> Code
-    L2 --> Done{"Claude wants to stop"}
+    L2 -->|"exit 2: fix"| Code
+    L2 -->|"all pass"| Done["Claude wants to stop"]
     Done --> L3["Layer 3<br/>ai-code-validator,<br/>fresh context"]
-    L3 -- "gaps: fix" --> Code
-    L3 --> Stop["Stop, with gaps<br/>fixed or reported"]
+    L3 -->|"gaps: fix"| Code
+    L3 -->|"done"| Stop["Stop, with gaps<br/>fixed or reported"]
 ```
 
 The layers are independent: layer 2 and 3 run without the skill being loaded, and layer 1 works with the hooks off. The design choice behind layer 3 is that a model reviewing its own change in the same context tends to agree with itself; a subagent that starts with only the diff and the spec does not share that context.
@@ -669,11 +782,11 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | [`.github/workflows/checks.yml::14`](../.github/workflows/checks.yml#L14) | `ruff check` and `ruff format --check` over the repo: templates, `gate.py`, this document's builder |
 | [`.github/workflows/checks.yml::34`](../.github/workflows/checks.yml#L34) | No secrets in tracked files or history: gitleaks 8.30.1 (checked against its release checksum) scans the whole history with [`.gitleaks.toml`](../.gitleaks.toml), then [`tests/test_gitleaks_config.py`](../tests/test_gitleaks_config.py) runs the real gitleaks against built-at-runtime secrets and `FAKEFAKEFAKE` fakes |
 | [`.github/workflows/checks.yml::61`](../.github/workflows/checks.yml#L61) | The repo's workflows, the ci-checks template workflow and [`templates/github-actions/python-checks.yml`](../templates/github-actions/python-checks.yml) |
-| [`.github/workflows/checks.yml::164`](../.github/workflows/checks.yml#L164) | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
-| [`.github/workflows/checks.yml::140`](../.github/workflows/checks.yml#L140) | The tests in `tests/` (`gate.py`, the diagram checker [`tests/test_diagram_check.py`](../tests/test_diagram_check.py) and the two copies of its checklist [`tests/test_diagram_checklist_sync.py`](../tests/test_diagram_checklist_sync.py), the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
+| [`.github/workflows/checks.yml::175`](../.github/workflows/checks.yml#L175) | No `version` in any `plugin.json` or the marketplace, so the commit stays the version |
+| [`.github/workflows/checks.yml::151`](../.github/workflows/checks.yml#L151) | The tests in `tests/` (`gate.py`, the diagram checker [`tests/test_diagram_check.py`](../tests/test_diagram_check.py) and the two copies of its checklist [`tests/test_diagram_checklist_sync.py`](../tests/test_diagram_checklist_sync.py), the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
 | [`.github/workflows/checks.yml::112`](../.github/workflows/checks.yml#L112) | The dangerous-code scan over the repo's scripts with [`actions/script-scan/action.yml`](../actions/script-scan/action.yml), from the commit under test ([`.github/workflows/checks.yml::121`](../.github/workflows/checks.yml#L121)), leaving out the dangerous fixtures. Fails on high or critical findings; ShellCheck and PSScriptAnalyzer only warn |
-| [`.github/workflows/checks.yml::128`](../.github/workflows/checks.yml#L128) | The Mermaid diagrams in the two diagram skills and the checker's good fixtures pass [`hooks/diagram_check.py`](../hooks/diagram_check.py): fails on errors, prints warnings |
-| [`.github/workflows/checks.yml::153`](../.github/workflows/checks.yml#L153) | This document is current and every code reference resolves |
+| [`.github/workflows/checks.yml::131`](../.github/workflows/checks.yml#L131) | Every Mermaid diagram in the README, `docs/`, `plugins/` and `skills/` (and the checker's good fixtures) passes [`hooks/diagram_check.py`](../hooks/diagram_check.py) with `--render`, using the `mermaid` 13.0.0 CLI installed by `npm ci --ignore-scripts` from [`.github/diagram-render/package-lock.json`](../.github/diagram-render/package-lock.json) on the runner's Node. `investigations/` and the generated `ARCHITECTURE.md` copies are left out. Fails on errors, prints warnings |
+| [`.github/workflows/checks.yml::164`](../.github/workflows/checks.yml#L164) | This document is current and every code reference resolves |
 
 The `codehealth` job covers the other plugin only. The [`.github/workflows/checks.yml::97`](../.github/workflows/checks.yml#L97) job runs `code-health`'s CI action on this repo's own changes, from the commit under test ([`.github/workflows/checks.yml::107`](../.github/workflows/checks.yml#L107)), in warn mode: it reports in the job summary and never fails the run. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
 
@@ -769,7 +882,7 @@ python3 docs/build_architecture.py          # rebuild docs/ARCHITECTURE.md
 python3 docs/build_architecture.py --check  # what CI runs
 ```
 
-The build stops, listing every problem, when a referenced file is gone, a piece of text is no longer found, or it now matches more than one line. CI runs `--check` in the `toolkit-architecture` job, so a change that moves a referenced line fails until the document is rebuilt and committed. Mermaid diagrams are not rendered in CI; preview a changed diagram on GitHub or with `npx @mermaid-js/mermaid-cli` before merging.
+The build stops, listing every problem, when a referenced file is gone, a piece of text is no longer found, or it now matches more than one line. CI runs `--check` in the `toolkit-architecture` job, so a change that moves a referenced line fails until the document is rebuilt and committed. The `diagrams` CI job checks this document's Mermaid diagrams with `hooks/diagram_check.py --render` and fails on an error, such as a diagram too wide to read; run `python3 hooks/diagram_check.py check --render docs/ARCHITECTURE.src.md` with the `mermaid` 13.0.0 CLI before pushing a changed one.
 
 The builder is a copy of `code-health`'s ([`plugins/code-health/docs/build_architecture.py`](../plugins/code-health/docs/build_architecture.py)) with only the root folder and command paths changed, so both documents use the same reference syntax.
 

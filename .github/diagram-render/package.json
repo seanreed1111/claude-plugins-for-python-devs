@@ -1,0 +1,9 @@
+{
+  "name": "diagram-render",
+  "private": true,
+  "description": "Pins the mermaid CLI that CI's diagrams job renders with (hooks/diagram_check.py --render).",
+  "license": "MIT",
+  "dependencies": {
+    "mermaid": "13.0.0"
+  }
+}
