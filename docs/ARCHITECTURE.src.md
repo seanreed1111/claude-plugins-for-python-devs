@@ -1,6 +1,6 @@
 # python-dev-toolkit architecture reference
 
-`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: fifteen skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run (including a gitleaks scan before every `git commit` Claude runs), one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ({{SECURITY.md}}) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
+`python-dev-toolkit` is a Claude Code plugin that gives every Python project the same conventions and the same safety net. It is made of plain files that Claude Code reads: seventeen skills, one subagent, one command only the user can run, seven hook events and one standard-library script that the hooks run (including a gitleaks scan before every `git commit` Claude runs), one mod (a small JavaScript module) that offers "Yes, for this session" at the permission prompt, plus a security policy ({{SECURITY.md}}) for the MCP tools it approves. This document explains how those parts load, when each one runs, what state they keep and how they hand work to each other, so that a person or an agent can find their way around, change a part safely and add new ones.
 
 **Covers:** the plugin at the commit that last changed this file (the plugin has no version number; see [section 3](#3-how-claude-code-loads-the-plugin)). The separate `code-health` plugin in the same repository has its own reference, [`plugins/code-health/docs/ARCHITECTURE.md`](../plugins/code-health/docs/ARCHITECTURE.md).
 
@@ -47,7 +47,7 @@ flowchart LR
 
     subgraph Plugin["python-dev-toolkit (repo root)"]
         Manifest[".claude-plugin/plugin.json"]
-        Skills["skills/*/SKILL.md<br/>15 skills + templates"]
+        Skills["skills/*/SKILL.md<br/>17 skills + templates"]
         Agent["agents/ai-code-validator.md"]
         HooksJSON["hooks/hooks.json"]
         Gate["hooks/gate.py<br/>context, edit, stop,<br/>approve, secret-scan,<br/>session-allow, session-prompt"]
@@ -89,7 +89,7 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 |---|---|---|
 | {{.claude-plugin/plugin.json}} | Plugin manifest: name, description, keywords. No `version`, on purpose | Manifest |
 | {{.claude-plugin/marketplace.json}} | This repo as the `seanreed1111` marketplace, listing `python-dev-toolkit` (source `./`), `code-health` and `dev-blog` | Manifest |
-| `skills/<name>/SKILL.md` | Nine skills; see [section 5](#5-the-skill-map) | Pull |
+| `skills/<name>/SKILL.md` | Seventeen skills; see [section 5](#5-the-skill-map) | Pull |
 | `skills/<name>/templates/` | Files a skill copies into a project | Pull |
 | {{agents/ai-code-validator.md}} | Fresh-context, read-only reviewer | Subagent |
 | {{hooks/hooks.json}} | Which events run `gate.py`, with which mode and timeout | Push |
@@ -170,6 +170,8 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | {{skills/ai-code-test-gaps/SKILL.md}} | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py`, `references/plugin-hooks.md` | `pytest`, `async-http`, the validator |
 | {{skills/create-investigation/SKILL.md}} | asks for a researched deep-dive or "how to set up X with Y" | `investigation-skeleton.md` | none |
 | {{skills/architecture-reference/SKILL.md}} | asks for an architecture reference, ARCHITECTURE.md or deep dive of the repository's own code | `build_architecture.py`, `ARCHITECTURE.src.md` | `create-investigation` (for topics outside the repo), `ci-checks` (for the check job) |
+| {{skills/architecture-analysis/SKILL.md}} | asks how a system is structured, or is about to draw an architecture diagram or write an architecture reference, investigation or plan | `architecture-brief.md` | `architecture-diagrams` (to draw from the brief's diagram plan) |
+| {{skills/architecture-diagrams/SKILL.md}} | draws, fixes or reviews an architecture or other Mermaid diagram | `diagram-set.md`, `references/mermaid-recipes.md` | `architecture-analysis` (for the brief it starts from) |
 | {{skills/postmortem-writing/SKILL.md}} | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
 | {{skills/unslop/SKILL.md}} | asks to unslop or tighten prose, or is about to hand over prose others will read | `references/patterns.md` | none |
 
@@ -191,6 +193,8 @@ flowchart TD
     inv["create-investigation"]
     pm["postmortem-writing"]
     arch["architecture-reference"]
+    analysis["architecture-analysis"]
+    diagrams["architecture-diagrams"]
     rules(["standing rules"])
     val(["agent: ai-code-validator"])
     hook(["Stop hook"])
@@ -219,6 +223,8 @@ flowchart TD
     pytest --> plain
     hook --> val
     arch --> ci
+    analysis --> diagrams
+    diagrams --> analysis
     rules -- "names" --> arch
     rules -- "names" --> beads
     val -- "uses as its checklist" --> gaps
@@ -229,6 +235,8 @@ flowchart TD
 `gherkin-feature-files` writes the feature file and gets it approved. `features-with-plain-pytest` binds an approved one to plain pytest functions, which is the default; `features-with-pytest-bdd` binds it with pytest-bdd step definitions, only when the router says pytest-bdd fits and the user agrees. Both send a missing or vague scenario back. The router closes the `pytest` skill ({{skills/pytest/SKILL.md|## Which testing skill: the router}}): it says which behaviour needs no feature file at all, and when a feature is worth pytest-bdd. `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
 
 `architecture-reference` documents the repository's own code, where `create-investigation` researches a topic from outside sources; each description sends the other kind of request to the other skill. It writes to `docs/` at the repository root unless the user or the project names another folder ({{skills/architecture-reference/SKILL.md|## 1. Where it goes}}), and a standing rule names it, so the user's rule for architecture references holds even when a request doesn't match its description ([section 10](#10-standing-rules-the-context-hook)). It ships a general copy of this document's builder ({{skills/architecture-reference/templates/build_architecture.py}}), which projects add with a CI job, so their references get the same guarantee as this one ({{skills/architecture-reference/SKILL.md|## 2. Make the line numbers stay right}}).
+
+`architecture-analysis` and `architecture-diagrams` split thinking from drawing. The analysis skill writes an architecture brief: the reader's questions, the parts and boundaries by kind, the key flows and what shapes the design, each fact with evidence, ending in a diagram plan ({{skills/architecture-analysis/SKILL.md|## 7. Write the diagram plan}}). The diagram skill starts from that brief, draws from tested Mermaid recipes ({{skills/architecture-diagrams/references/mermaid-recipes.md}}) and keeps a readability checklist between two marker comments ({{skills/architecture-diagrams/SKILL.md|<!-- diagram-checklist:start -->}}), so a diagram is both meaningful and large enough to read on GitHub.
 
 ## 6. Templates
 
