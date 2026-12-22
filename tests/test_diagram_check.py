@@ -267,6 +267,13 @@ class Render(unittest.TestCase):
         found = check.check_text(text, "x.md", render_cli=MERMAID)
         self.assertIn("DG101", rules(found))
 
+    def test_a_gantt_chart_is_not_measured(self) -> None:
+        tasks = "\n".join(
+            f"    Task number {i} :t{i}, 2030-01-{i + 1:02d}, 3d" for i in range(8)
+        )
+        text = md("gantt\n" + TITLE + "    dateFormat YYYY-MM-DD\n" + tasks)
+        self.assertEqual(rules(check.check_text(text, "x.md", render_cli=MERMAID)), [])
+
     def test_a_syntax_error_does_not_render(self) -> None:
         text = md("flowchart TB\n" + TITLE + '    a["unclosed --> b')
         found = check.check_text(text, "x.md", render_cli=MERMAID)

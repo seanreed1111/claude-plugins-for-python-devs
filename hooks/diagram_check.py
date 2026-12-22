@@ -746,6 +746,10 @@ def check_text(
         found = check_block(block)
         if render_cli:
             found += render_block(block, render_cli, column_px)
+            if diagram_type(block)[0] == "gantt":
+                # A gantt chart is drawn to the width of its column, so its rendered width
+                # says nothing about how small its text will be.
+                found = [f for f in found if f.rule != "DG101"]
         for finding in found:
             reason = allowed.get(finding.rule)
             if reason:
