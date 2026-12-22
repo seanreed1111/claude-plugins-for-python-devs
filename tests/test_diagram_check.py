@@ -222,7 +222,8 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(run("check", str(FIXTURES / "bad" / "DG009.md"))[0], 0)
         code, out, _ = run("check", str(FIXTURES / "bad"))
         self.assertEqual(code, 1)
-        self.assertEqual(len(out.splitlines()), 13)
+        findings = [line for line in out.splitlines() if not line.startswith("::")]
+        self.assertEqual(len(findings), 13)  # GitHub Actions adds "::" annotation lines
         self.assertEqual(run("check", str(FIXTURES / "missing"))[0], 2)
         self.assertEqual(run("check", str(CHECKER))[0], 2)
         self.assertEqual(run()[0], 2)
