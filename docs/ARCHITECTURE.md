@@ -1,5 +1,5 @@
 <!-- Generated from ARCHITECTURE.src.md by build_architecture.py. Edit the source, then run
-     python docs/build_architecture.py -->
+     python3 docs/build_architecture.py -->
 
 # python-dev-toolkit architecture reference
 
@@ -154,7 +154,7 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | [`SECURITY.md`](../SECURITY.md) | The security policy: the approved list and why, how approvals and session-only allows work, how to report a problem | Docs |
 | [`hooks/standing-rules.md`](../hooks/standing-rules.md) | The user's standing rules, added to every session and subagent | Push |
 | [`tests/test_gate.py`](../tests/test_gate.py) | Tests for `gate.py`, standard library only | Repo tooling |
-| [`tests/test_architecture_builder.py`](../tests/test_architecture_builder.py) | Tests for the `architecture-reference` skill's builder template, standard library only | Repo tooling |
+| [`tests/test_architecture_builder.py`](../tests/test_architecture_builder.py) | Tests for the `architecture-reference` skill's builder template, standard library only, and that `docs/build_architecture.py` is an exact copy of it | Repo tooling |
 | [`tests/test_code_health_action.py`](../tests/test_code_health_action.py) | Tests for `code-health`'s CI action and for the two workflow templates sharing one pin | Repo tooling |
 | [`tests/test_dev_blog_check_post.py`](../tests/test_dev_blog_check_post.py) | Tests for `dev-blog`'s save hook script, standard library only | Repo tooling |
 | [`tests/test_skill_shape.py`](../tests/test_skill_shape.py) | Mechanical checks on every skill's shape: name, description, Quick path, length, named files | Repo tooling |
@@ -163,7 +163,8 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | [`templates/github-actions/python-checks.yml`](../templates/github-actions/python-checks.yml) | A workflow anyone can copy into their own repo: code-health in warn mode, ruff, zizmor | Template |
 | [`ruff.toml`](../ruff.toml) | Ruff settings for the templates and scripts in this repo | Repo tooling |
 | [`.github/workflows/checks.yml`](../.github/workflows/checks.yml) | CI for the whole repository, all three plugins | Repo tooling |
-| [`docs/ARCHITECTURE.src.md`](../docs/ARCHITECTURE.src.md), [`docs/build_architecture.py`](../docs/build_architecture.py) | This document's source and its builder | Docs |
+| [`docs/ARCHITECTURE.src.md`](ARCHITECTURE.src.md), [`docs/build_architecture.py`](build_architecture.py) | This document's source and its builder | Docs |
+| [`docs/writing-skills-for-weak-agents.src.md`](writing-skills-for-weak-agents.src.md) | The guidelines for writing skills a weak coding agent can follow, built by the same builder | Docs |
 | `plugins/code-health/` | The separate `code-health` plugin; see [section 15](#15-how-it-works-with-code-health) | Other plugin |
 | `plugins/dev-blog/` | The separate `dev-blog` plugin for writing blog posts; shares no code or hooks with this one, and its [README](../plugins/dev-blog/README.md) explains it | Other plugin |
 
@@ -205,7 +206,7 @@ Because the plugin root is the repository root, the cached copy can also contain
 
 A skill is one `SKILL.md` with YAML frontmatter. Claude sees only the `name` and `description` of every installed skill up front, and loads the body when a request matches the description. So the description is the trigger, and each one leads with "Use when..." followed by the situations, in the words a user would say. For example, [`skills/async-http/SKILL.md::3`](../skills/async-http/SKILL.md#L3) lists building an API, calling a service, scraping a URL and "code still uses requests".
 
-The toolkit's own skills share one shape, which is a convention rather than code (`postmortem-writing`, copied from another repository, keeps its own, with a "Procedure for agents" section added on top). Keep it when adding a skill:
+The toolkit's own skills share one shape, which is a convention rather than code (`postmortem-writing`, copied from another repository, keeps its own, with a "Procedure for agents" section added on top). Keep it when adding a skill; [Writing skills for weak coding agents](writing-skills-for-weak-agents.md) explains why each part is there and how to write one:
 
 1. **"Read the project first" is section 0.** The skill reads the project's `pyproject.toml`, `CLAUDE.md` and existing code before acting, and says the project's own rules win. Example: [`skills/pytest/SKILL.md::30`](../skills/pytest/SKILL.md#L30). This is how one generic plugin serves many projects: project specifics live in each project's `CLAUDE.md` and `.claude/skills/`, never in the toolkit.
 2. **Numbered steps or a checklist**, then a **"Check before you finish"** section with the commands to run (for example [`skills/pytest/SKILL.md::153`](../skills/pytest/SKILL.md#L153)).
@@ -793,13 +794,13 @@ So `code-health` measures structure, and `python-dev-toolkit` judges tests. Eith
 | [`.github/workflows/checks.yml::151`](../.github/workflows/checks.yml#L151) | The tests in `tests/` (`gate.py`, the diagram checker [`tests/test_diagram_check.py`](../tests/test_diagram_check.py) and the two copies of its checklist [`tests/test_diagram_checklist_sync.py`](../tests/test_diagram_checklist_sync.py), the skill shape [`tests/test_skill_shape.py`](../tests/test_skill_shape.py), the skill evals' runner [`tests/test_evals.py`](../tests/test_evals.py), the `architecture-reference` builder template, `code-health`'s CI action report, the two workflow templates pinning the same commit, and `dev-blog`'s save hook script), run with `unittest` so they need nothing installed |
 | [`.github/workflows/checks.yml::112`](../.github/workflows/checks.yml#L112) | The dangerous-code scan over the repo's scripts with [`actions/script-scan/action.yml`](../actions/script-scan/action.yml), from the commit under test ([`.github/workflows/checks.yml::121`](../.github/workflows/checks.yml#L121)), leaving out the dangerous fixtures. Fails on high or critical findings; ShellCheck and PSScriptAnalyzer only warn |
 | [`.github/workflows/checks.yml::131`](../.github/workflows/checks.yml#L131) | Every Mermaid diagram in the README, `docs/`, `plugins/` and `skills/` (and the checker's good fixtures) passes [`hooks/diagram_check.py`](../hooks/diagram_check.py) with `--render`, using the `mermaid` 13.0.0 CLI installed by `npm ci --ignore-scripts` from [`.github/diagram-render/package-lock.json`](../.github/diagram-render/package-lock.json) on the runner's Node. `investigations/` and the generated `ARCHITECTURE.md` copies are left out. Fails on errors, prints warnings |
-| [`.github/workflows/checks.yml::164`](../.github/workflows/checks.yml#L164) | This document is current and every code reference resolves |
+| [`.github/workflows/checks.yml::164`](../.github/workflows/checks.yml#L164) | This document and the skill-writing guidelines are current, every code reference resolves, and every contents entry points at a heading |
 
 The `codehealth` job covers the other plugin only. The [`.github/workflows/checks.yml::97`](../.github/workflows/checks.yml#L97) job runs `code-health`'s CI action on this repo's own changes, from the commit under test ([`.github/workflows/checks.yml::107`](../.github/workflows/checks.yml#L107)), in warn mode: it reports in the job summary and never fails the run. The `hooks` job runs `gate.py` as Claude Code does, with hook JSON on stdin and a `PATH` holding only stand-in tools, so far for how the edit hook finds Python. Other hook behaviour is still tested by piping sample payloads into `gate.py` before pushing, as the README says, and the separate `claude-plugin-sandbox` repository holds scenario runs for a signed-in Claude Code.
 
 ## 17. Extending the toolkit
 
-**Add a skill.** Create `skills/<name>/SKILL.md` with `name` and a `description` that leads with "Use when..." and the user's words. Follow the shape in [section 4](#4-skills-how-they-trigger-and-the-shape-they-share): read the project first, steps, check before you finish, dos and don'ts, versions. Put copyable files in `templates/` and reference them with `${CLAUDE_PLUGIN_ROOT}`. Then add it to the README's skill table, the descriptions in `plugin.json` and `marketplace.json`, any skill that should point to it, and [section 5](#5-the-skill-map) of this document. Run `claude plugin validate .`.
+**Add a skill.** Read [Writing skills for weak coding agents](writing-skills-for-weak-agents.md) first, and run its pre-ship checklist before you merge. Create `skills/<name>/SKILL.md` with `name` and a `description` that leads with "Use when..." and the user's words. Follow the shape in [section 4](#4-skills-how-they-trigger-and-the-shape-they-share): read the project first, steps, check before you finish, dos and don'ts, versions. Put copyable files in `templates/` and reference them with `${CLAUDE_PLUGIN_ROOT}`. Then add it to the README's skill table, the descriptions in `plugin.json` and `marketplace.json`, any skill that should point to it, and [section 5](#5-the-skill-map) of this document. Run `claude plugin validate .`.
 
 **Add a standing rule.** Add a bullet to [`hooks/standing-rules.md`](../hooks/standing-rules.md), worded as a fact about the user. Keep the file short, since it is added to every session and every subagent. If the rule shapes what a skill produces, also write it into that skill, so it holds when `PYTHON_DEV_TOOLKIT_RULES` is off.
 
@@ -882,29 +883,22 @@ When you change behaviour, keep these in step: the README's skill and hooks tabl
 
 ## 20. Keeping this document accurate
 
-`ARCHITECTURE.md` is generated; edit [`docs/ARCHITECTURE.src.md`](../docs/ARCHITECTURE.src.md) and rebuild. In the source, a code reference names a file and a piece of text on the line it should point to, rather than a line number, and [`docs/build_architecture.py`](../docs/build_architecture.py) turns each one into a `path::line` link. Its docstring gives the exact syntax.
+`ARCHITECTURE.md` is generated; edit [`docs/ARCHITECTURE.src.md`](ARCHITECTURE.src.md) and rebuild. The same holds for `writing-skills-for-weak-agents.md` and its source, [`docs/writing-skills-for-weak-agents.src.md`](writing-skills-for-weak-agents.src.md). In the source, a code reference names a file and a piece of text on the line it should point to, rather than a line number, and [`docs/build_architecture.py`](build_architecture.py) turns each one into a `path::line` link. Its docstring gives the exact syntax.
 
 ```bash
-python3 docs/build_architecture.py          # rebuild docs/ARCHITECTURE.md
+python3 docs/build_architecture.py          # rebuild every docs/*.src.md
 python3 docs/build_architecture.py --check  # what CI runs
 ```
 
 The build stops, listing every problem, when a referenced file is gone, a piece of text is no longer found, or it now matches more than one line. CI runs `--check` in the `toolkit-architecture` job, so a change that moves a referenced line fails until the document is rebuilt and committed. The `diagrams` CI job checks this document's Mermaid diagrams with `hooks/diagram_check.py --render` and fails on an error, such as a diagram too wide to read; run `python3 hooks/diagram_check.py check --render docs/ARCHITECTURE.src.md` with the `mermaid` 13.0.0 CLI before pushing a changed one.
 
-The builder is a copy of `code-health`'s ([`plugins/code-health/docs/build_architecture.py`](../plugins/code-health/docs/build_architecture.py)) with only the root folder and command paths changed, so both documents use the same reference syntax.
+The builder is a copy of the `architecture-reference` skill's template ([`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py)), and [`tests/test_architecture_builder.py::188`](../tests/test_architecture_builder.py#L188) fails if the two differ. It finds the repository root from `.git`, builds every `*.src.md` in `docs/`, accepts a backslash before a reference to show the syntax literally, and also fails when a contents link points to no heading or a `##` section is missing from the contents. It replaced the older copy of `code-health`'s builder on 22 December 2026, when a second document needed building; the rebuilt `ARCHITECTURE.md` kept every line link and changed only the header's command and two links to files in `docs/`.
+
+`code-health` keeps its own builder ([`plugins/code-health/docs/build_architecture.py`](../plugins/code-health/docs/build_architecture.py)), because that plugin installs on its own and its docs stay inside its folder.
 
 | Option | Fits because | Trade-off |
 |---|---|---|
-| Two copies, one per plugin (as now) | Each plugin's docs stay inside its own folder; `code-health` installs on its own | A fix to the builder has to be made twice |
-| One shared builder at the repo root, given a docs folder | One place to fix | `code-health`'s docs would depend on a file outside its plugin folder |
+| Keep `code-health`'s builder as it is | It works and CI is green on it | Two builders to keep in step, and `code-health`'s document misses the contents check |
+| Replace it with a copy of the template the next time it needs a change | One version of the builder, and `code-health`'s document gains the contents check | The copy still lives inside the plugin |
 
-**Recommendation:** keep two copies. The builder is about a hundred lines and rarely changes, and keeping each plugin self-contained matters more. Revisit if a third plugin with its own reference is added.
-
-The `architecture-reference` skill's template ([`skills/architecture-reference/templates/build_architecture.py`](../skills/architecture-reference/templates/build_architecture.py)) is a general version of the same builder: it finds the repository root from `.git` (or takes `--root`), builds every `*.src.md` in its folder, accepts a backslash before a reference to show the syntax literally, and also fails when a contents link points to no heading or a `##` section is missing from the contents. On 2026-12-12 it built both plugins' documents with every line link unchanged (`code-health`'s with `--root plugins/code-health`).
-
-| Option | Fits because | Trade-off |
-|---|---|---|
-| Keep the two plugin builders as they are | They work and CI is green on them | Three builders to keep in step, and the plugin documents miss the contents check |
-| Replace both with copies of the template the next time either needs a change | One version of the builder, and the plugin documents gain the contents check | Each copy still lives inside its plugin, so it is still a copy |
-
-**Recommendation:** replace them with copies of the template the next time either builder needs a change. The template already builds both documents, and doing it then keeps this change to the new skill.
+**Recommendation:** replace `code-health`'s builder with a copy of the template the next time it needs a change, as was done here. On 2026-12-12 the template built `code-health`'s document with every line link unchanged (with `--root plugins/code-health`).

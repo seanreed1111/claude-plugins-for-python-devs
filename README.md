@@ -246,7 +246,7 @@ claude plugin marketplace add ./ && claude plugin install python-dev-toolkit@sea
 
 With the marketplace added from a local path, edits take effect at the next session or `/reload-plugins`, with no version bump. code-health has its own commands in its [README](plugins/code-health/README.md#working-on-it).
 
-Writing guidelines for a skill here:
+Writing guidelines for a skill here (the full version, with a template, a pre-ship checklist and a worked example, is [Writing skills for weak coding agents](docs/writing-skills-for-weak-agents.md)):
 
 - The `description` says *when* to use the skill; Claude decides from it alone, so lead with the trigger.
 - Start with "read the project first" and let the project's `CLAUDE.md` win. Never hard-code a project's package name or paths.
@@ -258,7 +258,7 @@ Writing guidelines for a skill here:
 
 Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, and run `python3 -m unittest discover -s tests -v` and `node --test tests/test_register.mjs` before pushing: hooks run in every repo that has the plugin.
 
-`docs/ARCHITECTURE.md` is generated: edit `docs/ARCHITECTURE.src.md` and run `python3 docs/build_architecture.py`. CI fails when a code reference in it no longer resolves or the generated file is stale. The same holds for `plugins/code-health/docs/ARCHITECTURE.md`.
+`docs/ARCHITECTURE.md` and `docs/writing-skills-for-weak-agents.md` are generated: edit their `.src.md` sources and run `python3 docs/build_architecture.py`, which builds every `docs/*.src.md`. CI fails when a code reference in it no longer resolves or the generated file is stale. The same holds for `plugins/code-health/docs/ARCHITECTURE.md`.
 
 ### CI checks
 
@@ -273,7 +273,7 @@ Test a hook change by piping sample hook input into it, for example `echo '{"ses
 | `code-health` | code-health's CI action on this repo's own changes, from the commit under test, in warn mode |
 | `script-scan` | The dangerous-code scan ([`actions/script-scan`](actions/script-scan/action.yml), from the commit under test) over this repo's shell and PowerShell scripts: fails on high or critical findings, lists suppressions in the job summary, and adds ShellCheck 0.12.0 and PSScriptAnalyzer 1.25.0 findings as warnings |
 | `hooks` | The tests in `tests/`: the toolkit's hooks and its mod (Node's test runner), the script scan and its CI action, dev-blog's save hook, the architecture builder template, the code-health CI action and the templates' pins, the shape of every skill, and the skill evals' file and runner (no model is called) |
-| `toolkit-architecture` | That `docs/ARCHITECTURE.md` is current |
+| `toolkit-architecture` | That `docs/ARCHITECTURE.md` and `docs/writing-skills-for-weak-agents.md` are current |
 | `version-follows-commit` | That no `plugin.json` or `marketplace.json` entry sets `version` |
 
 ## Layout
@@ -314,6 +314,7 @@ templates/
   github-actions/python-checks.yml  # a workflow anyone can copy: code-health, ruff, zizmor
 docs/
   ARCHITECTURE.md      # architecture reference, generated from ARCHITECTURE.src.md by build_architecture.py
+  writing-skills-for-weak-agents.md  # how to write a skill a weak coding agent can follow, generated the same way
 evals/
   evals.json           # nine requests for pytest, python-project-setup and beads-setup, each with the behaviours a good run shows
   run_evals.py         # runs them by hand with Haiku (claude -p), with and without the plugin, and writes grading sheets

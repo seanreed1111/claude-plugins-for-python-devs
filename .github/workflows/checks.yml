@@ -167,7 +167,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: docs/ARCHITECTURE.md is current
+      - name: docs/*.md built from docs/*.src.md are current
         run: python3 docs/build_architecture.py --check
 
   # Each plugin's version is the commit SHA, so no manifest may set "version".
