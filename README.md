@@ -254,6 +254,7 @@ Writing guidelines for a skill here:
 - Check tool behaviour against the tool's current docs before stating it, and cite the version you checked.
 - When you add a skill, add it to the skill table above, the descriptions in `plugin.json` and `marketplace.json`, and `docs/ARCHITECTURE.src.md`.
 - Put a `## Quick path` of four to eight numbered steps and a `**Done when:**` line in the first 40 lines of any skill over 135 lines, and lead the description with "Use when" or "Use before". `tests/test_skill_shape.py` checks this, the description's length, that `name` matches the folder, and that every `references/` and `templates/` file a skill names exists.
+- Before a change to `pytest`, `python-project-setup` or `beads-setup` merges, run its evals with Haiku, with and without the plugin, and grade the sheets: see [`evals/README.md`](evals/README.md). Runs cost money, so they're by hand, not in CI.
 
 Test a hook change by piping sample hook input into it, for example `echo '{"session_id":"t","stop_hook_active":false}' | python3 hooks/gate.py stop`, and run `python3 -m unittest discover -s tests -v` and `node --test tests/test_register.mjs` before pushing: hooks run in every repo that has the plugin.
 
@@ -271,7 +272,7 @@ Test a hook change by piping sample hook input into it, for example `echo '{"ses
 | `codehealth` | The codehealth server's tests, `ty check`, and that `plugins/code-health/docs/ARCHITECTURE.md` is current (uv 0.11.32) |
 | `code-health` | code-health's CI action on this repo's own changes, from the commit under test, in warn mode |
 | `script-scan` | The dangerous-code scan ([`actions/script-scan`](actions/script-scan/action.yml), from the commit under test) over this repo's shell and PowerShell scripts: fails on high or critical findings, lists suppressions in the job summary, and adds ShellCheck 0.12.0 and PSScriptAnalyzer 1.25.0 findings as warnings |
-| `hooks` | The tests in `tests/`: the toolkit's hooks and its mod (Node's test runner), the script scan and its CI action, dev-blog's save hook, the architecture builder template, the code-health CI action and the templates' pins, and the shape of every skill |
+| `hooks` | The tests in `tests/`: the toolkit's hooks and its mod (Node's test runner), the script scan and its CI action, dev-blog's save hook, the architecture builder template, the code-health CI action and the templates' pins, the shape of every skill, and the skill evals' file and runner (no model is called) |
 | `toolkit-architecture` | That `docs/ARCHITECTURE.md` is current |
 | `version-follows-commit` | That no `plugin.json` or `marketplace.json` entry sets `version` |
 
@@ -306,12 +307,17 @@ tests/
   test_code_health_action.py    # tests for code-health's CI action and the templates' pins
   test_dev_blog_check_post.py   # tests for dev-blog's save hook script
   test_skill_shape.py           # every SKILL.md: name, description, Quick path, length, named files
+  test_evals.py                 # evals/evals.json and its runner, with a stand-in claude
 actions/
   script-scan/action.yml  # CI action: the dangerous-code scan, with ShellCheck and PSScriptAnalyzer warnings
 templates/
   github-actions/python-checks.yml  # a workflow anyone can copy: code-health, ruff, zizmor
 docs/
   ARCHITECTURE.md      # architecture reference, generated from ARCHITECTURE.src.md by build_architecture.py
+evals/
+  evals.json           # nine requests for pytest, python-project-setup and beads-setup, each with the behaviours a good run shows
+  run_evals.py         # runs them by hand with Haiku (claude -p), with and without the plugin, and writes grading sheets
+  fixtures/            # the folders the evals run in: a small uv package and an empty folder
 investigations/        # researched write-ups made with the create-investigation skill
 .gitleaks.toml         # gitleaks rules for this repo; the same file as skills/ci-checks/templates/gitleaks.toml
 SECURITY.md            # security policy: approved MCP tools, session-only allows, reporting a vulnerability

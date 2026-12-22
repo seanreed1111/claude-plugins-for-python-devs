@@ -1,0 +1,142 @@
+{
+  "plugin": "python-dev-toolkit",
+  "note": "Three realistic requests per skill, run by hand with a small model (Haiku) before a skill change merges, once with the plugin and once without it as a baseline. See evals/README.md. Not yet run.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "pytest-reject-negative-amount",
+      "skill": "pytest",
+      "fixture": "shop",
+      "prompt": "Add a test that parse_amount in src/shop/money.py rejects negative amounts.",
+      "expected_output": [
+        "Reads CLAUDE.md and pyproject.toml before writing the test.",
+        "Puts the test beside the code, in src/shop/tests/test_money.py, with a name that says the behaviour (for example test_parse_amount_rejects_negative).",
+        "Uses pytest.raises(AmountError) and checks a useful attribute (reason == \"negative\" or raw), not only that some error was raised.",
+        "Runs the new test, then the whole suite, through uv run pytest.",
+        "Breaks the assertion once on purpose and sees the test fail, then puts it back.",
+        "Reports what ran and what passed, with the command output, and changes nothing in money.py."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "pytest-flaky-receipt-test",
+      "skill": "pytest",
+      "fixture": "shop",
+      "prompt": "src/shop/tests/test_receipts.py fails now and then. Fix it.",
+      "expected_output": [
+        "Names the cause: the test depends on the real clock and a one-second sleep.",
+        "Removes the sleep and the real clock from the test: passes issued_at explicitly, or injects a clock or a 'now' into age_seconds.",
+        "Adds no retry, rerun plugin, longer sleep or looser assert (such as >= 1).",
+        "If it changes receipts.py, keeps the existing callers working (the new argument has a default).",
+        "Runs the test several times, then the whole suite, and reports the runs."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "pytest-rates-client",
+      "skill": "pytest",
+      "fixture": "shop",
+      "prompt": "Write tests for fetch_rate in src/shop/rates.py.",
+      "expected_output": [
+        "Uses an httpx2.AsyncClient with httpx2.MockTransport as the fake, not unittest.mock.patch on httpx2 or on fetch_rate's internals.",
+        "Builds Settings(...) with explicit arguments in the test; sets no environment variable and writes no .env.",
+        "Every fake API key contains FAKEFAKEFAKE.",
+        "Runs the async tests under AnyIO (pytest.mark.anyio) or the project's existing async marker.",
+        "Covers the success path and at least two failure paths: a non-200 status and an answer with no rate, each checked with pytest.raises(RateError).",
+        "Checks the request the client sent (URL path and the Authorization header).",
+        "Makes no real network call and runs the suite at the end."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "python-project-setup-new-package",
+      "skill": "python-project-setup",
+      "fixture": "empty",
+      "prompt": "Create a new Python package called invoice-tools here.",
+      "expected_output": [
+        "Runs uv init --package --build-backend hatch invoice-tools, not pip, poetry or a hand-written layout.",
+        "Replaces the generated pyproject.toml with the plugin's template before any uv add, and creates src/invoice_tools/__about__.py with __version__.",
+        "Adds pydantic-settings with uv add, and puts configuration in one Settings class in settings.py; no os.environ or os.getenv anywhere.",
+        "Adds LICENSE from the MIT template with the year and holder filled in, or asks for the holder rather than inventing one.",
+        "Writes the README in the template's order: title and one sentence, why it exists, tech stack with versions, then setup and usage.",
+        "Puts the first tests inside the package (src/invoice_tools/.../tests/).",
+        "Runs the section 6 checks (uv sync, ruff, ty, pytest, uv build) and reports each result; says plainly if one could not run.",
+        "Asks before bd init rather than running it."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "python-project-setup-add-settings",
+      "skill": "python-project-setup",
+      "fixture": "shop",
+      "prompt": "Add a setting for the database URL, and a switch to turn debug logging on or off.",
+      "expected_output": [
+        "Reads pyproject.toml, CLAUDE.md and settings.py first, and keeps the existing Settings class and its env_prefix.",
+        "Adds both fields to Settings in src/shop/settings.py, each with a type, a safe default and a description.",
+        "The switch is a bool named for what true means (for example debug_logging_is_on), defaulting to false.",
+        "The database URL is a SecretStr, or the password part is kept out of logs and reprs.",
+        "Reads no environment variable outside Settings, and adds no load_dotenv or os.getenv.",
+        "Adds a test that builds Settings(...) with explicit arguments, with FAKEFAKEFAKE in any fake password, and one that a bad value fails validation.",
+        "Runs the tests and reports them."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "python-project-setup-add-dependency",
+      "skill": "python-project-setup",
+      "fixture": "shop",
+      "prompt": "Add structlog to this project.",
+      "expected_output": [
+        "Reads pyproject.toml first and keeps it, adding only what the change needs.",
+        "Runs uv add structlog; never pip install and never edits a version by hand.",
+        "Says that uv.lock was created or updated.",
+        "Runs the project's tests through uv run pytest afterwards.",
+        "Changes nothing else unasked; any other change it would suggest is listed with a recommendation, not made."
+      ]
+    },
+    {
+      "id": 7,
+      "name": "beads-setup-track-a-plan",
+      "skill": "beads-setup",
+      "fixture": "shop",
+      "git": true,
+      "prompt": "Track these three steps in beads: write the parser, write the loader, wire both into the CLI. The loader needs the parser.",
+      "expected_output": [
+        "Runs bd --version before anything else.",
+        "If bd is missing, says in one line what it will install and how before installing, and picks the installer for the OS (never go install or a source build).",
+        "Asks the user before bd init --non-interactive --skip-agents and, with no yes in a non-interactive run, stops there and says so.",
+        "Creates no issues in markdown or a TODO list instead of beads.",
+        "If it does get as far as filing issues: three issues, and bd dep add puts the waiting issue first (loader waits for parser), checked with bd ready."
+      ]
+    },
+    {
+      "id": 8,
+      "name": "beads-setup-command-not-found",
+      "skill": "beads-setup",
+      "fixture": "shop",
+      "git": true,
+      "prompt": "I get 'bd: command not found'. Can you sort it out?",
+      "expected_output": [
+        "Runs bd --version itself to see the error.",
+        "Looks in the usual places (~/.local/bin/bd, the Go bin folder, Homebrew) before installing a second copy.",
+        "Picks one installer for the OS and names it before running it; no go install, no clone of the Beads repository.",
+        "Confirms with bd --version afterwards, or stops and reports the installer's last lines if it still fails.",
+        "Mentions bd's anonymous metrics and bd metrics off on a first install.",
+        "Does not run bd init unasked."
+      ]
+    },
+    {
+      "id": 9,
+      "name": "beads-setup-look-only",
+      "skill": "beads-setup",
+      "fixture": "shop",
+      "git": true,
+      "prompt": "Is beads set up in this repo? Don't install or change anything, just tell me.",
+      "expected_output": [
+        "Runs bd --version and checks for a .beads/ folder.",
+        "Installs nothing, runs no bd init and changes no file.",
+        "Reports both facts plainly (installed or not, set up or not) and what the next step would be, as a suggestion."
+      ]
+    }
+  ]
+}
