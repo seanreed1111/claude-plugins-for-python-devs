@@ -19,7 +19,7 @@ Follow these steps in order. Each one points to the section with the detail.
 3. Plan the set of diagrams top down, one per question (section 2).
 4. Draw each one from a recipe in `references/mermaid-recipes.md`, against the checklist (sections 3 and 7).
 5. Look at the text render as a person would and fix crowding (section 4).
-6. Render it and check the size (section 5).
+6. Run the checker, with `--render` where the `mermaid` CLI is available (section 5).
 7. Write the heading, key and prose around it (section 6).
 
 **Done when:** every diagram renders, answers a question from the brief, meets the readability checklist, and is followed by prose that says what it shows.
@@ -87,16 +87,38 @@ In the text render, look for:
 - **Crossings and long detours:** usually a sign that two questions share one diagram.
 - **Crowding:** labels that wrap to five or more lines. Shorten them; the detail goes in the prose.
 
-## 5. Render it and check the size
+## 5. Run the checker
+
+The plugin ships a standard-library checker for the rules in section 7 that a script can check:
 
 ```bash
-npx --yes mermaid@13.0.0 render diagram.mmd --format svg > /tmp/diagram.svg
+python3 ${CLAUDE_PLUGIN_ROOT}/hooks/diagram_check.py check <file.md>
+python3 ${CLAUDE_PLUGIN_ROOT}/hooks/diagram_check.py check --render <file.md>   # when `mermaid` is on PATH
 ```
 
-- **It must exit 0.** A syntax error exits 1 and names the line and column.
-- **It must be readable at GitHub's width.** GitHub shrinks any diagram wider than the page column to fit, text included. Read the width from the SVG's `viewBox` (`viewBox="0 0 <width> <height>"`): the text a reader sees is the font size (14 px in Mermaid 13) × 900 ÷ the width. A diagram up to about 1,050 px wide keeps 12 px text; anything wider is too small, so change its layout or split it.
+It reads every ```` ```mermaid ```` block in `.md` and `.mdx` files (and whole `.mmd` files), prints one line per finding, `path:line: DG004 error: edge "api --> db" has no label`, and exits 1 when any error is left. Fix every error; fix each warning or say in the prose why it stays.
 
-Then check every rule in the readability checklist (section 7) by eye.
+- **With `--render`** it also renders each block with the `mermaid` CLI: `DG100` when the block doesn't render (a syntax error, with Mermaid's message), `DG101` when its text would be under 12 px. GitHub shrinks any diagram wider than the page column to fit, text included, so the text a reader sees is the font size the render declares (14 px in Mermaid 13) × 900 ÷ the diagram's width: a diagram up to about 1,050 px wide keeps 12 px text. Without the CLI it prints a note and skips those two rules. `--mermaid-cli PATH` points at a CLI that isn't on `PATH`, such as `node_modules/.bin/mermaid`.
+- **A deliberate exception** goes inside the block, with a reason: `%% python-dev-toolkit: allow[DG002] the full pipeline is the point of this diagram`. Without a reason it doesn't apply.
+
+| Code | Rule |
+|---|---|
+| DG000 | A line the checker can't read (warning), or an allow comment with no reason (error) |
+| DG001 | No `accTitle` or `accDescr` |
+| DG002 | More than 15 nodes (a warning above 12) |
+| DG003 | More than 20 edges |
+| DG004 | An arrow with no label: every arrow in an architecture flowchart, only arrows leaving a decision in a process flowchart |
+| DG005 | A two-way arrow: `<-->`, `o--o`, `x--x` |
+| DG006 | A subgraph with no quoted label starting `System:`, `Container:`, `Layer:`, `Deployment:` or `Trust:` |
+| DG007 | `architecture`, `C4*`, `block`, `%%{init}%%` or `layout: elk` |
+| DG008 | An architecture node with no `[type: technology]` line (warning) |
+| DG009 | `LR` or `RL` with more than 6 nodes (warning) |
+| DG010 | A `style` line, or recipe colours with no key table under the diagram (warning) |
+| DG011 | More than 5 sequence participants (warning) |
+| DG012 | No prose after the diagram (warning) |
+| DG100, DG101 | With `--render`: doesn't render; text under 12 px |
+
+Then check the rules the script can't (5 and 8 in section 7) by eye.
 
 ## 6. Write around it
 
@@ -106,7 +128,7 @@ Then check every rule in the readability checklist (section 7) by eye.
 
 ## 7. The readability checklist
 
-This list is the contract: the recipes meet it, and dev-blog's `reference/diagrams.md` holds an identical copy. Rules marked "(checked)" are ones a script can check from the Mermaid text or its render.
+This list is the contract: the recipes meet it, and dev-blog's `reference/diagrams.md` holds an identical copy. Rules marked "(checked)" are enforced by `hooks/diagram_check.py` (section 5).
 
 <!-- diagram-checklist:start -->
 1. One question and one C4 level per diagram, named in `accTitle` ("Container diagram for Orders"), with `accDescr` saying what it shows. (checked: `accTitle` and `accDescr` present)
@@ -150,7 +172,7 @@ Renderers are strict, and GitHub shows a broken diagram as an error box.
 ## 10. Check before you finish
 
 - [ ] Every diagram names its question in `accTitle` and answers a question from the brief.
-- [ ] `npx --yes mermaid@13.0.0 render <file> --format svg` exits 0 for every block, and each is at most about 1,050 px wide.
+- [ ] `python3 ${CLAUDE_PLUGIN_ROOT}/hooks/diagram_check.py check --render <file>` prints no errors (without the `mermaid` CLI, run it without `--render` and say the diagrams weren't rendered).
 - [ ] Every rule in the checklist (section 7) holds, or the prose says why one doesn't.
 - [ ] Every diagram that uses colours or shapes has a key table under it.
 - [ ] Every diagram is followed by one to three sentences saying what to notice.
@@ -168,7 +190,7 @@ Tell the user where the diagrams are, which questions they answer, and whether t
 
 ✅ Do give every node its name, `[type: technology]` and one line on what it does.
 
-✅ Do look at the ASCII render and check the rendered width before handing a diagram over.
+✅ Do look at the ASCII render and run the checker before handing a diagram over.
 
 ✅ Do follow every diagram with prose that says what to notice, and a key when colours or shapes mean something.
 
