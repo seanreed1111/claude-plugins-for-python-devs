@@ -18,16 +18,37 @@ Read `CLAUDE.md` and any `[tool.codehealth]` table in `pyproject.toml`. If the u
 2. `change_coupling` (whole repo) for the pairs and the source files that change without their tests.
 3. `code_health_review` with `paths` set to the top three or four hotspots and `detail: true`.
 
+If the MCP tools aren't available, run the same three steps with the CLI:
+
+```bash
+uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth hotspots              # --since "3 years ago", --path-glob, --limit 10
+uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth coupling              # the pairs, and source changed without its tests
+uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth review --detail <file> <file> <file>
+```
+
 ## 2. Pick three targets
 
-Rank by `rank` first, then weigh:
+Take the top four by `rank` (the files step 3 of section 1 reviewed). From that order, move a file up one place if its trend is `down` or it is coupled over 50 percent to a file in another module; move it down one place if its trend is `up`. Trends `flat`, `new` and `unknown` don't move it. Apply all moves at once from the original order; where two files land on the same place, the higher `rank` goes first. Keep the top three. Missing tests don't change the order; they change the first step (characterisation tests first). The reasons behind the rule:
 
 - **trend**: `down` (getting worse) moves a file up; `up` means someone is already fixing it.
 - **coupling**: a hotspot strongly coupled to files in another module (over about 50 percent) points at a leaky boundary, often a better target than the file alone.
 - **missing tests**: a hotspot that usually changes without its tests is riskier to refactor; plan characterisation tests first.
 - **smells**: one or two brain or complex methods in a hot file are cheap, focused wins.
 
-For each target write: the file, its health, commits and trend; the functions or smells to start with; why it's worth it now (in terms of the commits it absorbs); and the first safe step. End with what you'd leave alone and why (for example, a red but stable file), then say which of the three you'd start with and why.
+Write the result in this shape:
+
+```text
+1. <file>: health <score> (<band>)
+   Commits: <n> in the window, trend <trend>
+   Where to start: <functions or smells>
+   Why now: <the commits it absorbs, the coupling or the missing tests>
+   First safe step: <characterisation tests, or one small refactor>
+2. ...
+3. ...
+
+Leave alone: <file and why, for example a red but stable file>
+Start with: <one of the three, and why>
+```
 
 ## 3. Start the work, if asked
 

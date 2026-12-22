@@ -50,6 +50,8 @@ Versions this skill was checked against (PyPI, December 2026):
 
 Check current release notes before stating version-specific behaviour, and cite the version you checked.
 
+Before running hypothesis, mutmut, time-machine or pytest-timeout, check `pyproject.toml`. If the project doesn't have one, ask the user before adding it with `uv add --dev <package>`.
+
 ## 0. Read the project first
 
 The project's own rules win. Read `pyproject.toml` (test plugins, ruff rules, `addopts`), the project's `CLAUDE.md`, the code under review **and** its tests, the fakes module and `conftest.py`. Find the spec: the issue, the docstring, the user's request, the README. You review code and tests against the spec, never tests against the code. Follow the `pytest` skill for how tests are written here and the `async-http` skill for FastAPI and httpx2.
@@ -58,7 +60,7 @@ The project's own rules win. Read `pyproject.toml` (test plugins, ruff rules, `a
 
 1. **Scope:** the diff (`git diff main...HEAD`) or the files named. Include every changed test file.
 2. **Run what exists:** the project's tests with `-W error`, its type checker, and the checks in section 3. Note what fails before you start reading.
-3. **Walk the checklist** (section 2) over the code and the tests together. For each gap, ask: could this bug exist here, and would any current test fail if it did?
+3. **Walk the checklist** (section 2) over the code and the tests together. For each gap, ask: could this bug exist here, and would any current test fail if it did? List the gaps whose "Look for" matches something in the change; for the rest, write one line naming them as not applicable. Don't report a gap you can't point to in the code.
 4. **Prove the important findings.** Where a finding is a claimed bug, write a throwaway test that shows it (or run the snippet) before reporting it. Say "suspected" when you couldn't.
 5. **Report** in the format of section 4, most severe first, then stop and offer to make the fixes.
 6. **When asked to fix:** for each finding, write the missing test, watch it fail, make the smallest code change, watch it pass, then run the whole suite.

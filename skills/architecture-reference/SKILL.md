@@ -110,7 +110,7 @@ For a large repository, read in parallel (one subagent per top-level part, each 
 
 ## 4. The shape of the document
 
-Start from the skeleton. The sections combine arc42's views (context, building blocks, runtime, deployment, crosscutting concepts, decisions, risks), the C4 model's levels of zoom, and matklad's codemap and invariants. Keep every section that applies, merge or drop the rest, and add one section per major part.
+Start from the skeleton. The sections combine arc42's views (context, building blocks, runtime, deployment, crosscutting concepts, decisions, risks), the C4 model's levels of zoom, and matklad's codemap and invariants. Keep every section that applies, merge or drop the rest, and add one section per major part. For a repository under about 2,000 lines of code, always write sections 1 to 4, the invariants, the quick index for agents and keeping it accurate; write the others only where the code has something real to say there, and never pad a section to fill it.
 
 | Section | What it answers | Usual diagram |
 |---|---|---|

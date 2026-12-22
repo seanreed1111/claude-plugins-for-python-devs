@@ -31,6 +31,8 @@ Apply this skill on your own before you deliver prose that a person other than t
 - text you send out: PR descriptions, commit messages, issue and review comments, emails, Slack messages
 - user-facing strings: error messages, CLI help, UI copy
 
+For a commit message or a text under five lines, check only the patterns marked H in `references/patterns.md`.
+
 Do it as a silent pass: write the draft, run the checks below on it, fix what they find, then deliver. Do not announce it, and do not ask permission. Mention it only in one short line if you changed something the user might want to review ("cut two unsupported claims in the intro").
 
 Do not run it on:
@@ -52,6 +54,14 @@ If the user gave you their own wording or style rules for a piece, those win ove
 3. **Edit, do not rewrite.** Change the smallest span that fixes a defect. Keep the author's meaning, order and register. A README stays a README.
 4. **Do no harm.** A pattern is a flag, not a verdict. Em dashes, a list of three, or "landscape" in a real geography text prove nothing alone. Fix a sentence only when it is worse for the pattern.
 5. **Cut what carries no meaning.** If deleting a sentence changes nothing the reader needs, delete it.
+
+A worked example in rewrite mode, with one fix, one thing left alone and one flag:
+
+> Before: It is worth noting that the new cache cuts p95 latency from 180 ms to 40 ms. We tested three workloads: reads, writes and mixed. The rollout will be seamless.
+>
+> After: The new cache cuts p95 latency from 180 ms to 40 ms. We tested three workloads: reads, writes and mixed. The rollout will be seamless [needs a fact: what makes it seamless, for example no downtime?].
+
+Changes: cut "It is worth noting that" (significance inflation, hard); left the list of three, because there really are three workloads (rule of three, soft); flagged "seamless", which states no fact.
 
 ## Procedure
 

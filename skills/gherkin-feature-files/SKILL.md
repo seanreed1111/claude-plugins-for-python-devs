@@ -46,7 +46,13 @@ the scenario *or* the unit test that covers it. An edge case that belongs in a u
 2. **Build the coverage table.** List every requirement sentence this capability must make true, one row each,
    quoted, with the scenario or unit test that covers it. A row with neither is marked out of scope, with the
    reason. A sentence that spans two components (what one side states and what the other enforces) gets a row on
-   each side.
+   each side. For the worked feature in section 3:
+
+   | Requirement (quoted) | Covered by | Notes |
+   |---|---|---|
+   | "returns the items published on or after the cutoff" | Scenario Outline "Cutoff filters older items" | The four cutoffs cover before, on, between and after |
+   | "oldest first" | Unit test `test_fetch_returns_items_oldest_first` | Ordering is a detail of the code, not a business rule |
+   | "the cache is refreshed hourly" | Out of scope | Owned by the cache feature, not by fetching |
 3. **Try each rule along the axes** in [section 4](#4-finding-every-scenario) and write an example for every axis that
    applies.
 4. **Write the feature** (section 3): group the examples by `Rule:`, one behaviour per scenario.
@@ -54,7 +60,8 @@ the scenario *or* the unit test that covers it. An edge case that belongs in a u
    `Scenario Outline` (section 5).
 6. **Run the review checklist** (section 7) and fix every miss.
 7. **Get approval before tests.** Show the feature file and its coverage table together to the person who owns the
-   requirements. Tests are written only for an approved file.
+   requirements. Tests are written only for an approved file. Then end your turn. Write no tests until the owner
+   approves.
 8. **Report** the file paths, the coverage table, and every behaviour you could not pin down, as questions, not
    guesses. Do not invent behaviour the requirements do not state.
 

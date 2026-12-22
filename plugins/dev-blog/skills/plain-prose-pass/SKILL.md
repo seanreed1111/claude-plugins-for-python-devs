@@ -33,6 +33,26 @@ If a fix would need any of these to change, leave the sentence and say why in th
 6. Don't add content: no new examples, claims, headings or sections. Cutting is allowed; padding isn't.
 7. Edit the file in place with small edits, so the diff shows each change.
 
+A worked example. Before, lines 12 to 14 of a post:
+
+> In conclusion, code-health serves as a safety net for every pull request. It flagged 3 declines in our first week, and the team fixed all of them. The tool is incredibly robust.
+
+After:
+
+> code-health is a safety net for every pull request. It flagged 3 declines in our first week, and the team fixed all of them. The tool is robust.
+
+```text
+plain-prose-pass: posts/code-health-first-week.md
+Changed (3):
+- line 12: cut "In conclusion," (meta-commentary)
+- line 12: "serves as a safety net" -> "is a safety net" (copula dodge)
+- line 14: cut "incredibly" (empty intensifier)
+Left as is (1):
+- line 13: "3 declines" is a number; it stays as written
+Needs the author:
+- line 14: "robust" is the author's claim with nothing behind it; what does it survive?
+```
+
 ## 3. Defaults
 
 - Aim to cut, not rewrite. A good pass usually removes 5 to 15 percent of the words and changes few sentences outright.
