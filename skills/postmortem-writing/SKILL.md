@@ -5,7 +5,22 @@ description: Use when the user asks for a postmortem, incident review, root caus
 
 # Postmortem Writing
 
-> Copied from [wshobson/agents](https://github.com/wshobson/agents/tree/36715e2bc3094d584612ec4cf91d290bfb526ac8/plugins/incident-response/skills/postmortem-writing) (`plugins/incident-response/skills/postmortem-writing`, commit 36715e2), MIT licensed, Copyright (c) 2024 Seth Hobson. See `LICENSE` in this folder. Only the frontmatter description was changed.
+> Copied from [wshobson/agents](https://github.com/wshobson/agents/tree/36715e2bc3094d584612ec4cf91d290bfb526ac8/plugins/incident-response/skills/postmortem-writing) (`plugins/incident-response/skills/postmortem-writing`, commit 36715e2), MIT licensed, Copyright (c) 2024 Seth Hobson. See `LICENSE` in this folder. The frontmatter description was changed and the 'Procedure for agents' section was added; the rest is unchanged.
+
+## Procedure for agents
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Collect the facts you have: the incident notes, alert and deploy times, logs, the people involved. List what's missing.
+2. Ask the user for the missing facts. Never invent a time, duration, metric, name, ticket id or quote; write `[unknown: ask <who>]` where one is still missing. The numbers in the templates below are examples, not defaults.
+3. Pick the template: a SEV1 or SEV2, or anything customer-facing for more than 15 minutes, uses Template 1 in `references/details.md`; a minor incident uses Template 3 below. Add the 5 Whys (Template 2); when the cause isn't confirmed, stop them at the last step the evidence supports.
+4. Apply the root-cause rule in "Best Practices" (**Only state a confirmed root cause**): with no reproduction or isolating change, write "Root cause: not yet confirmed" and list the hypotheses with the evidence for and against each.
+5. Give every action item an owner and a due date, or mark it `[owner needed]`.
+6. Save it where the project keeps postmortems, else `docs/postmortems/YYYY-MM-DD-<incident-slug>-postmortem.md`, with a title that says what the incident was.
+7. Check the draft against the three cases in `references/acceptance-examples.md`.
+8. Report the path, the root-cause status, and every `[unknown: ...]` left.
+
+**Done when:** the file exists, nothing in it is invented, and the report lists what is still unknown.
 
 Comprehensive guide to writing effective, blameless postmortems that drive organizational learning and prevent incident recurrence.
 

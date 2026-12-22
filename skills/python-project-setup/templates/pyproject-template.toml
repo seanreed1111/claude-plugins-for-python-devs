@@ -1,22 +1,22 @@
-# Merge into the pyproject.toml that `uv init --package --build-backend hatch` made.
-# Replace yourpkg with the import package name and adjust the Python version.
+# Replaces the pyproject.toml that `uv init --package --build-backend hatch` made.
+# Replace yourpkg with the import package name, project-name with the project name, and adjust
+# the Python version. Keep the authors line uv wrote, if any. Then `uv add` fills in the dependencies.
 
 [project]
-name = "yourpkg"
+name = "project-name"
 dynamic = ["version"]             # from src/yourpkg/__about__.py via hatch
 description = "One line on what it does."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = [
-    "pydantic-settings>=2.16.0",  # 2.16.0 is the first release with env_file_depth
-    "structlog",
-]
+# `uv add "pydantic-settings>=2.16.0" structlog` fills this in; 2.16.0 is the first
+# pydantic-settings release with env_file_depth.
+dependencies = []
 
 [project.scripts]
-yourpkg = "yourpkg.cli:main"
+project-name = "yourpkg.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "ruff", "ty"]   # uv add --dev writes this; add pytest-bdd if you use Gherkin
+dev = []   # `uv add --dev pytest ruff ty` fills this in; add pytest-bdd only if the user asks for it
 
 [build-system]
 requires = ["hatchling"]
