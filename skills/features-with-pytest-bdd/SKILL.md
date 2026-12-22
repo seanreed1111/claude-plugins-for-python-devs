@@ -5,8 +5,16 @@ description: Use when binding approved Gherkin .feature files to tests with pyte
 
 # Binding features to tests with pytest-bdd
 
-Written against pytest-bdd 9 (the API below has been stable since 8.x). Check the installed version in `uv.lock` or
-`uv tree` if anything doesn't match.
+Written against pytest-bdd 9.0.1 (the API below has been stable since 8.x). Check the installed version in `uv.lock`
+or `uv tree` if anything doesn't match.
+
+Versions this skill was checked against (PyPI, 22 December 2026):
+
+| Package | Version | Role |
+|---|---|---|
+| `pytest-bdd` | 9.0.1 | Binds `.feature` files to step definitions |
+| `pytest` | 9.2.0 | Test runner |
+| `parse` | 1.22.4 | The parser behind `parsers.parse`; pytest-bdd installs it |
 
 This skill starts where [`gherkin-feature-files`](../gherkin-feature-files/SKILL.md) stops: at an approved feature
 file. If the feature file is not approved, or a scenario has no exact `Then`, go back to that skill and fix the

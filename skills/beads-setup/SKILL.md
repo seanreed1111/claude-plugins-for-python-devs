@@ -7,6 +7,18 @@ description: Use when work needs Beads (the `bd` issue tracker) and `bd` may not
 
 Beads (`bd`) is an issue tracker that lives in the repository: issues sit in a local Dolt database under `.beads/`, and agents read and update them with the `bd` CLI instead of keeping markdown TODO lists. The user's standing rule says how beads is used: planned work is tracked in `bd`, `bd init` runs only after the user says yes, and beads' configuration and git hooks path are left alone. That rule also says to install `bd` when it's missing. This skill is the install part: **check that `bd` is installed, install it for the OS if it isn't, then follow the standing rule.**
 
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Read the project (section 0).
+2. Run `bd --version` (section 1).
+3. Install `bd` for the OS if it's missing (section 2).
+4. If there's no `.beads/`, ask the user before `bd init --non-interactive --skip-agents` (section 3).
+5. File one issue per step and link the dependencies (section 3).
+
+**Done when:** `bd --version` prints a version and, in a set-up repo, `bd ready` opens the database (section 4).
+
 Versions this skill was checked against (December 2026):
 
 | Tool | Version | Notes |

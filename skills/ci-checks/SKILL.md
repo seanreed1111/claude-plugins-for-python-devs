@@ -7,6 +7,24 @@ description: Use when adding or changing the GitHub Actions checks of a Python r
 
 Templates: `${CLAUDE_PLUGIN_ROOT}/skills/ci-checks/templates/checks.yml` and `.../templates/gitleaks.toml`.
 
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+**New repo, or first access to a repo:**
+
+1. Read the project (section 0).
+2. Copy both templates (section 1, steps 1 and 2).
+3. Set the ruff version (section 1, step 3).
+4. Run the four local checks (section 1, step 7).
+5. Push and watch the first run.
+6. Set the two security settings, or hand them to the user (section 5).
+7. Suggest the required checks (section 7).
+
+**A check fails:** go to section 8.
+
+**Done when:** the first CI run is green and both settings are set or listed for the user.
+
 ## 0. Read the project first
 
 - `.github/workflows/`: is there already a workflow that runs ruff, scans for secrets or runs zizmor? Extend it rather than adding a second one. Note any other workflows: zizmor audits all of them, so their findings will fail the new job too.

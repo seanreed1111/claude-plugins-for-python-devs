@@ -7,6 +7,19 @@ description: Use whenever Python code or a Python tutorial builds a web API or m
 
 Build APIs with **async FastAPI** and make every HTTP call with **httpx2's `AsyncClient`**, in project code and in tutorials alike. Templates: `${CLAUDE_PLUGIN_ROOT}/skills/async-http/templates/api.py` (app with a shared client) and `.../templates/test_api.py` (async tests).
 
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Read the project (section 0).
+2. Install (section 1).
+3. Copy `templates/api.py` to `src/<pkg>/api.py`, add the `upstream_url` field its docstring names to `Settings`, and copy `templates/test_api.py` to `src/<pkg>/tests/test_api.py`; replace `yourpkg` and the example names.
+4. Add routes as `async def` functions that take `HttpClient` and `AppSettings` (section 2).
+5. Add a test per route with a `MockTransport` fake (section 4).
+6. Run the section 6 commands.
+
+**Done when:** `uv run pytest -W error -v` passes and lists the tests in `src/<pkg>/tests/test_api.py`.
+
 Versions this skill was checked against (PyPI, December 2026):
 
 | Package | Version | Role |

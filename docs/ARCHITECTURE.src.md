@@ -149,6 +149,7 @@ The toolkit's own skills share one shape, which is a convention rather than code
 3. **Dos and don'ts** with ✅ and ❌ where the skill teaches a practice (for example {{skills/async-http/SKILL.md|## 5. Dos and don'ts}}).
 4. **Versions it was checked against**, as a table, where the skill names packages (for example the table under {{skills/ai-code-test-gaps/SKILL.md|Versions this skill was checked against}}). Skills tell Claude to check current release notes before stating version-specific behaviour.
 5. **Templates referenced, not inlined**, through `${CLAUDE_PLUGIN_ROOT}` ([section 6](#6-templates)).
+6. **A Quick path** at the top of a long skill: four to eight numbered steps pointing into its sections, and a done-check.
 
 Skills are namespaced by the plugin, so a project skill with the same short name never clashes, and a project skill can build on one ("follow `/python-dev-toolkit:protocol-adapter`, plus: ...").
 
@@ -166,7 +167,7 @@ Skills are namespaced by the plugin, so a project skill with the same short name
 | {{skills/ci-checks/SKILL.md}} | adds GitHub Actions checks or sets up a new repo | `checks.yml`, `gitleaks.toml` | none (its template runs `code-health`'s CI action) |
 | {{skills/async-http/SKILL.md}} | builds an API or makes HTTP calls | `api.py`, `test_api.py` | `pytest` |
 | {{skills/structlog-errors/SKILL.md}} | adds error codes or logging | `errors.py`, `logging_setup.py` | `pytest` |
-| {{skills/ai-code-test-gaps/SKILL.md}} | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py` | `pytest`, `async-http`, the validator |
+| {{skills/ai-code-test-gaps/SKILL.md}} | reviews or hardens code and tests, or starts new code | `invoice_client_before.py`, `invoice_client.py`, `test_invoice_client.py`, `references/plugin-hooks.md` | `pytest`, `async-http`, the validator |
 | {{skills/create-investigation/SKILL.md}} | asks for a researched deep-dive or "how to set up X with Y" | `investigation-skeleton.md` | none |
 | {{skills/architecture-reference/SKILL.md}} | asks for an architecture reference, ARCHITECTURE.md or deep dive of the repository's own code | `build_architecture.py`, `ARCHITECTURE.src.md` | `create-investigation` (for topics outside the repo), `ci-checks` (for the check job) |
 | {{skills/postmortem-writing/SKILL.md}} | asks for a postmortem, incident review or root cause analysis | `references/details.md`, `references/acceptance-examples.md` | none |
@@ -225,7 +226,7 @@ flowchart TD
 
 `ai-code-test-gaps` is the hub. It holds the fourteen gaps ({{skills/ai-code-test-gaps/SKILL.md|## 2. The checklist}}), the automated checks, the findings-report format ({{skills/ai-code-test-gaps/SKILL.md|## 4. The findings report}}) and the "gap tests come first" procedure for new code ({{skills/ai-code-test-gaps/SKILL.md|## Writing new code: the gap tests come first}}). The validator agent and the hooks exist to apply that skill without anyone asking.
 
-`gherkin-feature-files` writes the feature file and gets it approved. `features-with-plain-pytest` binds an approved one to plain pytest functions, which is the default; `features-with-pytest-bdd` binds it with pytest-bdd step definitions, only when the router says pytest-bdd fits and the user agrees. Both send a missing or vague scenario back. The router opens the `pytest` skill ({{skills/pytest/SKILL.md|## Which testing skill: the router}}): it says which behaviour needs no feature file at all, and when a feature is worth pytest-bdd. `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
+`gherkin-feature-files` writes the feature file and gets it approved. `features-with-plain-pytest` binds an approved one to plain pytest functions, which is the default; `features-with-pytest-bdd` binds it with pytest-bdd step definitions, only when the router says pytest-bdd fits and the user agrees. Both send a missing or vague scenario back. The router closes the `pytest` skill ({{skills/pytest/SKILL.md|## Which testing skill: the router}}): it says which behaviour needs no feature file at all, and when a feature is worth pytest-bdd. `postmortem-writing` and `create-investigation` stand alone. `create-investigation` writes to `investigations/` in the project unless the project's `CLAUDE.md` names another folder ({{skills/create-investigation/SKILL.md|## Output location}}).
 
 `architecture-reference` documents the repository's own code, where `create-investigation` researches a topic from outside sources; each description sends the other kind of request to the other skill. It writes to `docs/` at the repository root unless the user or the project names another folder ({{skills/architecture-reference/SKILL.md|## 1. Where it goes}}), and a standing rule names it, so the user's rule for architecture references holds even when a request doesn't match its description ([section 10](#10-standing-rules-the-context-hook)). It ships a general copy of this document's builder ({{skills/architecture-reference/templates/build_architecture.py}}), which projects add with a CI job, so their references get the same guarantee as this one ({{skills/architecture-reference/SKILL.md|## 2. Make the line numbers stay right}}).
 
@@ -729,7 +730,7 @@ Found while writing this document or since. The first, seventh and eighth are fi
 | Change a project template | `skills/<skill>/templates/` |
 | Change CI | {{.github/workflows/checks.yml}} |
 
-When you change behaviour, keep these in step: the README's skill and hooks tables, the descriptions in `plugin.json` and `marketplace.json`, the "The plugin's hooks" section of `ai-code-test-gaps`, the `gate.py` docstring, `code-health`'s hand-off sections if the validator's name or the skill's name changes, and this document's references.
+When you change behaviour, keep these in step: the README's skill and hooks tables, the descriptions in `plugin.json` and `marketplace.json`, the "The plugin's hooks" section of `ai-code-test-gaps` and its `references/plugin-hooks.md`, the `gate.py` docstring, `code-health`'s hand-off sections if the validator's name or the skill's name changes, and this document's references.
 
 ## 20. Keeping this document accurate
 

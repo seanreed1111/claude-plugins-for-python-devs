@@ -7,6 +7,19 @@ description: Use when creating a new Python project or bringing an existing one 
 
 The stack: **uv** (environments, dependencies, lockfile, running tools), **hatchling** (build backend), **hatch** (version from a file), **src layout** with tests beside the code, **ruff** (lint and format), **ty** (type checker, every rule an error), **pytest**, and **pydantic-settings** as the only way configuration gets in, CLI flags included. Templates are in `${CLAUDE_PLUGIN_ROOT}/skills/python-project-setup/templates/`.
 
+Versions this skill was checked against (PyPI, 22 December 2026):
+
+| Package | Version | Role |
+|---|---|---|
+| `uv` | 0.14.0 | Environments, dependencies, lockfile, running tools |
+| `hatchling` | 1.33.0 | Build backend; reads the version from `__about__.py` |
+| `hatch` | 1.18.2 | Bumps the version (`uvx hatch version`) |
+| `ruff` | 0.17.8 | Lint and format |
+| `ty` | 1.5.0 | Type checker, every rule an error |
+| `pytest` | 9.2.0 | Test runner |
+| `pydantic-settings` | 2.16.4 | The only source of configuration; 2.16.0 or newer for `env_file_depth` |
+| `structlog` | 26.1.0 | Logging (`structlog-errors` skill) |
+
 ## 0. Read the project first
 
 For an existing project, read `pyproject.toml`, `uv.lock` (is it there?), `.python-version`, the project's `CLAUDE.md` and any existing config module. Keep what the project already decided; change only what the user asked for. List any other changes you'd suggest, keeping only ones that fit how the project is already built, and say which you recommend and why.
