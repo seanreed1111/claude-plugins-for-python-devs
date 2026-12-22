@@ -1,7 +1,8 @@
 """Tests that catch the gaps in invoice_client_before.py and pass on invoice_client.py.
 
-Copy to tests/test_invoice_client.py. Each test names the gap (by its number in SKILL.md) it
-guards. Checked with pytest 9.2.0, anyio 4.16.0, httpx2 2.18.1 and hypothesis 6.173.0.
+Copy to src/<pkg>/tests/test_invoice_client.py (tests live beside the code; see the pytest
+skill). Each test names the gap (by its number in SKILL.md) it guards. Checked with
+pytest 9.2.0, anyio 4.16.0, httpx2 2.18.1 and hypothesis 6.173.0.
 """
 
 import json

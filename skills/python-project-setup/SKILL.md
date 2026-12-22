@@ -88,7 +88,7 @@ While you work, the plugin's hooks run `ruff`, `ty` and the edited module's test
 
 Every new project gets CI before it's called done. Apply the `ci-checks` skill (`${CLAUDE_PLUGIN_ROOT}/skills/ci-checks/SKILL.md`): it adds ruff, gitleaks (with `.gitleaks.toml`, so fake test secrets containing `FAKEFAKEFAKE` pass) and zizmor, the GitHub Actions security linter, to `.github/workflows/checks.yml`.
 
-When the project gets a GitHub repository, or you get access to an existing repository for the first time, also follow ci-checks' "New repo security settings": a read-only workflow token and approval for fork pull request runs. Set them with `gh` where you have admin rights; otherwise put them on the user's to-do list for that repo as an explicit item, with the Settings path from that section.
+When the project gets a GitHub repository, or you get access to an existing repository for the first time, also follow ci-checks' "New repo security settings": a read-only workflow token and approval for fork pull request runs. Set them with `gh` where you have admin rights; otherwise end your report with a checklist item naming the repository and both settings, with the Settings path from that section.
 
 Checklist for a new repo:
 

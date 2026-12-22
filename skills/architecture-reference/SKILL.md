@@ -54,7 +54,20 @@ Set it up:
 
 1. Copy `${CLAUDE_PLUGIN_ROOT}/skills/architecture-reference/templates/build_architecture.py` to the destination folder, unless the project already has one. It needs only Python 3.12+ and builds every `*.src.md` next to it.
 2. Copy `${CLAUDE_PLUGIN_ROOT}/skills/architecture-reference/templates/ARCHITECTURE.src.md` as the starting skeleton, renamed to match the target.
+
+   The builder resolves `{{path|text}}` to the one line of `path` that contains `text` (`{{path|text|n}}` for the n-th, `{{path}}` for the file) and writes `[path::line](relative/path#Lline)`. Relative links open the line on GitHub on whichever branch the reader is viewing and work in a local checkout. It fails, naming each problem, when a file is gone, the text is not found or is ambiguous, a link in the contents points to no heading, or a `##` section is missing from the contents. Write `\{{...}}` to show the syntax literally.
+
+   Two examples: the first links a whole file, as the skeleton does; the second links the one line that contains
+   `def create_app(`.
+
+   ```markdown
+   {{src/yourpkg/__init__.py}}
+   {{src/yourpkg/app.py|def create_app(}}
+   ```
+
 3. Add a CI job. If the project uses the `ci-checks` workflow, add it there; otherwise to the project's existing workflow, using the same pinned actions it already uses:
+
+   `<destination>` is the folder from section 1; `docs` when the user named none.
 
    ```yaml
      architecture:
@@ -63,11 +76,9 @@ Set it up:
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
            with:
              persist-credentials: false
-         - name: docs/ARCHITECTURE.md is current
-           run: python3 docs/build_architecture.py --check
+         - name: <destination>/ARCHITECTURE.md is current
+           run: python3 <destination>/build_architecture.py --check
    ```
-
-The builder resolves `{{path|text}}` to the one line of `path` that contains `text` (`{{path|text|n}}` for the n-th, `{{path}}` for the file) and writes `[path::line](relative/path#Lline)`. Relative links open the line on GitHub on whichever branch the reader is viewing and work in a local checkout. It fails, naming each problem, when a file is gone, the text is not found or is ambiguous, a link in the contents points to no heading, or a `##` section is missing from the contents. Write `\{{...}}` to show the syntax literally.
 
 ## 3. Read the code before writing a word
 
@@ -155,12 +166,12 @@ Mermaid safety rules:
 ## 7. Check before you finish
 
 ```bash
-python3 docs/build_architecture.py          # writes docs/ARCHITECTURE.md
-python3 docs/build_architecture.py --check  # what CI runs; must say "up to date"
+python3 <destination>/build_architecture.py          # writes <destination>/ARCHITECTURE.md
+python3 <destination>/build_architecture.py --check  # what CI runs; must say "up to date"
 ```
 
 - The build reports no broken references, no contents links without a heading and no section missing from the contents.
-- **Every diagram renders.** View the file on GitHub, or, where Node is already set up and the user is fine with it, run `npx -p @mermaid-js/mermaid-cli mmdc -i docs/ARCHITECTURE.md -o /tmp/architecture-check.md`, which fails on a syntax error.
+- **Every diagram renders.** View the file on GitHub, or, where Node is already set up and the user is fine with it, run `npx -p @mermaid-js/mermaid-cli mmdc -i <destination>/ARCHITECTURE.md -o /tmp/architecture-check.md`, which fails on a syntax error.
 - **Spot-check the claims**: open ten code links at random and confirm each line says what the text claims.
 - **Run every command** the document quotes, or say it was not run.
 - **Read the first paragraph of each section alone**: does it say what the section is about?

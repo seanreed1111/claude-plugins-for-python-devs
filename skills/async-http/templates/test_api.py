@@ -1,6 +1,7 @@
 """Async tests for templates/api.py: httpx2.AsyncClient + ASGITransport, run by AnyIO's pytest plugin.
 
-Copy to tests/test_api.py. Checked with anyio 4.16.0, asgi-lifespan 2.1.0 and pytest 9.2.0.
+Copy to src/<pkg>/tests/test_api.py (tests live beside the code; see the pytest skill).
+Checked with anyio 4.16.0, asgi-lifespan 2.1.0 and pytest 9.2.0.
 """
 
 from collections.abc import AsyncGenerator, Callable

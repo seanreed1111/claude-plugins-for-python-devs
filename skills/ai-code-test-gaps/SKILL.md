@@ -101,7 +101,7 @@ uv run mutmut run && uv run mutmut results     # lists surviving mutants
 uv run mutmut show <mutant-name>               # the diff a test should have caught
 ```
 
-Add `mutants/` to `.gitignore`, to ruff's `extend-exclude` and to pytest's `norecursedirs` (or set `testpaths = ["tests"]`), or a plain `pytest` run collects the mutated copies and fails with "import file mismatch". Read each survivor: some are equivalent (changing a header name's case changes nothing over HTTP) and need no test; the rest are missing assertions. On the template, reading survivors added two assertions (the request body and the error message) and a boundary test for `attempts`, and cut survivors from 25 to 13.
+Add `mutants/` to `.gitignore`, to ruff's `extend-exclude` and to pytest's `norecursedirs`, or a plain `pytest` run collects the mutated copies and fails with "import file mismatch". With `testpaths = ["src"]`, as in the `python-project-setup` template, a plain `pytest` run doesn't look in `mutants/`; in a project without `testpaths`, add `mutants` to `norecursedirs`. Read each survivor: some are equivalent (changing a header name's case changes nothing over HTTP) and need no test; the rest are missing assertions. On the template, reading survivors added two assertions (the request body and the error message) and a boundary test for `attempts`, and cut survivors from 25 to 13.
 
 ## 4. The findings report
 
