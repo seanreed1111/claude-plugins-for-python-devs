@@ -122,6 +122,12 @@ def got_count(fetched: list[Item], count: int) -> None:
   the clock, another process), never the code the scenario is about. Fake secrets contain `FAKEFAKEFAKE` (the
   `pytest` skill).
 
+**Async code.** pytest-bdd 9.0.1 doesn't run `async def` steps: its README and changelog don't mention async
+support, and in a check with pytest 9.2.0 an `async def` `Then` step that raises passed, with only a "coroutine was
+never awaited" warning (it fails under `-W error`). Write every step as a plain `def`. When a step must call async
+code, run it with `anyio.run(fn, *args)` inside the step. When most of the behaviour is async, bind the feature with
+plain pytest instead (`features-with-plain-pytest`), where async tests run under `pytest.mark.anyio`.
+
 ## 3. Scenario Outline values
 
 - `<name>` placeholders are only parsed in outlines. Values reach steps **through the step parser**, not as fixtures:

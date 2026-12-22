@@ -22,7 +22,15 @@ For a reader who has a goal and some background: "Run code-health in GitHub Acti
 
 ## Tutorial
 
-For a reader new to the topic who learns by doing. Every step must work as written on a clean machine; run them yourself before publishing. Keep explanations short and link to an explanation post for the why. Finish with the complete result, dos and don'ts, and one or two next steps.
+For a reader new to the topic who learns by doing. Every step must work as written on a clean machine; run them yourself before publishing. Explain the why in plain words as you go; it is a deep dive in simple language, not a quick recipe. The shape:
+
+- One running example from start to finish.
+- Each section says first, in plain words, what it will do, then does it.
+- Start from the simplest working version and show its flow in a diagram, then add one step at a time, with an updated diagram after each step.
+- Write so a seasoned Python developer who is new to the topic understands exactly what is going on, using current best practice and citing the version of every package.
+- A dos and don'ts section, with ✅ for each do and ❌ for each don't.
+
+Finish with the complete result and one or two next steps.
 
 ## Build log
 

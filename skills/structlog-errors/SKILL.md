@@ -20,6 +20,8 @@ Versions this skill was checked against (PyPI, 22 December 2026):
 
 Find the project's error base class and code list (`rg -n 'class \w+Error\(' src`), where structlog is configured (`rg -n 'structlog.configure' src`), and what `CLAUDE.md` says about errors and logging. Extend those; don't add a second error hierarchy or a second config.
 
+No error module yet: `uv add structlog`, copy `templates/errors.py` to `src/<pkg>/errors.py` and `templates/logging_setup.py` to `src/<pkg>/logging_setup.py`, replace the example codes with the project's, add the `log_is_json` and `log_level` fields to `Settings`, and call `configure_logging` once in the composition root with them (section 2).
+
 ## 1. The error type
 
 One base exception for the project (the template calls it `AppError`), raised with a code from a catalog:
@@ -105,4 +107,10 @@ def test_error_log_line_carries_code_and_remediation() -> None:
 - The new code is in the catalog with a remediation that names something concrete.
 - Each raise site passes the context the remediation uses (a missing key shows as `<key?>` in the text: test for it).
 - Nothing both logs and re-raises the same error.
-- Run the project's lint, type check and tests.
+- Run the project's lint, type check and tests:
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run ty check
+uv run pytest
+```

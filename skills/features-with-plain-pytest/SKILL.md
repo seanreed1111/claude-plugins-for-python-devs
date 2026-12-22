@@ -49,12 +49,96 @@ Every test traces to its scenario, so a reader can put the two files side by sid
 
 - **Name:** the scenario title, lowercased, every run of other characters turned into one `_`, leading and trailing
   `_` dropped, `test_` in front. `A cutoff after the last item returns nothing` gives
-  `test_a_cutoff_after_the_last_item_returns_nothing`.
+  `test_a_cutoff_after_the_last_item_returns_nothing`. If two scenario titles give the same name, stop and ask the
+  feature's owner to retitle one; don't add a suffix.
 - **Docstring:** the keyword and the exact title with a period: `"""Scenario: A cutoff after the last item returns
   nothing."""` (`Example:` or `Scenario Outline:` when the feature uses those).
 - **Step comments:** copy every step line, keyword included, as `# ` plus the line. Background steps come first in
   every test, with ` (Background)` at the end. Keep `<placeholders>` as written. Every step gets a comment, even when
   its code lives in a fixture.
+
+### A complete module
+
+The feature, `src/pkg/items/tests/features/fetch-items.feature`:
+
+```gherkin
+Feature: Fetch items since a cutoff
+  Background:
+    Given a source with two items
+
+  Scenario: A cutoff after the last item returns nothing
+    When I fetch items since 2026-07-01
+    Then I get no items
+
+  Scenario: A cutoff before 2000 is refused
+    When I fetch items since 1999-12-31
+    Then the fetch is refused with "cutoff 1999-12-31 is before 2000-01-01"
+```
+
+The stub (section 7) the tests import until the behaviour exists:
+
+```python
+# src/pkg/items/fetch.py
+from datetime import date
+
+from pkg.items.models import Item
+from pkg.items.ports import ItemSource
+
+
+class CutoffTooEarlyError(ValueError):
+    """The cutoff is before the first date the source can hold."""
+
+
+def fetch_since(source: ItemSource, cutoff: date) -> list[Item]:
+    """Return the source's items published on or after the cutoff."""
+    raise NotImplementedError
+```
+
+The test module. It runs with the project's `Item` model and `FakeItemSource` fake (the `pytest` skill, section 3):
+
+```python
+# src/pkg/items/tests/test_fetch_items.py
+"""Tests for src/pkg/items/tests/features/fetch-items.feature."""
+
+from datetime import UTC, date, datetime
+
+import pytest
+
+from pkg.items.fetch import CutoffTooEarlyError, fetch_since
+from pkg.items.models import Item
+from pkg.tests.fakes import FakeItemSource
+
+
+@pytest.fixture
+def source() -> FakeItemSource:
+    """Background: a source with two items."""
+    return FakeItemSource(
+        items=[
+            Item(id="a", published_at=datetime(2026, 1, 1, tzinfo=UTC), text=""),
+            Item(id="b", published_at=datetime(2026, 6, 1, tzinfo=UTC), text=""),
+        ]
+    )
+
+
+def test_a_cutoff_after_the_last_item_returns_nothing(source: FakeItemSource) -> None:
+    """Scenario: A cutoff after the last item returns nothing."""
+    # Given a source with two items (Background)
+    # When I fetch items since 2026-07-01
+    fetched = fetch_since(source, date(2026, 7, 1))
+    # Then I get no items
+    assert fetched == []
+
+
+def test_a_cutoff_before_2000_is_refused(source: FakeItemSource) -> None:
+    """Scenario: A cutoff before 2000 is refused."""
+    # Given a source with two items (Background)
+    # When I fetch items since 1999-12-31
+    # Then the fetch is refused with "cutoff 1999-12-31 is before 2000-01-01"
+    with pytest.raises(CutoffTooEarlyError, match="cutoff 1999-12-31 is before 2000-01-01"):
+        fetch_since(source, date(1999, 12, 31))
+```
+
+Against the stub, both tests fail with `NotImplementedError`, which section 8 counts as the right failure.
 
 ## 3. The test body
 
@@ -65,6 +149,8 @@ Every test traces to its scenario, so a reader can put the two files side by sid
 - **No `if`, `for`, `while` or `try`** in a test, and no `with` other than `pytest.raises`. A test that branches can
   pass without checking anything.
 - Reading state in a `Then` through public query functions is allowed; that is not a second action.
+- When the `When` step calls async code, the test is `async def` and the module sets `pytestmark = pytest.mark.anyio`,
+  as the `async-http` skill says (section 4); if the project already uses `pytest-asyncio`, use its marker instead.
 
 ## 4. Asserts and refusals
 

@@ -24,6 +24,7 @@ The project's own layout and rules win over this skill. Find:
 - **Where adapters live,** and how they're grouped (by Protocol or by technology). Read one or two existing adapters for the same Protocol.
 - **The composition root:** the one module that builds adapters from settings (`app.py`, `container.py`, `main.py`, a `build_*` function). `rg -n 'case "' src` or `rg -ln 'adapters' src` usually finds it.
 - **The fakes module** (often `src/pkg/tests/fakes.py`) and the settings class (often `settings.py`, pydantic-settings).
+- **Missing pieces:** no fakes module: create `src/<pkg>/tests/fakes.py`. No composition root: stop and ask the user where adapters are wired, recommending `src/<pkg>/app.py` with one `build_<protocol>()` function per Protocol.
 - The project's `CLAUDE.md`: import rules, error conventions, any table of adapters you must update.
 - **Files that change together,** if the `code-health` plugin is installed: call its `change_coupling` tool with `path` set to the Protocol's module (and to an existing adapter). It lists the files that usually change with them, so none gets forgotten; coupling that crosses from the core into one adapter's internals is a leaky seam worth mentioning.
 
@@ -45,6 +46,23 @@ class ItemSource(Protocol):
 - Keep it minimal: only what callers need today.
 - Add `@runtime_checkable` only if a caller really uses `isinstance`.
 - To extend a Protocol, subclass it: `class LabeledItemSource(ItemSource, Protocol): ...`
+
+### Async seams
+
+When the adapter wraps an async client (an `httpx2.AsyncClient`, the `async-http` skill), the Protocol's methods are `async def`, the fake's are too, and tests use `pytestmark = pytest.mark.anyio` (`async-http`, section 4). Never put a sync Protocol in front of an async client, or mix the two in one Protocol.
+
+```python
+class AsyncItemSource(Protocol):
+    async def fetch(self, since: datetime) -> list[Item]: ...
+
+
+@dataclass
+class FakeAsyncItemSource:
+    items: list[Item] = field(default_factory=list)
+
+    async def fetch(self, since: datetime) -> list[Item]:
+        return [i for i in self.items if i.published_at >= since]
+```
 
 ## 3. The adapter
 
@@ -84,7 +102,57 @@ In the test folder for adapters (follow the project's layout):
        source: ItemSource = JsonlItemSource(Path("x.jsonl"))
        assert source.name == "jsonl"
    ```
-2. **Contract:** the Protocol's behaviour, parametrized over factories for the fake and the real adapter, so they can't disagree.
+2. **Contract:** the Protocol's behaviour, parametrized over factories for the fake and the real adapter, so they can't disagree. Each factory takes the same items and returns an `ItemSource`; the JSONL one writes them to a file first:
+   ```python
+   # src/pkg/adapters/tests/test_item_source_contract.py
+   from collections.abc import Callable
+   from datetime import UTC, datetime
+   from pathlib import Path
+
+   import pytest
+
+   from pkg.adapters.jsonl import JsonlItemSource
+   from pkg.models import Item
+   from pkg.ports import ItemSource
+   from pkg.tests.fakes import FakeItemSource
+
+   type MakeSource = Callable[[list[Item]], ItemSource]
+
+   JAN = Item(id="a", published_at=datetime(2026, 1, 1, tzinfo=UTC), text="")
+   JUN = Item(id="b", published_at=datetime(2026, 6, 1, tzinfo=UTC), text="")
+
+
+   def fake_source(items: list[Item], _: Path) -> ItemSource:
+       return FakeItemSource(items=items)
+
+
+   def jsonl_source(items: list[Item], tmp_path: Path) -> ItemSource:
+       path = tmp_path / "items.jsonl"
+       path.write_text("".join(item.model_dump_json() + "\n" for item in items))
+       return JsonlItemSource(path)
+
+
+   FACTORIES: dict[str, Callable[[list[Item], Path], ItemSource]] = {
+       "fake": fake_source,
+       "jsonl": jsonl_source,
+   }
+
+
+   # One run per factory, with ids "fake" and "jsonl".
+   @pytest.fixture(params=sorted(FACTORIES))
+   def make_source(request: pytest.FixtureRequest, tmp_path: Path) -> MakeSource:
+       factory = FACTORIES[request.param]
+       return lambda items: factory(items, tmp_path)
+
+
+   def test_fetch_returns_items_on_or_after_since(make_source: MakeSource) -> None:
+       source = make_source([JAN, JUN])
+       assert list(source.fetch(since=datetime(2026, 3, 1, tzinfo=UTC))) == [JUN]
+
+
+   def test_fetch_from_an_empty_source_returns_nothing(make_source: MakeSource) -> None:
+       assert list(make_source([]).fetch(since=datetime(2026, 1, 1, tzinfo=UTC))) == []
+   ```
 3. **Error paths:** the right error code, retryable flag and context for each failure the adapter translates.
 4. **No network:** use saved responses under the adapter package's `tests/fixtures/`. The adapter's tests sit in that package's own `tests/` folder. Mark anything that truly needs the network with the project's `live` marker (or equivalent) so it's out of the default run.
 

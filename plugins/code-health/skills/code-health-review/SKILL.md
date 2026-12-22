@@ -14,6 +14,14 @@ Read the project's `CLAUDE.md` and the `[tool.codehealth]` table in `pyproject.t
 
 ## 1. Run the delta
 
+If `delta_review` isn't available (the MCP tools aren't loaded), run `codehealth delta` instead and read its table:
+
+```bash
+uvx --from "git+https://github.com/seanreed1111/claude-plugins-for-python-devs#subdirectory=plugins/code-health/server" codehealth delta
+```
+
+This is the same command the `ci-checks` skill runs. Pass `--staged`, or `--base` and `--target`, where this section says `target` or `base`; for section 2, `codehealth review --detail <file>` stands in for `code_health_review`.
+
 Call `delta_review` with no arguments for everything on this branch plus uncommitted edits (base: merge-base of HEAD with main). Use `target: "staged"` before a commit, or `base` and `target` refs for a pull request. The verdict is per file and overall:
 
 - **fail**: the file's score dropped, a new red smell appeared (value 1.5x its threshold or more), or the file no longer parses.
@@ -38,6 +46,17 @@ For each failed or warned file, call `code_health_review` with `paths: [<file>]`
 | Duplicate block (`duplicates_added`) | Read both copies. If they do the same job, call the existing one or move both into one helper; if they only look alike and will change for different reasons, say so and leave them |
 
 Lead with the verdict and the files that failed. Keep it to what changed; don't re-review untouched code.
+
+An example review (the file, function and numbers are made up):
+
+```text
+Verdict: fail. 1 of 3 changed files got worse.
+- src/pkg/ingest.py: fail, 8.2 to 6.9.
+  - parse_rows (line 41): deep_nesting 3 to 5 against a threshold of 4. The next change to row parsing has to
+    read five levels of branching. Fix: guard clauses for empty and header rows, and move the per-cell loop into
+    a parse_cell() function.
+- Fixed along the way: many_arguments in store.py's save() is gone.
+```
 
 ## 3. Hand test gaps to python-dev-toolkit
 
