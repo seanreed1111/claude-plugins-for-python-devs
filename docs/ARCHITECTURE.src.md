@@ -689,7 +689,7 @@ flowchart TB
 - **The reason.** {{hooks/gate.py|def flagged_reason(}} lists up to five findings, worst first, each with `(file:line)` or `(command)`, then `, and N more`.
 - **A command can't allow itself.** Suppressions in the command's own text are ignored ({{hooks/gate.py|# A command can't carry its own allow}}); suppressions in a script file count, as at write time.
 - **Session allows for scripts.** `/python-dev-toolkit:allow-for-session script <path>` goes to {{hooks/gate.py|def allow_script(}}, which scans the file and, when it has unsuppressed high or critical findings, appends its resolved path, SHA-256 and those rule ids to {{hooks/gate.py|SESSION_SCRIPT_FILE = }} in the session folder. {{hooks/gate.py|def allowed_rules(}} drops a script's findings only for the same path and the same hash, so an edited file is checked again. `list` shows the entries and `clear` deletes the file.
-- **The guard.** {{hooks/gate.py|ALLOW_FILE_NAMED = }} matches a command that names either allow file or a `session-allowed-*` glob, and an `Edit` or `Write` inside {{hooks/gate.py|def state_root(}} is caught by {{hooks/gate.py|def in_state_root(}}. Both give `SCAN004`, critical, which no suppression or session allow covers.
+- **The guard.** {{hooks/gate.py|def writes_allow_file(}} denies a command that names either allow file or a `session-allowed-*` glob ({{hooks/gate.py|ALLOW_FILE_NAMED = }}) and could write it: a redirect into it ({{hooks/gate.py|ALLOW_FILE_REDIRECT = }}), `sed -i` or `-OutFile` ({{hooks/gate.py|ALLOW_FILE_WRITE_ANYWHERE = }}), or a writing command or interpreter as the first word of any part of the command, subshells included ({{hooks/gate.py|ALLOW_FILE_WRITERS = }}). Reading the files, searching for their names or naming them in a commit message goes through. An `Edit` or `Write` inside {{hooks/gate.py|def state_root(}} is caught by {{hooks/gate.py|def in_state_root(}}. Both give `SCAN004`, critical, which no suppression or session allow covers.
 - **Two hooks on `Bash`.** `secret-scan` and `pre-run` both run before a `Bash` call. Claude Code runs them in parallel and takes the strictest answer.
 
 Tested in {{tests/test_gate.py|class PreRunScan(}}, {{tests/test_gate.py|class SessionScriptAllow(}} and {{tests/test_gate.py|class AllowGuard(}}.
@@ -770,7 +770,7 @@ $CLAUDE_PLUGIN_DATA/gate/
                                 # of {path, sha256, rules}
 ```
 
-Claude must not write these two allow files itself, so the run-time scan's `SCAN004` guard denies a command that names them and an `Edit` or `Write` anywhere under this folder ([section 11](#11-the-edit-hook-checks-after-every-python-edit)).
+Claude must not write these two allow files itself, so the run-time scan's `SCAN004` guard denies a command that names them and could write them, and an `Edit` or `Write` anywhere under this folder ([section 11](#11-the-edit-hook-checks-after-every-python-edit)).
 
 - **One marker file per edited path** ({{hooks/gate.py|hashlib.sha256(str(path).encode())|1}}). Claude can run several edits at once, and so several edit hooks at once. With one file per path there is no read-modify-write of a shared file, so no edit's record can overwrite another's. An earlier version kept one JSON file per session and lost edits under parallel hooks; a test run found it and commit `6b89ba9` replaced it.
 - **Atomic writes with a temp file of their own** ({{hooks/gate.py|def write_atomic(}}): `mkstemp` in the same folder, then `os.replace`, so two writers never share a temp name and a reader never sees half a file.

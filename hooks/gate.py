@@ -644,6 +644,28 @@ ALLOW_FILE_NAMED = re.compile(
     r"session-allowed-(?:scripts|tools)\.json|session-allowed-[^\s'\"/\\]*[*?\[{]",
     re.IGNORECASE,
 )
+# A redirect straight into an allow file: `> .../session-allowed-tools.json`, `>> "..."`.
+ALLOW_FILE_REDIRECT = re.compile(
+    r">>?\|?\s*['\"]?[^\s;|&<>]*session-allowed-", re.IGNORECASE
+)
+# Commands that can write a file they are given, and interpreters that can write anything, as the
+# first word of a part of the command. With an allow file named anywhere in the same command, the
+# command counts as a write to it.
+ALLOW_FILE_WRITERS = {
+    "tee", "cp", "mv", "ln", "install", "rsync", "dd", "truncate", "touch",
+    "perl", "python", "python3", "py", "node", "deno", "bun", "ruby", "php", "lua", "awk",
+    "gawk", "xargs", "eval", "source", ".", "bash", "sh", "zsh", "dash", "pwsh", "powershell",
+    "cmd", "set-content", "add-content", "out-file", "new-item", "copy-item", "move-item",
+    "rename-item", "invoke-expression", "iex", "start-process", "sc", "ac", "ni", "cpi", "mi",
+    "copy", "move", "ren",
+}  # fmt: skip
+# Writes that can sit anywhere in a command: `sed -i`, `-OutFile`, .NET's file API.
+ALLOW_FILE_WRITE_ANYWHERE = re.compile(
+    r"(?<![\w-])(?:sed\s+(?:-\w*i|--in-place)|-outfile|\[(?:system\.)?io\.file\])",
+    re.IGNORECASE,
+)
+# Subshells and groups start a new command, so their first word counts too.
+GUARD_PARTS = re.compile(r"&&|\|\||[;|\n`(){}]|\$\(")
 COMMAND_PARTS = re.compile(r"&&|\|\||[;|\n]")
 SH_INTERPRETERS = {"bash", "sh", "zsh", "dash"}
 PS_INTERPRETERS = {"pwsh", "powershell"}
@@ -838,6 +860,29 @@ def allowed_rules(entries: list[dict], path: Path, sha256: str | None) -> set[st
     }
 
 
+def writes_allow_file(command: str) -> bool:
+    """Whether a command could write a session allow file: it names one (or a `session-allowed-*`
+    glob) and redirects into it, or runs anything that can write a file. Reading one, searching for
+    its name or mentioning it in a commit message is not a write."""
+    if not ALLOW_FILE_NAMED.search(command):
+        return False
+    if ALLOW_FILE_REDIRECT.search(command) or ALLOW_FILE_WRITE_ANYWHERE.search(command):
+        return True
+    for part in GUARD_PARTS.split(command):
+        words = part.split()
+        while words and (
+            ENV_ASSIGNMENT.match(words[0])
+            or interpreter_name(words[0]) in COMMAND_PREFIXES
+            or words[0].startswith("-")
+            or words[0] == "&"
+        ):
+            words = words[1:]
+        name = interpreter_name(words[0].strip("'\"")) if words else ""
+        if name in ALLOW_FILE_WRITERS or name.startswith("python"):
+            return True
+    return False
+
+
 def guard_finding():
     scanner = load_script_scan()
     return scanner.Finding(GUARD_RULE, "critical", 1, GUARD_REASON, suppressed=False)
@@ -893,7 +938,7 @@ def pre_run_findings(payload: dict, project: Path) -> list[Flagged]:
     command = tool_input.get("command")
     if shell is None or not isinstance(command, str) or not command.strip():
         return []
-    if ALLOW_FILE_NAMED.search(command):
+    if writes_allow_file(command):
         return [Flagged(None, guard_finding())]
     scanner = load_script_scan()
     rules = scanner.load_rules()

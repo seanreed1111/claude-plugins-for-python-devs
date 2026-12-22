@@ -284,7 +284,7 @@ Each rung down costs flexibility and buys certainty. Put a rule on the highest r
 | Several answers are right; needs judgment | Prose rule | “Choose needles that survive edits” ([`skills/architecture-reference/SKILL.md::145`](../skills/architecture-reference/SKILL.md#L145)) |
 | Must be done the same way each time, and the output tells success from failure | Exact command with a check | `bd --version` ([`skills/beads-setup/SKILL.md::38`](../skills/beads-setup/SKILL.md#L38)) |
 | Several commands, parsing, or a fixed report the agent must read | Script | `gate.py validate` runs diff, tests, ruff, ty and a PyPI lookup in parallel and prints one report, `gate validate report v1` ([`agents/ai-code-validator.md::21`](../agents/ai-code-validator.md#L21)) |
-| Must happen after every edit or before every stop, whatever the agent does | Hook | PostToolUse on Edit or Write runs ruff, ty and the module’s tests ([`hooks/gate.py::450`](../hooks/gate.py#L450)); Stop blocks once until the validator has reviewed changed Python ([`hooks/gate.py::1084`](../hooks/gate.py#L1084)) |
+| Must happen after every edit or before every stop, whatever the agent does | Hook | PostToolUse on Edit or Write runs ruff, ty and the module’s tests ([`hooks/gate.py::450`](../hooks/gate.py#L450)); Stop blocks once until the validator has reviewed changed Python ([`hooks/gate.py::1129`](../hooks/gate.py#L1129)) |
 | Needs a judgment the author’s context would bias | Subagent | `ai-code-validator`: fresh context, read-only (`disallowedTools: Edit, Write, NotebookEdit`) ([`agents/ai-code-validator.md::1`](../agents/ai-code-validator.md#L1)) |
 
 **Write scripts a weak agent can’t misuse:**
@@ -296,8 +296,8 @@ Each rung down costs flexibility and buys certainty. Put a rule on the highest r
 
 **Write hooks that can’t trap the agent:**
 
-1. **Block with a reason that names the next action.** `gate.py stop` says which files, which subagent to run, and the exact command to give it ([`hooks/gate.py::1134`](../hooks/gate.py#L1134)).
-2. **Block once.** It reads `stop_hook_active` and lets the stop through when Claude is already continuing because of the hook ([`hooks/gate.py::1098`](../hooks/gate.py#L1098)). Claude Code overrides a Stop hook after eight blocks in a row with no tool call between ([hooks guide](https://code.claude.com/docs/en/hooks-guide)).
+1. **Block with a reason that names the next action.** `gate.py stop` says which files, which subagent to run, and the exact command to give it ([`hooks/gate.py::1179`](../hooks/gate.py#L1179)).
+2. **Block once.** It reads `stop_hook_active` and lets the stop through when Claude is already continuing because of the hook ([`hooks/gate.py::1143`](../hooks/gate.py#L1143)). Claude Code overrides a Stop hook after eight blocks in a row with no tool call between ([hooks guide](https://code.claude.com/docs/en/hooks-guide)).
 3. **Give every hook an off switch** that reads true when true, such as `DEV_BLOG_SKIPS_HOOKS=true` (`plugins/dev-blog/hooks/hooks.json`).
 
 **Text a hook injects is a budget, not a dumping ground.** `hooks/standing-rules.md` goes into every session and subagent ([`hooks/gate.py::160`](../hooks/gate.py#L160)) and is about 8,130 of the 10,000 characters Claude Code allows for added context ([`docs/ARCHITECTURE.src.md::597`](ARCHITECTURE.src.md#L597)). A rule that only one skill needs belongs in that skill, where it loads only when used.
