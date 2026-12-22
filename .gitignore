@@ -77,3 +77,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Local eval runs (evals/README.md)
+evals/results/
