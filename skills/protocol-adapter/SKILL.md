@@ -7,6 +7,15 @@ description: Use when adding a new implementation of an existing typing.Protocol
 
 An adapter is done only when all five pieces exist: **Protocol, adapter, fake, tests, wiring.** Don't stop after the adapter file.
 
+Versions this skill was checked against (PyPI, 22 December 2026):
+
+| Package | Version | Role |
+|---|---|---|
+| Python | 3.12+ | `typing.Protocol` |
+| `pydantic` | 2.14.4 | Domain models the Protocol's methods take and return; the settings class (pydantic-settings) |
+| `pytest` | 9.2.0 | Tests and the fake-versus-real contract tests |
+| `ty` | 1.5.0 | Checks that the adapter and the fake match the Protocol |
+
 ## 0. Read the project first
 
 The project's own layout and rules win over this skill. Find:

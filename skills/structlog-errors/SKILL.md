@@ -9,6 +9,13 @@ An error line should answer six questions without opening the code: **what** fai
 
 Templates: `${CLAUDE_PLUGIN_ROOT}/skills/structlog-errors/templates/errors.py` and `.../templates/logging_setup.py`.
 
+Versions this skill was checked against (PyPI, 22 December 2026):
+
+| Package | Version | Role |
+|---|---|---|
+| `structlog` | 26.1.0 | Structured logging |
+| `opentelemetry-api` | 1.46.2 | Optional: adds trace ids to log lines when it's installed |
+
 ## 0. Read the project first
 
 Find the project's error base class and code list (`rg -n 'class \w+Error\(' src`), where structlog is configured (`rg -n 'structlog.configure' src`), and what `CLAUDE.md` says about errors and logging. Extend those; don't add a second error hierarchy or a second config.

@@ -8,6 +8,20 @@ argument-hint: [what to cover: the whole repo, a package or a subsystem] [destin
 
 Write a deep-dive architecture reference for code in this repository: a document that lets a person or an agent who has never seen the code find their way around, understand why it is built the way it is, and change a part safely. Two worked examples live in the python-dev-toolkit repository: its own `docs/ARCHITECTURE.md` and `plugins/code-health/docs/ARCHITECTURE.md`.
 
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Read the project and pick the destination folder (sections 0 and 1).
+2. Copy the builder and the skeleton (section 2, steps 1 and 2).
+3. Read the entry points, the tests and the git hotspots (section 3).
+4. Write the `.src.md`, every code reference as `{{path|needle}}` (section 2).
+5. Run the builder, then `--check` (section 7).
+6. Add the CI job (section 2, step 3).
+7. Spot-check ten links and report (section 7).
+
+**Done when:** `python3 <destination>/build_architecture.py --check` says the file is up to date and the CI job exists.
+
 The user's rule, which everything here builds on:
 
 - It is a deep dive, with a table of contents at the top that links to each section.

@@ -110,7 +110,7 @@ A plugin of reusable skills for Python projects, from the repository root. Insta
 
 | Skill | Claude uses it when you... |
 |---|---|
-| `pytest` | write or fix pytest tests: fixtures, in-memory fakes over mocks, naming, markers, parametrize, error paths; it opens with a router: which behaviour needs no feature file, and when a feature is worth pytest-bdd instead of plain pytest |
+| `pytest` | write or fix pytest tests: fixtures, in-memory fakes over mocks, naming, markers, parametrize, error paths; it ends with a router: which behaviour needs no feature file, and when a feature is worth pytest-bdd instead of plain pytest |
 | `gherkin-feature-files` | write and review `.feature` files: scenarios vs unit tests, a coverage table from the requirements, the axes that find missing scenarios, approval before tests |
 | `features-with-plain-pytest` | bind approved features to tests (the default, with no BDD library): one test per scenario named from its title, every step as a comment, Background as a fixture, outlines as parametrize, proving each new test fails first |
 | `features-with-pytest-bdd` | bind approved features with pytest-bdd, when non-developers edit and run the scenarios or the feature must not drift from its tests, and you agree: wiring, step definitions and reuse, tags as markers, proving each new scenario fails first |

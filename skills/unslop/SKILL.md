@@ -9,6 +9,20 @@ description: Remove generic, padded, AI-sounding patterns from prose while keepi
 
 Full pattern lists with examples are in [references/patterns.md](references/patterns.md). Read it when you edit or audit a text longer than a few lines.
 
+## Quick path
+
+Follow these steps in order. Each one points to the section with the detail.
+
+1. Read the whole text and note each paragraph's point (Procedure, step 1).
+2. Scan with `references/patterns.md`: phrases, structure, plain speech (Procedure, step 2).
+3. Decide for each hit: fix, leave or flag (Procedure, step 3; The contract).
+4. Rewrite the hits with a concrete noun and a plain verb (Procedure, step 4).
+5. Run the preservation check (Preservation check).
+6. Self-audit once and stop (Procedure, step 6).
+7. Report in the shape the mode asks for (Modes).
+
+**Done when:** the preservation check passes and the report matches the mode.
+
 ## Run it yourself, without being asked
 
 Apply this skill on your own before you deliver prose that a person other than the user's current chat will read:
