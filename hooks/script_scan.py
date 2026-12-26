@@ -3,7 +3,7 @@
 The rules live in `script-danger-rules.toml` next to this file: one regex each, with a severity
 (critical, high or medium). This module reads text only; it never runs, sources or expands anything.
 
-    python3 hooks/script_scan.py check [--exclude GLOB]... PATH...
+    python3 hooks/script_scan.py check [--exclude GLOB]... [--ignore-suppressions] PATH...
 
 prints one line per finding and exits 0 when no unsuppressed high or critical finding is left, 1 when
 at least one is, and 2 on a usage error or an invalid rules file. `gate.py` imports it for the edit
@@ -13,6 +13,8 @@ A deliberate pattern is suppressed in the file with a comment that gives a reaso
 or alone on the line above it:
 
     curl -fsSL https://example.invalid/install.sh | bash  # python-dev-toolkit: allow[SH001] official installer
+
+Use `--ignore-suppressions` on scripts someone else wrote: their author wrote those comments too.
 
 Standard library only; Python 3.11+.
 """
@@ -233,11 +235,14 @@ def normalize_ps(text: str) -> str:
     return PS_ALIAS.sub(lambda m: PS_ALIASES[m.group(1)], text)
 
 
-def scan_text(text: str, shell: str, rules: list[Rule]) -> list[Finding]:
+def scan_text(
+    text: str, shell: str, rules: list[Rule], *, ignore_suppressions: bool = False
+) -> list[Finding]:
     """Findings for a script's text or a one-line command. One finding per rule per line: when two
-    entries of a rule match, the worse severity is kept."""
+    entries of a rule match, the worse severity is kept. With `ignore_suppressions` the text's own
+    allow comments count for nothing, so none is reported either (no SCAN003)."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    covers, findings = suppressions(lines)
+    covers, findings = ({}, []) if ignore_suppressions else suppressions(lines)
     mine = [r for r in rules if r.shell == shell]
     hits: dict[tuple[str, int], tuple[Rule, int, int]] = {}
 
@@ -285,12 +290,14 @@ def scan_file(
     max_bytes: int = MAX_BYTES,
     *,
     shell: str | None = None,
+    ignore_suppressions: bool = False,
 ) -> list[Finding]:
     """Findings for a script file. A file over max_bytes gives one SCAN001 finding, an unreadable
     one SCAN002, and a file that is not a shell or PowerShell script none.
 
     `shell` ("sh" or "ps") scans the file as that kind of script whatever its name, for a file a
-    command hands to an interpreter (`bash install`); by default the extension decides."""
+    command hands to an interpreter (`bash install`); by default the extension decides.
+    `ignore_suppressions` is passed on to scan_text."""
     shell = shell or shell_for(path)
     if shell is None:
         return []
@@ -300,7 +307,9 @@ def scan_file(
         data = path.read_bytes()
     except OSError:
         return [scanner_finding("SCAN002", 1)]
-    return scan_text(decode(data), shell, rules)
+    return scan_text(
+        decode(data), shell, rules, ignore_suppressions=ignore_suppressions
+    )
 
 
 def format_finding(path: str, finding: Finding) -> str:
@@ -388,6 +397,11 @@ def check(argv: list[str]) -> int:
         metavar="FILE",
         help="also write each scanned script to FILE as `<sh|ps><TAB><path>`, one per line",
     )
+    parser.add_argument(
+        "--ignore-suppressions",
+        action="store_true",
+        help="allow comments in the scripts count for nothing; use it on scripts someone else wrote",
+    )
     parser.add_argument("--rules", type=Path, default=None, help=argparse.SUPPRESS)
     parser.add_argument("paths", nargs="+", metavar="PATH")
     try:
@@ -418,7 +432,12 @@ def check(argv: list[str]) -> int:
         if any(fnmatch.fnmatch(name, pattern) for pattern in args.exclude):
             continue
         scanned.append(f"{shell_for(path)}\t{name}")
-        results += [(name, f) for f in scan_file(path, rules)]
+        results += [
+            (name, f)
+            for f in scan_file(
+                path, rules, ignore_suppressions=args.ignore_suppressions
+            )
+        ]
     count = len(scanned)
     if args.list is not None:
         args.list.write_text("".join(f"{line}\n" for line in scanned), encoding="utf-8")
@@ -447,7 +466,8 @@ def check(argv: list[str]) -> int:
 def main(argv: list[str]) -> int:
     if not argv or argv[0] != "check":
         print(
-            "usage: script_scan.py check [--exclude GLOB]... [--list FILE] PATH...",
+            "usage: script_scan.py check [--exclude GLOB]... [--list FILE] "
+            "[--ignore-suppressions] PATH...",
             file=sys.stderr,
         )
         return 2

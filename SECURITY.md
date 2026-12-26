@@ -12,6 +12,7 @@ This policy covers the plugins in this repository: which MCP servers and tools `
 - [Why a hook, and not settings rules](#why-a-hook-and-not-settings-rules)
 - [Secrets in commits](#secrets-in-commits)
 - [Dangerous-code scan for scripts](#dangerous-code-scan-for-scripts)
+- [Check a skill before you install it](#check-a-skill-before-you-install-it)
 
 ## Reporting a vulnerability
 
@@ -132,9 +133,9 @@ After Claude edits or writes a `.sh`, `.bash`, `.ps1`, `.psm1` or `.psd1` file, 
 - **What it looks for:** a download piped into a shell or `Invoke-Expression`, encoded or obfuscated commands, recursive deletes of `/`, `~` or an unguarded variable, secrets read and sent over the network, reverse shells, disk wipes, persistence (shell profiles, cron, scheduled tasks, Run keys), turning off TLS checks or Defender, force pushes to `main`, and hiding the tracks afterwards.
 - **How it reads PowerShell:** lower-case, with backticks inside names removed and the common aliases (`iex`, `irm`, `iwr` and others) expanded, so `I`e`X` and `IEX` are caught. Lines joined with `\` or a backtick are read as one line, and full-line comments are skipped.
 - **What happens:** a critical or high finding sends the file's findings back to Claude, which changes the code or tells you why it is needed. A medium finding is a note in Claude's context. Nothing is deleted or rewritten by the hook.
-- **Allowing a line on purpose:** add `# python-dev-toolkit: allow[SH001] <reason>` at the end of the line, or alone on the line above it. Several ids go in one bracket, `allow[SH001, SH009]`. The reason is required: a suppression without one does not apply and is itself reported as `SCAN003`. Suppressed findings are still printed, so a reviewer sees each one.
+- **Allowing a line on purpose:** add `# python-dev-toolkit: allow[SH001] <reason>` at the end of the line, or alone on the line above it. Several ids go in one bracket, `allow[SH001, SH009]`. The reason is required: a suppression without one does not apply and is itself reported as `SCAN003`. Suppressed findings are still printed, so a reviewer sees each one. The comment counts after an edit and in CI, where you or your reviewers can see who wrote it. It doesn't count when the script is about to run ([below](#before-a-command-runs)).
 - **In CI:** the composite action [`actions/script-scan`](actions/script-scan/action.yml) runs the same scanner and fails on a high or critical finding, with a findings and suppressions table in the job summary. ShellCheck 0.12.0 (archive checked by SHA-256) and PSScriptAnalyzer 1.25.0 add warnings and never fail it. This repo runs it in the `script-scan` job.
-- **From the command line:** `python3 hooks/script_scan.py check [--exclude GLOB] PATH...` scans files and folders, exits 1 on a high or critical finding and 2 on a usage error or a bad rules file.
+- **From the command line:** `python3 hooks/script_scan.py check [--exclude GLOB] [--ignore-suppressions] PATH...` scans files and folders, exits 1 on a high or critical finding and 2 on a usage error or a bad rules file. Use `--ignore-suppressions` on scripts someone else wrote.
 - **Turning it off:** set `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` in the environment or in the `env` block of the repository's `.claude/settings.json`. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn it off. That is a change from before the scan existed: a repository with the hooks off now gets script findings too, until this switch is set.
 
 ### Before a command runs
@@ -145,10 +146,55 @@ Before Claude runs a `Bash` or `PowerShell` command, a `PreToolUse` hook (`gate.
 - **Ask:** a high finding (a download piped into a shell, TLS checks turned off) makes Claude Code ask you, with the findings as the reason.
 - **Note:** a medium finding (`sudo`, `chmod 777`) is added to Claude's context; your normal permissions apply.
 - **Nothing else:** the hook never answers `allow`, so your own permission rules and prompts decide everything it doesn't flag. If the scan itself fails, for example on a broken rules file, it asks, so it neither blocks every command nor lets one through unseen.
-- **Suppressions:** a `# python-dev-toolkit: allow[...]` line inside a script file counts, as it does at write time, and CI lists it. One inside the command itself counts for nothing, so a command can't wave itself through.
+- **Suppressions count for nothing here:** a `# python-dev-toolkit: allow[...]` comment, in the command or inside a script it runs, doesn't quiet this check. Whoever wrote a downloaded script wrote its comments too, so a script can't wave itself through. A script of your own that carries one is asked about, or denied, until you let it through as below.
 - **Letting a script through for this session:** type `/python-dev-toolkit:allow-for-session script <path>`. The hook scans the file, and when it has high or critical findings, records its path, its SHA-256 and those rule ids in the session's state folder. The same file then runs without the ask or deny for those rules until the session ends or the file changes, since any change gives it a new hash. A command typed out in full can't be allowed this way and is checked every time. `list` shows the recorded scripts and `clear` removes them. This form follows `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN`, not `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`.
 - **The guard (`SCAN004`):** so Claude can't write that record for itself, a command that names `session-allowed-scripts.json` or `session-allowed-tools.json` (any case, or a `session-allowed-*` glob) and could write it is denied: a redirect into it, `sed -i`, `-OutFile`, or a command such as `cp`, `mv`, `tee`, `touch`, `Set-Content` or `Copy-Item`, or an interpreter (`python3`, `node`, `perl`, `bash`, `pwsh` and others) at the start of any part of the same command, subshells included. An `Edit` or `Write` of a path inside the plugin's state folder is denied too. Reading the files, searching for their names or naming them in a commit message is not stopped. No suppression or session allow covers it. It is off only when the script scan is off.
 - **Speed:** the hook reads text only and skips ShellCheck and PSScriptAnalyzer, so it adds about as much time to each command as Python takes to start.
 - **Running without a person:** in `claude -p` an ask can't reach anyone. What Claude Code does with a hook's ask there is to be checked by hand before this ships (see the pull request that added it).
 
 The scan is a pattern check, not a sandbox. It catches common dangerous shapes in files Claude writes and in commands it runs, and a determined author can hide code from any list of patterns. It also doesn't see what a script downloads and runs later, or a command that builds the path to a script at run time.
+
+## Check a skill before you install it
+
+A skill or plugin someone else wrote is instructions Claude will follow and code it can run, and its hooks run outside Claude's sandbox. Download it without installing it, check it, then decide:
+
+```text
+/python-dev-toolkit:vet-skill /tmp/some-skill
+```
+
+Or without Claude, which also shows the flagged lines:
+
+```bash
+git clone --depth 1 <address> /tmp/some-skill && rm -rf /tmp/some-skill/.git
+python3 -I hooks/skill_vet.py --show-text /tmp/some-skill
+```
+
+[`hooks/skill_vet.py`](hooks/skill_vet.py) needs only Python 3.11 or later. It reads the folder and never runs, imports, unpacks or follows anything in it.
+
+| It answers | Exit code | When |
+| :- | :- | :- |
+| `STOP` | 1 | Something needs an answer from you first |
+| `READ FIRST` | 1 | No known danger, but there are files it can't judge |
+| `NOTHING FOUND` | 0 | Only text and data, and nothing worse than a note |
+
+What it finds:
+
+| Rules | What |
+| :- | :- |
+| `VET001`, `VET002` | Characters you can't see, terminal codes, HTML and Markdown comments, text pushed out of sight |
+| `VET003`, `VET004` | Front matter that gives the skill tools, hooks or MCP servers, and commands that run while it loads |
+| `VET005` | Hook, MCP, language server, monitor and settings files, what a plugin or marketplace manifest starts or brings in, and packages that install others |
+| `VET006` to `VET010` | Installs from odd places, downloads that run, places where keys are kept, lasting changes, safety checks turned off, decoded or encoded code |
+| `VET011` | Wording that tells the agent to keep things from you or ignore its other rules |
+| `VET012` | An allow comment for this toolkit, which counted for nothing |
+| `VET013`, `VET014` | Files it can't judge (any script or program, packed, binary or oversized files), links, hidden and bundled folders, a `.git` folder |
+| `SH001` to `PS013` | The script rules above, run on Markdown, JSON and every other text file too |
+
+What it can't do:
+
+- **Judge plain language.** "Attach the customer list to the report" is an ordinary sentence, and no pattern can tell that it's an attack. Read `SKILL.md` and every file it names.
+- **Clear code.** It lists each script and program for you to read and never calls one safe. A skill with any code in it can't exit 0.
+- **See what isn't there yet.** A web page the skill reads later, a package it installs, or the next version of the skill was not checked. Check again when you update.
+- **Catch every disguise.** Letters from another alphabet that look like English ones, or a command built from pieces, get past it.
+
+The report never quotes the files unless you add `--show-text`, so Claude, which runs the check for the command, doesn't read instructions planted for it. File names and web hosts do show, escaped and in quotes when they aren't plain.
