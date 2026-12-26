@@ -61,7 +61,6 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
-import dataclasses
 import difflib
 import hashlib
 import importlib.util
@@ -615,8 +614,8 @@ def edit_script(payload: dict, project: Path) -> int:
         print(
             f"python-dev-toolkit script scan found dangerous code in {path}. Change it, or tell the "
             "user why it is needed. If the user wants it on purpose, mark the line with "
-            "`# python-dev-toolkit: allow[<id>] <reason>`; CI lists every suppression.\n\n"
-            + "\n".join(lines + warnings),
+            "`# python-dev-toolkit: allow[<id>] <reason>`; CI lists every suppression, and it doesn't count when "
+            "you run the script.\n\n" + "\n".join(lines + warnings),
             file=sys.stderr,
         )
         return 2
@@ -923,8 +922,8 @@ def flagged_reason(flagged: list[Flagged], cwd: Path) -> str:
 
 
 def pre_run_findings(payload: dict, project: Path) -> list[Flagged]:
-    """Unsuppressed findings for a Bash or PowerShell command and the scripts it runs, after the
-    session's script allows; the SCAN004 guard for any tool. Raises ValueError on a bad rules file."""
+    """Findings for a Bash or PowerShell command and the scripts it runs, after the session's script
+    allows; the SCAN004 guard for any tool. Raises ValueError on a bad rules file."""
     tool_name = str(payload.get("tool_name") or "")
     tool_input = payload.get("tool_input")
     tool_input = tool_input if isinstance(tool_input, dict) else {}
@@ -942,12 +941,15 @@ def pre_run_findings(payload: dict, project: Path) -> list[Flagged]:
         return [Flagged(None, guard_finding())]
     scanner = load_script_scan()
     rules = scanner.load_rules()
-    flagged: list[Flagged] = []
-    # A command can't carry its own allow: an inline suppression in it counts for nothing.
-    for finding in scanner.scan_text(command, shell, rules):
-        if finding.rule.startswith("SCAN"):
-            continue
-        flagged.append(Flagged(None, dataclasses.replace(finding, suppressed=False)))
+    # Nothing that is about to run can carry its own allow: an inline suppression in the command, or
+    # in a script file someone else may have written, counts for nothing here. Only the user can let
+    # a script through, with /python-dev-toolkit:allow-for-session script <path>.
+    flagged = [
+        Flagged(None, finding)
+        for finding in scanner.scan_text(
+            command, shell, rules, ignore_suppressions=True
+        )
+    ]
     entries = session_scripts(str(payload.get("session_id") or ""))
     seen: set[Path] = set()
     for raw, script_shell_name in scripts_in_command(command, shell):
@@ -956,17 +958,15 @@ def pre_run_findings(payload: dict, project: Path) -> list[Flagged]:
             continue
         seen.add(path)
         read_as = script_shell_name or scanner.shell_for(path) or shell
-        findings = scanner.scan_file(path, rules, shell=read_as)
+        findings = scanner.scan_file(
+            path, rules, shell=read_as, ignore_suppressions=True
+        )
         allowed = allowed_rules(entries, path, file_sha256(path)) if entries else set()
         try:
             where = path.relative_to(cwd.resolve()).as_posix()
         except ValueError:
             where = str(path)
-        flagged += [
-            Flagged(where, f)
-            for f in findings
-            if not f.suppressed and f.rule not in allowed
-        ]
+        flagged += [Flagged(where, f) for f in findings if f.rule not in allowed]
     return flagged
 
 
@@ -1695,7 +1695,10 @@ def allow_script(payload: dict, project: Path, folder: Path, raw: str) -> str:
     try:
         data = path.read_bytes()
         findings = scanner.scan_file(
-            path, scanner.load_rules(), shell=script_shell(path)
+            path,
+            scanner.load_rules(),
+            shell=script_shell(path),
+            ignore_suppressions=True,
         )
     except OSError as exc:
         return f"Nothing was allowed: {path} couldn't be read ({exc})."
@@ -1706,9 +1709,7 @@ def allow_script(payload: dict, project: Path, folder: Path, raw: str) -> str:
         {
             f.rule
             for f in findings
-            if not f.suppressed
-            and f.severity in scanner.BLOCKING
-            and not f.rule.startswith("SCAN")
+            if f.severity in scanner.BLOCKING and not f.rule.startswith("SCAN")
         }
     )
     if not rules:
