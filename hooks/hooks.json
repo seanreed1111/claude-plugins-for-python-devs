@@ -1,5 +1,5 @@
 {
-  "description": "python-dev-toolkit: the user's standing rules (hooks/standing-rules.md) at the start of each session and subagent; ruff, ty and the module's tests after each Python edit; a dangerous-code scan (hooks/script_scan.py) after each .sh, .bash, .ps1, .psm1 or .psd1 edit; a Mermaid diagram readability check (hooks/diagram_check.py) after each .md, .mdx or .mmd edit, as a note that never blocks; a gitleaks scan of what each `git commit` Claude runs would take in, blocking a secret unless its value contains FAKEFAKEFAKE (asks first when gitleaks isn't installed); an ai-code-validator review before Claude stops when Python files changed (no block while that review is running); no permission prompt for the MCP tools SECURITY.md approves (hooks/approved-mcp-servers.json) or that the user allowed for this session with /python-dev-toolkit:allow-for-session or by answering \"Yes, for this session\" to the mod's question (register.mjs, which asks in place of Claude Code's prompt for MCP tools and Artifact). Off in a repo with PYTHON_DEV_TOOLKIT_RULES_IS_ON=false (rules) or PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false (checks, diagram check, review and approvals) or PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true (the commit scan, which the other two switches leave on) or PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true (the script scan, which the other two switches also leave on).",
+  "description": "python-dev-toolkit: the user's standing rules (hooks/standing-rules.md) at the start of each session and subagent; ruff, ty and the module's tests after each Python edit; a dangerous-code scan (hooks/script_scan.py) after each .sh, .bash, .ps1, .psm1 or .psd1 edit, and before each Bash or PowerShell command of the command and the scripts it runs (critical denies, high asks you, medium is a note; a flagged script can be let through for the session with /python-dev-toolkit:allow-for-session script <path>, and Claude can't write that record itself); a Mermaid diagram readability check (hooks/diagram_check.py) after each .md, .mdx or .mmd edit, as a note that never blocks; a gitleaks scan of what each `git commit` Claude runs would take in, blocking a secret unless its value contains FAKEFAKEFAKE (asks first when gitleaks isn't installed); an ai-code-validator review before Claude stops when Python files changed (no block while that review is running); no permission prompt for the MCP tools SECURITY.md approves (hooks/approved-mcp-servers.json) or that the user allowed for this session with /python-dev-toolkit:allow-for-session or by answering \"Yes, for this session\" to the mod's question (register.mjs, which asks in place of Claude Code's prompt for MCP tools and Artifact). Off in a repo with PYTHON_DEV_TOOLKIT_RULES_IS_ON=false (rules) or PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false (checks, diagram check, review and approvals) or PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true (the commit scan, which the other two switches leave on) or PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true (the script scan, which the other two switches also leave on).",
   "modules": ["./register.mjs"],
   "hooks": {
     "SessionStart": [
@@ -83,6 +83,17 @@
             "command": "python3",
             "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "secret-scan"],
             "timeout": 200
+          }
+        ]
+      },
+      {
+        "matcher": "^(Bash|PowerShell|Edit|Write)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/gate.py", "pre-run"],
+            "timeout": 10
           }
         ]
       }
