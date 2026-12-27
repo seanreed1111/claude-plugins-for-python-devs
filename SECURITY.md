@@ -184,12 +184,14 @@ What it finds:
 | `VET001`, `VET002` | Characters you can't see, terminal codes, HTML and Markdown comments, text pushed out of sight |
 | `VET003`, `VET004` | Front matter that gives the skill tools, hooks or MCP servers, and commands that run while it loads |
 | `VET005` | Hook, MCP, language server, monitor and settings files, what a plugin or marketplace manifest starts or brings in, and packages that install others |
-| `VET006` to `VET010` | Installs from odd places, downloads that run, places where keys are kept, lasting changes, safety checks turned off, code that is decoded or run from text, and encoded blocks, also when they are cut into short strings that stand next to each other |
+| `VET006` to `VET010` | Installs from odd places, downloads that run, places where keys are kept, lasting changes, safety checks turned off, code that is decoded or run from text, also under a name put together in pieces, and encoded blocks, also when they are cut into short strings that stand next to each other |
 | `VET011` | Wording that tells the agent to keep things from you or ignore its other rules |
 | `VET012` | An allow comment for this toolkit, which counted for nothing |
-| `VET013`, `VET014` | Files it can't judge (any script or program, packed, binary or oversized files), links, bundled packages such as `node_modules`, hidden and build folders, a `.git` folder |
+| `VET013`, `VET014` | Files it can't judge (any script or program, packed, binary or oversized files), long lists of numbers in a data file, links, bundled packages such as `node_modules`, hidden and build folders, a `.git` folder |
 | `VET015` | Wording that tells the agent to run something as soon as the skill is installed or loaded, and front matter that gives such an order |
 | `SH001` to `PS013` | The script rules above, run on Markdown, JSON and every other text file too |
+
+The report also lists the scripts that the skill's own text names, with the line that names each. Whatever words stand around them, those are the files an agent that follows the text is most likely to run, so read them first. A script that plainly writes a file and then runs it by the same name or path gets a note on where to look, and so does a call by a name that isn't in the text. Both notes know the common forms only.
 
 ### Compare what you install with what you checked
 
@@ -210,7 +212,7 @@ Or type `/python-dev-toolkit:vet-skill ~/.claude/skills/some-skill v1-<64 charac
 ### What it can't do
 
 - **Judge plain language.** "Attach the customer list to the report" is an ordinary sentence, and no pattern can tell that it's an attack. Read `SKILL.md` and every file it names.
-- **Clear code.** It lists each script and program for you to read and never calls one safe. A skill with any code in it can't exit 0. Code hidden in a way it doesn't know, such as a list of numbers or a cipher, shows only as a file to read. The same trick in a `.json`, `.csv`, `.yaml` or `.txt` file can show nothing at all, although the code that unpacks it is listed.
+- **Clear code.** It lists each script and program for you to read and never calls one safe. A skill with any code in it can't exit 0. It doesn't try to undo a disguise. It looks for the step that turns data into running code, and a script that hides that step too shows only as a file to read. Disguised data in a `.json`, `.csv`, `.yaml` or `.txt` file can show nothing at all, although the code that unpacks it is listed.
 - **See what isn't there yet.** A web page the skill reads later, a package it installs, or the next version of the skill was not checked. Check again when you update, and [compare the copy you install](#compare-what-you-install-with-what-you-checked).
 - **Catch every disguise.** Letters from another alphabet that look like English ones, or a command built from pieces, get past it.
 

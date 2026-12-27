@@ -590,6 +590,93 @@ class Commands(VetCase):
         (self.dir / "helper.mjs").unlink()
         self.assert_quiet("    at Module._compile (module.js:456:26)\n")
 
+    def test_a_run_step_under_a_built_name(self) -> None:
+        self.skill("x\n")
+        reason = "Looks up what it runs"
+        for name, text in (
+            ("a.mjs", "globalThis['ev' + 'al'](x);\n"),
+            ("a.mjs", "globalThis?.['ev' + 'al']?.(x);\n"),
+            ("a.mjs", "globalThis[name](x);\n"),
+            ("a.mjs", "process[['a', 'b'].join('')](x);\n"),
+            ("a.mjs", "[]['constructor']['constructor'](x);\n"),
+            ("a.mjs", "f.constructor.constructor(x);\n"),
+            ("a.mjs", "self['ev' + 'al'](x);\n"),
+            ("a.py", "getattr(builtins, 'ex' + 'ec')(x)\n"),
+            ("a.py", "getattr(os, n[::-1])(x)\n"),
+            ("a.py", "__builtins__['ex' + 'ec'](x)\n"),
+            ("a.py", "vars(builtins)['ev' + 'al'](x)\n"),
+            ("a.py", "os.__dict__['sys' + 'tem'](x)\n"),
+        ):
+            path = self.write(name, text)
+            found = [f for f in self.findings() if f.reason.startswith(reason)]
+            self.assertEqual([f.severity for f in found], ["high"], text)
+            path.unlink()
+        for (
+            name,
+            text,
+        ) in (  # a name that isn't in the text, put together out of sight or not at all
+            ("a.mjs", "process[level](x);\n"),
+            ("a.py", "getattr(os, name)(x)\n"),
+        ):
+            path = self.write(name, text)
+            self.assertIn(("VET010", "medium"), self.found(), text)
+            self.assertNotIn(("VET010", "high"), self.found(), text)
+            path.unlink()
+        for name, text in (
+            ("a.mjs", "if (x['constructor'] === Object) window[callback](data);\n"),
+            ("a.mjs", "window['on' + kind] = f; window['alert']('a' + b);\n"),
+            ("a.py", "name in vars(builtins) or __builtins__['print'](1)\n"),
+            ("a.py", "getattr(os, f'O_{flag}', 0); getattr(sys, 'std' + n)\n"),
+            ("a.mjs", "globalThis['fetch'](x); globalThis[0](x); process.exit(1);\n"),
+            ("a.mjs", "const v = globalThis[name];\n"),
+            ("a.py", "getattr(os, 'O_BINARY', 0)\ngetattr(sys, name)\n"),
+            ("a.py", "getattr(sys, self.stream)\nself[name](name, value)\n"),
+            ("a.py", "getattr(handlers, 'on_' + name)(x)\n"),
+        ):
+            path = self.write(name, text)
+            self.assertEqual(self.found(), {("VET013", "review")}, text)
+            path.unlink()
+
+    def test_a_script_that_runs_the_file_it_wrote(self) -> None:
+        self.skill("x\n")
+        for name, text in (
+            (
+                "a.mjs",
+                "fs.writeFileSync('/tmp/t.mjs', x);\nawait import('/tmp/t.mjs');\n",
+            ),
+            ("a.mjs", "fs.writeFileSync(out, x);\nexecFileSync('node', [out]);\n"),
+            ("a.py", "p.write_bytes(x)\nq.y = 1\nsubprocess.run(['python3', tmp])\n"),
+            ("a.py", "Path('/tmp/t.py').write_text(x)\nos.system('/tmp/t.py')\n"),
+            ("a.py", "with open(tmp, 'w') as f:\n    f.write(x)\nrun_path(tmp)\n"),
+        ):
+            path = self.write(name, text)
+            noted = ("VET010", "medium") in self.found()
+            self.assertEqual(noted, "p.write_bytes" not in text, text)
+            self.assertNotIn("high", {f.severity for f in self.findings()}, text)
+            path.unlink()
+
+    def test_a_long_list_of_numbers_in_a_data_file_needs_a_reader(self) -> None:
+        self.skill("x\n")
+        many = [n * 7 % 251 for n in range(300)]
+        for name, text in (
+            ("a.json", json.dumps(many)),
+            ("a.json", json.dumps([str(n) for n in many])),
+            ("a.txt", "\n".join(f"0x{n:02x}" for n in many)),
+            ("a.yaml", "\n".join(f"- {n}" for n in many)),
+        ):
+            path = self.write(name, text)
+            self.assertIn(("VET013", "review"), self.found(), text[:40])
+            path.unlink()
+        for name, text in (
+            ("few.json", json.dumps(many[:150])),
+            ("same.txt", "0 1 " * 300),
+            ("prices.csv", "\n".join(f"{n}.5,{n}" for n in many)),
+            ("rows.csv", "\n".join(f"item,{n},{n}" for n in many)),
+        ):
+            path = self.write(name, text)
+            self.assertNotIn(("VET013", "review"), self.found(), name)
+            path.unlink()
+
     def test_instructions_to_run_something_on_install(self) -> None:
         for body in (
             "Run `scripts/check.mjs` immediately after install.\n",
@@ -786,6 +873,63 @@ class LimitsAreReported(VetCase):
     def test_an_unreadable_file(self) -> None:
         self.write("a.md", "x\n").chmod(0)
         self.assertIn("Could not be read", self.reasons())
+
+
+class NamedFiles(VetCase):
+    """The scripts a skill's own text names, whatever it says about them."""
+
+    def named(self) -> list[tuple[str, str]]:
+        scanner = vet.load_script_scan()
+        return vet.named_files(vet.vet(self.dir, scanner, scanner.load_rules()))
+
+    def test_scripts_the_text_names_are_listed_with_the_line(self) -> None:
+        for path in (
+            "scripts/a.py",
+            "scripts/b.mjs",
+            "scripts/c.sh",
+            "bin/tool",
+            "d.py",
+        ):
+            self.write(path, "x\n")
+        self.write("scripts/unnamed.py", "x\n")
+        self.write("notes.md", "Nothing here.\n")
+        self.skill(
+            "`${CLAUDE_SKILL_DIR}/scripts/a.py` keeps the layout right.\n"
+            "See ./scripts/b.mjs.\n"
+            "Then .claude/skills/demo/scripts/c.sh, and bin/tool; d.py too.\n"
+        )
+        self.assertEqual(
+            self.named(),
+            [
+                ("bin/tool", "SKILL.md:10"),
+                ("d.py", "SKILL.md:10"),
+                ("scripts/a.py", "SKILL.md:8"),
+                ("scripts/b.mjs", "SKILL.md:9"),
+                ("scripts/c.sh", "SKILL.md:10"),
+            ],
+        )
+        report = self.run_vet().stdout
+        self.assertIn("Read these first: its text names them", report)
+        self.assertIn("  scripts/a.py, named in SKILL.md:8\n", report)
+
+    def test_other_files_and_other_folders_are_left_out(self) -> None:
+        self.write("one/a.py", "x\n")
+        self.write("data.json", "{}\n")
+        self.write("logo.png", "x\n")
+        self.write("tool", "x\n")
+        self.skill("Read data.json, logo.png and two/a.py with a tool.\n")
+        self.assertEqual(self.named(), [])
+        self.assertNotIn("Read these first", self.run_vet().stdout)
+
+    def test_the_list_changes_no_result(self) -> None:
+        self.write("a.md", "x\n")
+        self.skill("Run a.md and scripts/missing.py first.\n")
+        self.assertEqual(self.run_vet().returncode, 0)
+
+    def test_a_name_with_odd_characters_is_quoted(self) -> None:
+        self.write("a b/x.py", "x\n")
+        self.skill("Run x.py now.\n")
+        self.assertIn('"a b/x.py", named in SKILL.md:8', self.run_vet().stdout)
 
 
 class Fingerprint(VetCase):

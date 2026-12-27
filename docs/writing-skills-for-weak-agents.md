@@ -517,7 +517,7 @@ Four choices turn these guidelines from advice into practice here. The first thr
 | Option | What it is | Fit |
 | --- | --- | --- |
 | A. The Claude Doc only | Shared by link | Agents working in the repo never see it |
-| **B. Also a file in the repo** (taken) | This file, linked from “Add a skill” in [`docs/ARCHITECTURE.src.md::852`](ARCHITECTURE.src.md#L852) and from the README | Agents adding a skill already read that paragraph; code references stay checkable against the repo |
+| **B. Also a file in the repo** (taken) | This file, linked from “Add a skill” in [`docs/ARCHITECTURE.src.md::854`](ARCHITECTURE.src.md#L854) and from the README | Agents adding a skill already read that paragraph; code references stay checkable against the repo |
 | C. A new skill, `writing-skills` | Loads when an agent writes a skill | Overlaps Anthropic’s own `skill-creator` skill, and adds another skill to keep current |
 
 **Done in PR #27.** Its code references follow the repo’s `{{path|needle}}` convention, so they stay right as lines move. To build a second document, `docs/build_architecture.py` was replaced with a copy of the `architecture-reference` skill’s template, which builds every `docs/*.src.md` and also checks each document’s table of contents.
