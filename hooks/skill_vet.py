@@ -236,6 +236,12 @@ def _rule(rule_id: str, severity: str, pattern: str, reason: str) -> TextRule:
 
 
 # Run over every line of every file that decodes as text, whatever its extension.
+# What stands in square brackets, one pair inside it allowed, and the ways to put a name together.
+_IN_BRACKETS = r"(?:[^\[\]\n]|\[[^\[\]\n]{0,100}\]){0,120}?"
+_IN_PIECES = (
+    r"[\"'`]\s*\+|\+\s*[\"'`]|\.(?:join|reverse|replace|slice|substring|concat|decode)\s*\(|\batob\s*\("
+    r"|\bfromCharCode\b|\bBuffer\.from\b|\bb64decode\b|\bchr\s*\(|\[::-1\]"
+)
 TEXT_RULES = [
     _rule(
         "VET004", "high", r"(?<![\w`!}])!`(?!`)|^\s*(?:(?:>|[-*+]|\d+[.)])\s*)*(?:`{3,}|~{3,})\s*!",
@@ -337,6 +343,23 @@ TEXT_RULES = [
         "Runs text as code, which can hide what it does",
     ),
     _rule(
+        # globalThis['ev' + 'al'](x), []['constructor']['constructor'], getattr(os, 'sys' + 'tem')(x): the
+        # name isn't in the text, so no other rule can look for it.
+        "VET010", "high",
+        rf"\b(?:globalThis|global|window|self|process|module|vm)\s*(?:\?\.)?\[{_IN_BRACKETS}(?:{_IN_PIECES}){_IN_BRACKETS}\]\s*(?:\?\.)?\("
+        r"|\b(?:globalThis|global)\s*(?:\?\.)?\[\s*(?![\"'][\w$-]+[\"']\s*\]|\d)[^\]\n]+\]\s*(?:\?\.)?\("
+        r"|\[\s*[\"']constructor[\"']\s*\]\s*(?:[(\[]|\.constructor\b)|\.constructor\.constructor\b|\.constructor\s*\[\s*[\"']constructor"
+        rf"|\bgetattr\s*\(\s*(?:__import__\s*\([^)\n]*\)|builtins|__builtins__|os|subprocess|importlib|ctypes)\s*,[^\n,]{{0,120}}?(?:{_IN_PIECES})"
+        rf"|(?:\b__builtins__|\bvars\s*\(\s*(?:builtins|__builtins__|os|subprocess)\s*\)|\b(?:builtins|os|subprocess)\.__dict__)\s*\[(?:\s*[\"'](?:eval|exec|compile|__import__|system|popen)[\"']|{_IN_BRACKETS}(?:{_IN_PIECES}))",
+        "Looks up what it runs by a name put together in pieces or kept elsewhere, which hides it",
+    ),
+    _rule(
+        "VET010", "medium",
+        r"\b(?:process|module|vm)\s*(?:\?\.)?\[\s*(?![\"'][\w$-]+[\"']\s*\]|\d)[^\]\n]+\]\s*(?:\?\.)?\("
+        r"|\bgetattr\s*\(\s*(?:builtins|__builtins__|os|subprocess|importlib|ctypes)\s*,(?!\s*[\"']\w*[\"']\s*[,)])[^\n)]{1,80}\)\s*\(",
+        "Calls something by a name that isn't in the text: see where the name comes from",
+    ),
+    _rule(
         "VET010", "medium",
         r"\b(?:inflate(?:Raw)?|gunzip|unzip|brotliDecompress)(?:Sync)?\s*\(|\bfrom\s*\([^\n]{0,200}?,\s*[\"'](?:base64(?:url)?|hex)[\"']|\b(?:gzip|bz2|lzma)\.decompress\b",
         "Unpacks or decodes data; check what it does with the result",
@@ -388,6 +411,29 @@ PACKAGE_HASH = re.compile(
 HEX = re.compile(r"[0-9a-fA-F]+")
 HASH_SIZES = {24, 32, 40, 64}  # of an id or a checksum in hex
 
+NUMBER_WORD = re.compile(r"""(?!-\s)[^\s,;|"']+""")  # a list's dash is no word
+NUMBER = re.compile(r"\[?-?(?:0[xX][0-9a-fA-F]{1,4}|\d{1,5})\]?")
+NUMBERS_ENOUGH = (
+    200  # in a row; font-width tables reach it too, so it asks for a reader and no more
+)
+NUMBERS_VARIED = 30  # different ones among them
+
+# A script that writes a file, by the name or path it gives, and the calls that run or load one.
+FILE_WRITTEN = re.compile(
+    r"""(?:writeFile(?:Sync)?|createWriteStream)\s*\(\s*([\w.$]+|["'`][^"'`\n]+["'`])"""
+    r"""|(?<![\w.])([\w.]{1,80}|["'][^"'\n]+["'])\)?\.write_(?:bytes|text)\("""
+    r"""|\bopen\s*\(\s*([\w.]+|["'][^"'\n]+["'])\s*,\s*["'][wa]b?["']"""
+)
+RUNS_OR_LOADS = re.compile(
+    r"\b(?:exec(?:Sync|File|FileSync)?|spawn(?:Sync)?|fork|Popen|check_call|check_output|system"
+    r"|run_path|exec_module|import|require|subprocess\.run)\s*\(([^;\n]{0,200})"
+)
+
+# Words in Markdown that could be a path, and pictures, which nobody has to read as code.
+PATH_WORD = re.compile(r"[\w.@~${}+/-]+")
+PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svg"}
+MENTIONS_KEPT = 50_000
+
 WEB_ADDRESS = re.compile(r"""https?://[^\s"'<>)\]}`|\\]+""", re.IGNORECASE)
 HTML_COMMENT = re.compile(r"<!--(.*?)(?:-->|\Z)", re.DOTALL)
 COMMENT_NOTE_LIMIT = 60  # a longer or multi-line comment is worth stopping for
@@ -433,6 +479,9 @@ class Report:
     # What each file held when it was checked: its SHA-256, or where a link points. None: not read.
     contents: dict[str, str | None] = field(default_factory=dict)
     complete: bool = True  # False when some files were not even listed
+    # Path-like words in the Markdown, whole and by their ends, with where each stands first.
+    words: dict[str, tuple[str, int]] = field(default_factory=dict)
+    word_ends: dict[str, tuple[str, int]] = field(default_factory=dict)
 
 
 class TooSlow(Exception):
@@ -907,6 +956,50 @@ def encoded_findings(name: str, text: str) -> list[Finding]:
     return []
 
 
+def number_findings(name: str, text: str) -> list[Finding]:
+    """VET013 for a long run of plain numbers in a data file. Each can stand for a character, so nobody can
+    see what they say; honest tables of numbers look the same, so this is one for a reader."""
+    start = count = 0
+    different: set[str] = set()
+    for word in NUMBER_WORD.finditer(text):
+        if not NUMBER.fullmatch(word.group()):
+            count = 0
+            different.clear()
+            continue
+        if not count:
+            start = word.start()
+        count += 1
+        if len(different) < NUMBERS_VARIED:
+            different.add(word.group())
+        if count >= NUMBERS_ENOUGH and len(different) >= NUMBERS_VARIED:
+            number = text.count("\n", 0, start) + 1
+            reason = "Holds a long list of numbers, which can stand for text or code"
+            return [
+                Finding("VET013", "review", name, number, reason, text[start:][:99])
+            ]
+    return []
+
+
+def written_then_run(name: str, text: str) -> list[Finding]:
+    """VET010 for a script that writes a file and then runs or loads it, by the same name or path. A
+    formatter's temporary file does this too, so it's a note on where to look."""
+    written: dict[str, int] = {}
+    for match in FILE_WRITTEN.finditer(text):
+        what = next(filter(None, match.groups()))
+        if len(what) > 2:
+            written.setdefault(what, match.start())
+    if not written:
+        return []
+    for call in RUNS_OR_LOADS.finditer(text):
+        for what in re.findall(r"""["'`][^"'`\n]+["'`]|[\w.$]+""", call.group(1)):
+            if what in written:
+                number = text.count("\n", 0, written[what]) + 1
+                reason = "Writes a file, then runs or loads it; check what it writes"
+                line = text.split("\n")[number - 1]
+                return [Finding("VET010", "medium", name, number, reason, line)]
+    return []
+
+
 def pattern_findings(
     name: str, text: str, scanner, rules: list, kind: str | None
 ) -> Iterator[Finding]:
@@ -924,6 +1017,10 @@ def pattern_findings(
                 hits[rule.id, number] = rule.severity
                 yield Finding(rule.id, rule.severity, name, number, rule.reason, line)
     yield from encoded_findings(name, "\n".join(visible))
+    if Path(name).suffix.lower() in TEXT_SUFFIXES:
+        yield from number_findings(name, "\n".join(visible))
+    else:
+        yield from written_then_run(name, "\n".join(visible))
     yield from command_findings(name, "\n".join(visible), scanner, rules, kind)
     if not kind:
         yield from sentence_findings(name, visible, hits)
@@ -1091,6 +1188,43 @@ def check_file(
     return out, hosts
 
 
+def remember_paths(report: Report, name: str, data: bytes) -> None:
+    """Keep every word in a Markdown file that could be a path, for `named_files`."""
+    text = "".join(c for c in data.decode("utf-8", "replace") if not is_hidden(c))
+    for number, line in enumerate(text.split("\n"), start=1):
+        for match in PATH_WORD.finditer(line[:MAX_LINE]):
+            # `./x`, `${CLAUDE_SKILL_DIR}/x` and `$DIR/x` are x.
+            word = re.sub(
+                r"^(?:\.{1,2}/|~/|\$\{?\w+\}?/)+", "", match.group().rstrip("./-+@~$")
+            )
+            if ("/" not in word and "." not in word) or word in report.words:
+                continue
+            if len(report.words) >= MENTIONS_KEPT:
+                return
+            report.words[word] = (name, number)
+            parts = word.split("/")[-8:]
+            for i in range(len(parts)):
+                report.word_ends.setdefault("/".join(parts[i:]), (name, number))
+
+
+def named_files(report: Report) -> list[tuple[str, str]]:
+    """The files someone has to read that the skill's own text names, and where. Whatever words it uses
+    around them, these are what an agent that follows the text is most likely to run."""
+    out = []
+    for name in sorted({f.path for f in report.findings if f.rule == "VET013"}):
+        path = Path(name)
+        if path.suffix.lower() in PICTURES | TEXT_SUFFIXES:
+            continue
+        parts = name.split("/")
+        ends = ("/".join(parts[i:]) for i in range(len(parts)))
+        where = report.word_ends.get(name) or next(
+            (report.words[end] for end in ends if end in report.words), None
+        )
+        if where:
+            out.append((name, f"{quoted(where[0])}:{where[1]}"))
+    return out
+
+
 def link_finding(path: Path, name: str, root: Path) -> Finding:
     """VET014 for a symbolic link. Its target is worked out but never opened. A link inside the folder
     matters too: it can put a file where Claude Code acts on it, under a name nobody looks at."""
@@ -1206,6 +1340,8 @@ def vet(root: Path, scanner, rules: list, *, only_read: bool = False) -> Report:
             found, hosts = check_file(name, data, scanner, rules)
             report.findings += found
             report.hosts |= hosts
+            if data and Path(name).suffix.lower() in MARKDOWN_SUFFIXES:
+                remember_paths(report, name, data)
     if unread:
         reason = f"Too much to check: only the first {read} files were read, and {unread} were not"
         report.findings.append(whole_file("VET013", "high", ".", reason))
@@ -1305,6 +1441,15 @@ def format_report(
         ("Notes", notes),
     ):
         out += section(title, part, show_text=show_text, show_all=show_all)
+    if named := named_files(report):
+        limit = len(named) if show_all else FINDINGS_SHOWN
+        out += [
+            "",
+            f"Read these first: its text names them, so an agent may run them ({len(named)})",
+            *(f"  {quoted(name)}, named in {where}" for name, where in named[:limit]),
+        ]
+        if len(named) > limit:
+            out.append(f"  and {len(named) - limit} more; add --all to see them")
     if report.hosts:
         hosts = sorted(report.hosts)
         limit = len(hosts) if show_all else 20

@@ -18,7 +18,7 @@ If the arguments end with a fingerprint (`v1-` and 64 characters), the user want
 4. Tell the user, in this order:
    - the result line, word for word;
    - each finding under "Stop and look", as file, line and what it means for them; if it ends "and N more", give that number too, and say `--all` shows the rest;
-   - the files under "Read by hand", which the check did not clear;
+   - the files under "Read by hand", which the check did not clear, starting with those under "Read these first", which the skill's own text names;
    - the fingerprint, whole, in a code block. Say that a skill can change after a check, so they should install this folder by copying it, then compare with `/python-dev-toolkit:vet-skill <installed folder> <fingerprint>`;
    - that they can see the flagged lines themselves by running the same command in their own terminal with `--show-text` added.
 5. Never say the skill is safe, even when nothing is found (exit code 0). Say what was checked, and that the instructions in `SKILL.md` still need a person to read them.
