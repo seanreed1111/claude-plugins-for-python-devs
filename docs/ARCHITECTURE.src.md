@@ -144,15 +144,19 @@ The subagent sits between the two: the Stop hook pushes Claude to start it, and 
 | `skills/<name>/templates/` | Files a skill copies into a project | Pull |
 | {{agents/ai-code-validator.md}} | Fresh-context, read-only reviewer | Subagent |
 | {{hooks/hooks.json}} | Which events run `gate.py`, with which mode and timeout | Push |
-| {{hooks/gate.py}} | The hook script: `context`, `edit`, `stop`, `review-start`, `review-stop`, `approve`, `secret-scan`, `session-allow` and `session-prompt` modes | Push |
+| {{hooks/gate.py}} | The hook script: `context`, `edit`, `stop`, `review-start`, `review-stop`, `approve`, `secret-scan`, `session-allow`, `session-prompt`, `pre-run`, `skill-load` and `approve-skill` modes | Push |
 | {{hooks/register.mjs}} | The mod: a `tool.check` hook that asks Yes, Yes for this session or No in place of Claude Code's prompt for MCP tools and `Artifact` | Push |
 | {{hooks/approved-mcp-servers.json}} | The MCP servers and tools the plugin approves, and the ones that still ask; read by `gate.py approve` | Push |
 | {{commands/allow-for-session.md}} | `/python-dev-toolkit:allow-for-session`, which only the user can run; its hook records a session-only allow | Push |
 | {{commands/vet-skill.md}}, {{hooks/skill_vet.py}} | `/python-dev-toolkit:vet-skill`: Claude runs the script on a downloaded skill's folder and passes on the report. No hook calls it | Pull |
+| {{hooks/skill-load.json}} | The one hook on `PreSkillShellCommand`, in a file of its own ({{.claude-plugin/plugin.json|"hooks": "./hooks/skill-load.json"}}) | Push |
+| {{hooks/skill_code.py}} | Which commands run a skill's code, and which skill folders the user approved; `gate.py` loads it | Push |
+| {{commands/approve-skill.md}} | `/python-dev-toolkit:approve-skill`, which only the user can run; its hook approves a skill folder until its files change | Push |
 | {{SECURITY.md}} | The security policy: the approved list and why, how approvals and session-only allows work, how to report a problem | Docs |
 | {{hooks/standing-rules.md}} | The user's standing rules, added to every session and subagent | Push |
 | {{tests/test_gate.py}} | Tests for `gate.py`, standard library only | Repo tooling |
 | {{tests/test_skill_vet.py}} | Tests for `skill_vet.py`, with inert samples built in a temporary folder | Repo tooling |
+| {{tests/test_skill_code.py}} | Tests for `skill_code.py`, its `gate.py` modes and where they are registered | Repo tooling |
 | {{tests/test_architecture_builder.py}} | Tests for the `architecture-reference` skill's builder template, standard library only, and that `docs/build_architecture.py` is an exact copy of it | Repo tooling |
 | {{tests/test_code_health_action.py}} | Tests for `code-health`'s CI action and for the two workflow templates sharing one pin | Repo tooling |
 | {{tests/test_dev_blog_check_post.py}} | Tests for `dev-blog`'s save hook script, standard library only | Repo tooling |
@@ -347,7 +351,7 @@ It can be started three ways: by the Stop hook's request ([section 12](#12-the-s
 
 ## 8. Hooks: one manifest, one script
 
-{{hooks/hooks.json}} registers nine hooks on seven events, and loads one mod ({{hooks/hooks.json|"modules": ["./register.mjs"],}}). Each hook is a command hook in exec form (`command` plus `args`, no shell), and all nine run the same script with a different mode:
+{{hooks/hooks.json}} registers eleven hooks on seven events, and loads one mod ({{hooks/hooks.json|"modules": ["./register.mjs"],}}). Each hook is a command hook in exec form (`command` plus `args`, no shell), and all eleven run the same script with a different mode. A twelfth is in {{hooks/skill-load.json}}, because some Claude Code versions before 2.1.332 don't know its event and reject the whole file that names it:
 
 | Event | Matcher | Command | Timeout | Purpose |
 |---|---|---|---|---|
@@ -356,6 +360,8 @@ It can be started three ways: by the Stop hook's request ([section 12](#12-the-s
 | {{hooks/hooks.json|"SubagentStart": [}} | the validator ({{hooks/hooks.json|"matcher": "^(python-dev-toolkit:)?ai-code-validator$",|1}}) | `gate.py review-start` | 10 s | Note that a review is running |
 | {{hooks/hooks.json|"SubagentStop": [}} | the validator | `gate.py review-stop` | 10 s | Record the review |
 | {{hooks/hooks.json|"UserPromptExpansion": [}} | the allow command ({{hooks/hooks.json|"matcher": "^(python-dev-toolkit:)?allow-for-session$",}}) | `gate.py session-allow` | 10 s | Record, list or clear a session-only allow |
+| {{hooks/hooks.json|"UserPromptExpansion": [}} | the approve command ({{hooks/hooks.json|"matcher": "^(python-dev-toolkit:)?approve-skill$",}}) | `gate.py approve-skill` | 10 s | Approve a skill folder's code until its files change |
+| {{hooks/skill-load.json|"PreSkillShellCommand": [}} | `Bash`, `PowerShell` | `gate.py skill-load` | 10 s | Check a command a skill runs while it loads; does nothing until the user's switch is on |
 | {{hooks/hooks.json|"PreToolUse": [}} | MCP tools and `Artifact` ({{hooks/hooks.json|"matcher": "^(mcp__.*}}) | `gate.py approve` | 10 s | Skip the prompt for an approved or session-allowed tool |
 | {{hooks/hooks.json|"PreToolUse": [}} | `Bash` ({{hooks/hooks.json|"matcher": "^Bash$",}}) | `gate.py secret-scan` | 200 s | Scan a `git commit` with gitleaks and stop it on a leak |
 | {{hooks/hooks.json|"PreToolUse": [}} | `Bash`, `PowerShell`, `Edit`, `Write` ({{hooks/hooks.json|"matcher": "^(Bash}}) | `gate.py pre-run` | 10 s | Scan a command and the scripts it runs; guard the session allow files |
@@ -567,7 +573,7 @@ The dispatch order is the design:
 
 1. {{hooks/gate.py|if mode == "context":}} goes first, before the checks' off switch, so turning the checks off keeps the rules.
 2. {{hooks/gate.py|if mode == "edit" and is_script_edit(payload):}} sends an edit of a shell or PowerShell script to the dangerous-code scan ([section 11](#11-the-edit-hook-checks-after-every-python-edit)), before the hooks' off switch, so `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn the scan off. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN` ({{hooks/gate.py|def script_scan_skipped(}}).
-3. {{hooks/gate.py|if mode == "pre-run":}} sends the run-time script scan to {{hooks/gate.py|def pre_run(}}, and a `script <path>` allow ({{hooks/gate.py|def script_allow_path(}}) to `session_allow`, before the hooks' off switch for the same reason: they follow `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN`.
+3. {{hooks/gate.py|if mode == "pre-run":}} sends the run-time script scan to {{hooks/gate.py|def pre_run(}}, and a `script <path>` allow ({{hooks/gate.py|def script_allow_path(}}) to `session_allow`, before the hooks' off switch for the same reason: they follow `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN`. {{hooks/gate.py|if mode == "skill-load":}} and {{hooks/gate.py|if mode == "approve-skill":}} go here too: they follow a switch only the user can set ([section 11](#an-installed-skill-the-question-before-its-code-runs)).
 4. {{hooks/gate.py|if mode == "secret-scan":}} goes next, also before that switch, so turning the checks off keeps the secret scan. It has its own switch, `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN`, read with {{hooks/gate.py|def setting(}} and true only for `true` in any case.
 5. {{hooks/gate.py|if not is_on(project, "PYTHON_DEV_TOOLKIT_HOOKS", default=True):}} then returns 0 for `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` (apart from `script <path>`) and `session-prompt` when the hooks are off, so tool calls keep Claude Code's usual prompts (the mod gets no answers from `session-prompt` and leaves the prompt alone).
 6. Unknown modes return 0.
@@ -579,7 +585,8 @@ The dispatch order is the design:
 | `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_HOOKS=off`) | true | `edit`, `stop`, `review-start`, `review-stop`, `approve`, `session-allow` and `session-prompt` return at once |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON=false` (older: `PYTHON_DEV_TOOLKIT_RULES=off`) | true | `context` adds nothing |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON=true` (older: `PYTHON_DEV_TOOLKIT_MUTMUT=1`) | false | The Stop hook's request also asks for mutmut on the changed modules |
-| `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` | false | `edit` skips the dangerous-code scan of `.sh`, `.bash`, `.ps1`, `.psm1` and `.psd1` files, `pre-run` returns at once (the `SCAN004` guard included), and `script <path>` allows nothing. Only `true` (any case) skips; any other value scans |
+| `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` | false | `edit` skips the dangerous-code scan of `.sh`, `.bash`, `.ps1`, `.psm1` and `.psd1` files, `pre-run` scans nothing (the `SCAN004` guard included), and `script <path>` allows nothing. Only `true` (any case) skips; any other value scans |
+| `PYTHON_DEV_TOOLKIT_ASKS_BEFORE_SKILL_CODE=true` | false | `pre-run` also asks before a command runs unapproved code from an installed skill, `skill-load` checks the commands a skill runs while it loads, and `approve-skill` can approve. Read by {{hooks/skill_code.py|def is_on(}} from the environment and the user's own settings, so a project's `false` doesn't count |
 | `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN=true` | false | `secret-scan` returns at once, so commits aren't scanned. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` doesn't turn the scan off |
 | `PYTHON_DEV_TOOLKIT_REVIEW_MIN_LINES=<n>` | 5 | Changes of fewer lines pass without a review and stay pending. `0` reviews every change. A value that is not a non-negative integer means 5 |
 
@@ -711,6 +718,37 @@ Tested in {{tests/test_gate.py|class PreRunScan(}}, {{tests/test_gate.py|class S
 - **The report is safe to read.** It never quotes the files without `--show-text`, names are escaped and quoted ({{hooks/skill_vet.py|def quoted(}}), and each section is sorted worst first and capped ({{hooks/skill_vet.py|def section(}}), so a flood of findings can't bury one. The command tells Claude not to open the folder's files.
 
 Its limits are in {{SECURITY.md|## Check a skill before you install it}}, and the `KnownMisses` tests hold some of them. Tested in {{tests/test_skill_vet.py}}.
+
+### An installed skill: the question before its code runs
+
+With `PYTHON_DEV_TOOLKIT_ASKS_BEFORE_SKILL_CODE=true` in the user's own settings, {{hooks/gate.py|def skill_code_decision(}} adds a second question to `pre-run`, answered by {{hooks/skill_code.py}}: does this command run code from an installed skill or plugin folder that the user hasn't approved as it is now?
+
+```mermaid
+flowchart TB
+    accTitle: How the question about skill code answers one command
+    accDescr: The steps skill_code_decision and skill_code.py take before a Bash or PowerShell command, from the switch to an ask, a deny or nothing.
+
+    A["PreToolUse: Bash or PowerShell"] --> B{"switch on in the<br/>user's settings?"}
+    B -->|"no"| Z["nothing added"]
+    B -->|"yes"| C{"could it write<br/>the approvals?"}
+    C -->|"yes"| X["deny"]
+    C -->|"no"| D{"runs or copies out code<br/>from a skill folder?"}
+    D -->|"no"| Z
+    D -->|"yes, or can't tell"| E["take the folder's fingerprint"]
+    E --> F{"same as the<br/>approved one?"}
+    F -->|"yes"| Z
+    F -->|"no"| Q["ask the user"]
+```
+
+- **It judges where code comes from, not what it looks like.** {{hooks/skill_code.py|class CommandReader:}} splits the command into its simple commands ({{hooks/skill_code.py|def tokens(}}), here-documents taken out first ({{hooks/skill_code.py|def without_here_text(}}). It follows `cd`, subshells, pipes, loops and variables set in the same command. After an `if`, a `case` or `||` it keeps every value and every skill folder the branches could have left, since it can't tell which one ran. {{hooks/skill_code.py|class Folders:}} maps each path to the skill or plugin that holds it, links resolved. {{hooks/skill_code.py|class Program:}} decides what each program does with it: one that only reads or edits files is quiet ({{hooks/skill_code.py|READERS = }}, {{hooks/skill_code.py|EDITORS = }}), any other that names the folder counts as running it, and a skill folder it can't tell counts too.
+- **It answers in time or asks.** Claude Code runs a command whose hook ran out of time, so the reader stops after 2 seconds ({{hooks/skill_code.py|READ_SECONDS = }}), the fingerprints of one command share 4 ({{hooks/skill_code.py|CHECK_SECONDS = }}), an alarm ends the whole question after 7 ({{hooks/skill_code.py|def time_limit(}}; Windows has none), and what wasn't read asks. The script scan goes first ({{hooks/gate.py|def check_scripts(}}), so it can still stop the command.
+- **An approval is a fingerprint.** `/python-dev-toolkit:approve-skill` goes to {{hooks/skill_code.py|def approve(}}, which saves the same value `vet-skill` prints in the plugin's data folder ({{hooks/skill_code.py|def approvals_file(}}). Any file added, removed or edited gives another value, `__pycache__` included, so changed code asks again.
+- **Only the user can give one.** The event fires only for a typed command. A hosted run (`claude -p`) is refused ({{hooks/skill_code.py|startswith("sdk")}}), because Claude could start one, and {{hooks/skill_code.py|def guard(}} finds commands that could write the file or type the command for the user.
+- **A project can't turn it off.** {{hooks/skill_code.py|def is_on(}} reads the user's settings file itself, since a project's `env` block overrides the environment a hook sees, and the question ignores the script scan's switch, which a project can set.
+- **Commands a skill runs while it loads** never reach `PreToolUse`. {{hooks/gate.py|def skill_load(}} puts them through the same {{hooks/gate.py|def check_command(}}. `PreSkillShellCommand` takes a deny and no question, so an ask becomes a deny there.
+- **Off means off.** With the switch off, both parts return before they look at the command, and the two hook files keep an older Claude Code from losing the other hooks. The new event has no `onFailure` setting for the same reason: a missing `python3` must not block a skill for someone who never turned this on.
+
+Its limits are in {{SECURITY.md|## Ask before an installed skill's code runs}}. Tested in {{tests/test_skill_code.py}}.
 
 ### Markdown: the diagram check
 
@@ -916,6 +954,7 @@ Found while writing this document or since. The first, seventh and eighth are fi
 | Change the checks after an edit | {{hooks/gate.py|def edit(}} |
 | Change or add a dangerous-code rule | {{hooks/script-danger-rules.toml}}, with a fixture in `tests/fixtures/scripts/dangerous/` |
 | Change how scripts are read or suppressions work | {{hooks/script_scan.py|def scan_text(}}, {{hooks/script_scan.py|def suppressions(}} |
+| Change which commands count as running a skill's code | {{hooks/skill_code.py|class Program:}}, {{hooks/skill_code.py|READERS = }}, {{hooks/skill_code.py|EDITORS = }} and the lists in {{tests/test_skill_code.py}} |
 | Change what the check of a downloaded skill looks for | {{hooks/skill_vet.py|TEXT_RULES = }}, {{hooks/skill_vet.py|MANIFEST_KEYS = }} and the table in {{SECURITY.md}} |
 | Change which scripts a command is found to run | {{hooks/gate.py|def script_in_part(}}, {{hooks/gate.py|def scripts_in_command(}} |
 | Change what the edit hook does with script findings | {{hooks/gate.py|def edit_script(}} |

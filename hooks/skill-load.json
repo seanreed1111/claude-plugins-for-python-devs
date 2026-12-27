@@ -1,0 +1,21 @@
+{
+  "description": "python-dev-toolkit: with PYTHON_DEV_TOOLKIT_ASKS_BEFORE_SKILL_CODE=true in the user's own settings, blocks a command a skill runs while it loads when it is flagged or runs code the user hasn't approved. In a file of its own because Claude Code older than 2.1.332 doesn't know PreSkillShellCommand, and some of those versions reject a whole file that names an unknown event.",
+  "hooks": {
+    "PreSkillShellCommand": [
+      {
+        "matcher": "^(Bash|PowerShell)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/gate.py",
+              "skill-load"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
