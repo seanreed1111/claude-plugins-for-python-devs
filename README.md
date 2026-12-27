@@ -145,9 +145,11 @@ The plugin also ships a subagent and hooks that put the `ai-code-test-gaps` chec
 | PreToolUse hook (`Bash`, `PowerShell`, `Edit`, `Write`) | Before Claude runs a command, scans the command and any script it runs (`bash x.sh`, `./x.sh`, `source x`, `pwsh -File x.ps1`, `& x.ps1`) with the same rules as the edit scan: a critical finding stops the command, a high one asks you, a medium one is a note for Claude, and nothing flagged changes nothing. An `allow[...]` comment in a script doesn't count here, since whoever wrote the script wrote the comment. It never allows anything, so your own permission rules still decide the rest. A flagged script can run for the rest of the session with `/python-dev-toolkit:allow-for-session script <path>`, until the file changes; a command typed out in full is always checked. Claude can't write that record itself: a command that could write the allow files (a redirect into one, `cp`, `tee`, `sed -i`, `Set-Content`, an interpreter such as `python3`), or an `Edit` or `Write` inside the plugin's state folder, is stopped (`SCAN004`). Reading them or searching for their names is not. It follows `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN`, not `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`. See [SECURITY.md](SECURITY.md#before-a-command-runs). |
 | PreToolUse hook (MCP tools and `Artifact`) | Lets a call to an approved MCP tool, or one you allowed for this session, run without a permission prompt. See [Approved MCP tools and session-only allows](#approved-mcp-tools-and-session-only-allows). |
 | UserPromptExpansion hook (`/python-dev-toolkit:allow-for-session`) | Records, lists or clears the MCP servers and tools you allowed for the rest of this session, and with `script <path>`, a script the script scan flagged (by its SHA-256). |
+| PreToolUse and PreSkillShellCommand hooks, off by default (`PYTHON_DEV_TOOLKIT_ASKS_BEFORE_SKILL_CODE`) | Ask before Claude runs code from an installed skill or plugin folder you haven't approved as it is now, and block such a command, or a flagged one, when a skill runs it while loading (Claude Code 2.1.332 or later). The common commands that read and edit skills don't ask. See [SECURITY.md](SECURITY.md#ask-before-an-installed-skills-code-runs). |
+| UserPromptExpansion hook (`/python-dev-toolkit:approve-skill`) | Approves an installed skill or plugin folder until its files change, or lists or removes approvals. Only you can run it, and it does something only with the switch above on. |
 | Mod ([`hooks/register.mjs`](hooks/register.mjs), `tool.check`) | When Claude Code would ask you about an MCP tool or `Artifact`, asks in its place with **Yes**, **Yes, for this session** and **No**. Needs Claude Code v2.1.287 or later; elsewhere you get Claude Code's own prompt. |
 
-**Before you install a skill someone else wrote**, download it to a folder and run `/python-dev-toolkit:vet-skill <folder>`. It lists every file and flags hidden characters, permissions and hooks the skill gives itself, dangerous commands inside its Markdown, orders to run something on install, bundled packages, and code it can't judge, lists the scripts the skill's text names so you know what to read first, and runs nothing in the folder. It also gives a fingerprint, so you can confirm that the copy you install is the one you checked. Nothing found is not proof that a skill is safe: [SECURITY.md](SECURITY.md#check-a-skill-before-you-install-it) says what it can and can't see.
+**Before you install a skill someone else wrote**, download it to a folder and run `/python-dev-toolkit:vet-skill <folder>`. It lists every file and flags hidden characters, permissions and hooks the skill gives itself, dangerous commands inside its Markdown, orders to run something on install, bundled packages, and code it can't judge, lists the scripts the skill's text names so you know what to read first, and runs nothing in the folder. It also gives a fingerprint, so you can confirm that the copy you install is the one you checked. Nothing found is not proof that a skill is safe: [SECURITY.md](SECURITY.md#check-a-skill-before-you-install-it) says what it can and can't see. For the code it can't judge, you can also have Claude Code [ask before an installed skill's code runs](SECURITY.md#ask-before-an-installed-skills-code-runs).
 
 The hooks are on in every repo where the plugin is installed. The edit and Stop hooks return at once when no Python file, script or Markdown file with a Mermaid diagram was edited, and the edit checks take under a second on a small module. They need `python3` on `PATH`. Only edits made with the Edit and Write tools are tracked; files changed by shell commands or notebook edits are not checked or reviewed.
 
@@ -168,6 +170,7 @@ Each setting is read from the environment, or from the `env` block of the repo's
 |---|---|---|
 | `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` | `true` | `false` turns off the Python edit checks, the diagram check after Markdown edits, the Stop review, the MCP approvals, the session-only allows of MCP tools and the mod's question in this repo. Skills, agent, standing rules, the script scan (with its `script <path>` allow) and the secret scan stay on. |
 | `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN` | `false` | `true` turns off the dangerous-code scan of shell and PowerShell scripts in this repo, both after an edit and before a command. `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false` does not turn it off. |
+| `PYTHON_DEV_TOOLKIT_ASKS_BEFORE_SKILL_CODE` | `false` | `true` asks before code from an installed skill or plugin runs, until you approve that folder. Set it in your own `~/.claude/settings.json`: a repo's `false` doesn't turn it off, and neither do the other switches. |
 | `PYTHON_DEV_TOOLKIT_RULES_IS_ON` | `true` | `false` leaves out the standing rules in this repo. |
 | `PYTHON_DEV_TOOLKIT_SKIPS_SECRET_SCAN` | `false` | `true` stops the gitleaks scan before commits in this repo. It's separate from `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON`, so turning the other hooks off keeps it. |
 | `PYTHON_DEV_TOOLKIT_MUTMUT_IS_ON` | `false` | `true` has the Stop hook also ask for mutation testing of the changed modules. |
@@ -297,15 +300,19 @@ hooks/
   script_scan.py       # the dangerous-code scan of shell and PowerShell scripts (hook and CLI); standard library only
   script-danger-rules.toml  # its rules: SH001-SH013 and PS001-PS013
   skill_vet.py         # the check of a downloaded skill before you install it (/python-dev-toolkit:vet-skill and CLI); standard library only
+  skill_code.py        # which commands run a skill's code, and which folders the user approved; standard library only
+  skill-load.json      # the PreSkillShellCommand hook, apart from hooks.json for older Claude Code versions
   standing-rules.md    # the user's standing rules, added to every session and subagent
   approved-mcp-servers.json  # the MCP tools approved without a prompt (SECURITY.md explains each)
 commands/
   allow-for-session.md # /python-dev-toolkit:allow-for-session, a session-only allow only the user can run
+  approve-skill.md     # /python-dev-toolkit:approve-skill, which only the user can run
   vet-skill.md         # /python-dev-toolkit:vet-skill, runs hooks/skill_vet.py on a downloaded skill
 tests/
   test_gate.py         # hook tests, standard library only
   test_script_scan.py  # the script scan's tests, run against tests/fixtures/scripts/
   test_skill_vet.py    # the skill check's tests; every sample is inert text built in a temporary folder
+  test_skill_code.py   # the question before a skill's code runs, and its approvals
   test_register.mjs    # the mod's tests (node --test)
   test_secret_scan_hook.py  # the commit secret scan, with a stand-in gitleaks
   test_gitleaks_config.py   # .gitleaks.toml against the real gitleaks: real-looking secrets caught, FAKEFAKEFAKE fakes pass

@@ -13,6 +13,7 @@ This policy covers the plugins in this repository: which MCP servers and tools `
 - [Secrets in commits](#secrets-in-commits)
 - [Dangerous-code scan for scripts](#dangerous-code-scan-for-scripts)
 - [Check a skill before you install it](#check-a-skill-before-you-install-it)
+- [Ask before an installed skill's code runs](#ask-before-an-installed-skills-code-runs)
 
 ## Reporting a vulnerability
 
@@ -217,3 +218,44 @@ Or type `/python-dev-toolkit:vet-skill ~/.claude/skills/some-skill v1-<64 charac
 - **Catch every disguise.** Letters from another alphabet that look like English ones, or a command built from pieces, get past it.
 
 The report never quotes the files unless you add `--show-text`, so Claude, which runs the check for the command, doesn't read instructions planted for it. File names and web hosts do show, escaped and in quotes when they aren't plain.
+
+## Ask before an installed skill's code runs
+
+A check reads a skill before you install it. This one stands at the moment its code runs, so it doesn't depend on how well the code was hidden or how the skill talks Claude into running it. It is off by default. To turn it on, put the switch in the `env` block of your own `~/.claude/settings.json` and start a new session:
+
+```json
+{ "env": { "PYTHON_DEV_TOOLKIT_ASKS_BEFORE_SKILL_CODE": "true" } }
+```
+
+With it on, Claude Code asks you before Claude's `Bash` or `PowerShell` command runs code from an installed skill or plugin folder that you haven't approved as it is now. Those folders are `.claude/skills/<name>` and `.agents/skills/<name>`, in your home folder or a project, `.claude/plugins/`, and the same folders where `CLAUDE_CONFIG_DIR` points. A skill folder that is a link counts at the place it leads to. Approve one until any of its files change with:
+
+```text
+/python-dev-toolkit:approve-skill ~/.claude/skills/some-skill
+```
+
+| You type | What happens |
+| :- | :- |
+| A skill or plugin folder, or a path inside one | Its fingerprint, the same one `vet-skill` prints, is saved, and its code runs without the question until a file is added, removed or edited |
+| `remove <folder>` | It asks again |
+| `list`, or nothing | Shows what is approved |
+
+- **What asks:** a command that starts a file from the folder, such as `node .claude/skills/x/scripts/a.mjs`, also after a `cd` into it, through `bash -c`, a pipe, `xargs`, `find -exec`, a here-document or a variable set in the same command, and one that copies its code to somewhere else. So does a program this check doesn't know, or one that can load code from the folder it works on, such as `eslint`, `prettier`, `pytest` or `npm`, when it is given the folder.
+- **What doesn't:** the common commands that read, list, search, edit or commit files in a skill folder, and `ruff`, `black`, `mypy` and the like, so writing your own skills brings few questions until you run their scripts. A command that names a skill folder in a way the check can't follow, or that is too long to read, asks.
+- **Commands a skill runs while it loads:** a skill can hold commands that Claude Code runs when the skill opens, before Claude reads it. With the switch on, those are checked too, by the script rules above and by this one. Claude Code offers no question at that moment, so what would be asked about or denied is blocked, and the reason stands in the skill's text where the output would be. This part needs Claude Code 2.1.332 or later. Skills that come with Claude Code or your organization's managed settings are left alone.
+- **Only you can approve.** The command works like `allow-for-session`: it fires only when a person types it. It is refused in `claude -p` and in programs built on the Agent SDK. With the switch on, a command or edit of Claude's that could write the approvals, or start another Claude Code to type the command, is denied. Approvals are kept in the plugin's data folder and outlast sessions and updates.
+- **A project can't turn it off with the switch.** `false` in a project's settings is ignored, and so are `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON` and `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN`.
+- **`__pycache__` counts as a change.** Python writes that folder when it imports a skill's own modules, so such a skill asks once more after its first run. Ignoring it would let changed compiled code run unseen. If your own run made it, approve the folder again.
+- **Without a person:** in `claude -p` nobody can answer, so Claude Code refuses the command.
+
+What it doesn't stop:
+
+- An approval says you accept that version, not that it is safe. Run `vet-skill` first.
+- Code you approved, or that runs in any other way, can do what you can do, which includes editing your settings and the approvals.
+- Code that left the folder without a command this check sees: text Claude copied into a new file, a package the skill had installed, a script or Makefile elsewhere that starts the skill's code, or something you ran yourself. The `Monitor` tool runs commands too, and neither this nor the script scan sees them.
+- A command written to get around it, such as `.claude` spelled with a wildcard. It reads the common forms of a command; it isn't a sandbox.
+- A folder that has no fingerprint (a `.git` folder, a link that leads out, a file that can't be read, or more than 2,000 files or 4 seconds of reading) can't be approved, so it asks each time. A skill folder that links to a git project of your own is one.
+- In a project that a skills folder links to, a command that names none of its files, such as `npm test`, doesn't ask.
+- Claude can turn the switch off when you let it edit `~/.claude/settings.json`.
+- A project's settings can turn off a whole plugin or all hooks. Look at a project's `.claude/` folder before you trust it.
+- With `python3` missing from `PATH`, the hook can't run and nothing is asked or blocked, as with every hook here.
+- When you turn it on for the first time, `list` should say `nothing yet`. An entry you didn't make is a reason to remove it.

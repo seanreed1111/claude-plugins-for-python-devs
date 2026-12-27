@@ -46,7 +46,21 @@ mod's question offers (Yes, Yes for this session and No, or only Yes and No for 
 list keeps asking about) and records a "Yes, for this session" in the same file as
 `/python-dev-toolkit:allow-for-session`.
 
-All of these are on by default and return at once when there is nothing to check. Turn them off in one
+`gate.py pre-run` runs on PreToolUse for Bash, PowerShell, Edit and Write. It scans the command, and the
+shell scripts it runs, for dangerous code before it runs. With
+`PYTHON_DEV_TOOLKIT_ASKS_BEFORE_SKILL_CODE=true` it also asks before a command runs code from an installed
+skill or plugin folder that the user hasn't approved as it is now (`skill_code.py`). That switch is off by
+default, and is read from the user's own settings, so a project can't turn it off.
+
+`gate.py skill-load` runs on PreSkillShellCommand, for the commands a skill runs while it loads. Behind the
+same switch, it blocks what pre-run would deny or ask about, since that event can't ask. It is registered in
+`skill-load.json`, apart from `hooks.json`, because a Claude Code that doesn't know the event can reject the
+whole file that names it.
+
+`gate.py approve-skill` runs on UserPromptExpansion for `/python-dev-toolkit:approve-skill`, which only the
+user can type. It approves a skill or plugin folder until its files change, or lists or removes approvals.
+
+All but the question about skill code are on by default and return at once when there is nothing to check. Turn them off in one
 repo with `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`. The script scan has its own switch:
 `PYTHON_DEV_TOOLKIT_SKIPS_SCRIPT_SCAN=true` turns it off, and `PYTHON_DEV_TOOLKIT_HOOKS_IS_ON=false`
 does not (a change from before the scan existed, when that switch turned off every check). Each switch is read from the environment or from the
@@ -682,6 +696,10 @@ COMMAND_PREFIXES = {
 ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SH_OPTIONS_WITH_VALUE = {"-o", "+o", "-O", "+O"}
 REASON_FINDINGS = 5
+SKILL_APPROVALS_REASON = (
+    "python-dev-toolkit: only the user can approve a skill's code, by typing "
+    "/python-dev-toolkit:approve-skill <folder>"
+)
 GUARD_RULE = "SCAN004"
 GUARD_REASON = (
     "Writes python-dev-toolkit's session allow files, which only the user may change "
@@ -970,6 +988,49 @@ def pre_run_findings(payload: dict, project: Path) -> list[Flagged]:
     return flagged
 
 
+def load_skill_code():
+    """hooks/skill_code.py, loaded by path."""
+    module = sys.modules.get("skill_code")
+    if module is None:
+        spec = importlib.util.spec_from_file_location(
+            "skill_code", Path(__file__).with_name("skill_code.py")
+        )
+        if spec is None or spec.loader is None:
+            raise ImportError("hooks/skill_code.py is missing")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["skill_code"] = module
+        spec.loader.exec_module(module)
+    return module
+
+
+def skill_code_decision(payload: dict, project: Path) -> tuple[str, str] | None:
+    """With the user's switch on: `deny` for a write to the skill approvals, or `ask` for a command that
+    runs code from a skill the user hasn't approved. It doesn't follow the script scan's switch, which a
+    project can set."""
+    skill_code = load_skill_code()
+    if not skill_code.is_on():
+        return None
+    tool_name = str(payload.get("tool_name") or "")
+    tool_input = payload.get("tool_input")
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    cwd = Path(str(payload.get("cwd") or project))
+    if tool_name in PRE_RUN_EDIT_TOOLS:
+        raw = str(tool_input.get("file_path") or "")
+        written = bool(raw) and skill_code.in_approvals(raw, cwd)
+        return ("deny", SKILL_APPROVALS_REASON) if written else None
+    command = tool_input.get("command")
+    if tool_name not in PRE_RUN_SHELLS or not isinstance(command, str):
+        return None
+    if tool_name == "PowerShell":
+        command = command.replace("\\", "/")
+    reading = skill_code.read_command(command, cwd, project)
+    if reading.writes_approvals:
+        return "deny", SKILL_APPROVALS_REASON
+    can_ask = payload.get("hook_event_name") != "PreSkillShellCommand"
+    reason = skill_code.question(reading, can_ask=can_ask)
+    return ("ask", reason) if reason else None
+
+
 def pre_run(payload: dict, project: Path) -> int:
     """PreToolUse for Bash, PowerShell, Edit and Write: scan a command and the scripts it runs.
 
@@ -981,29 +1042,102 @@ def pre_run(payload: dict, project: Path) -> int:
     """
     if payload.get("hook_event_name") != "PreToolUse":
         return 0
-    if script_scan_skipped(project):
+    decision, reason = check_command(payload, project)
+    if decision in ("deny", "ask"):
+        pre_tool_decision(decision, reason)
+    elif reason:
+        output = {"hookEventName": "PreToolUse", "additionalContext": reason}
+        print(json.dumps({"hookSpecificOutput": output}))
+    return 0
+
+
+def skill_load(payload: dict, project: Path) -> int:
+    """PreSkillShellCommand: block a command a skill runs while it loads when `pre_run` would deny it or
+    ask about it. This event can't ask, so a block is all there is. Only with the user's switch on, and
+    never for a skill that comes with Claude Code or from managed settings."""
+    if payload.get("hook_event_name") != "PreSkillShellCommand":
         return 0
+    try:
+        if not load_skill_code().is_on():
+            return 0
+        if payload.get("command_source") in ("builtin", "policySettings"):
+            return 0
+        decision, reason = check_command(payload, project)
+    except Exception as exc:  # noqa: BLE001  # nobody can be asked here, so it doesn't run
+        decision = "deny"
+        reason = f"python-dev-toolkit couldn't check this command ({exc})"
+    if decision in ("deny", "ask"):
+        pre_tool_decision("deny", reason, event="PreSkillShellCommand")
+    return 0
+
+
+def approve_skill(payload: dict, project: Path) -> int:
+    """UserPromptExpansion for /python-dev-toolkit:approve-skill: record, list or remove an approval, then
+    block the expansion with a message for the user. Claude calling the command doesn't fire this event."""
+    if payload.get("hook_event_name") != "UserPromptExpansion":
+        return 0
+    if payload.get("expansion_type") != "slash_command":
+        return 0
+    if not APPROVE_SKILL_COMMAND.fullmatch(str(payload.get("command_name") or "")):
+        return 0
+
+    def write(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(path, text)
+
+    message = load_skill_code().approve(
+        str(payload.get("command_args") or ""),
+        Path(str(payload.get("cwd") or project)),
+        project,
+        write,
+    )
+    output = {"hookEventName": "UserPromptExpansion"}
+    print(
+        json.dumps(
+            {"decision": "block", "reason": message, "hookSpecificOutput": output}
+        )
+    )
+    return 0
+
+
+def check_command(payload: dict, project: Path) -> tuple[str, str]:
+    """The decision about one tool call and its reason: `deny`, `ask`, or `` with a note or nothing. The
+    script scan goes first, so nothing about skills can keep it from stopping a command."""
+    decision, reason = check_scripts(payload, project)
+    if decision == "deny":
+        return decision, reason
+    try:
+        with load_skill_code().time_limit(load_skill_code().ALL_SECONDS):
+            skill = skill_code_decision(payload, project)
+    except Exception as exc:  # noqa: BLE001  # as in check_scripts
+        skill = (
+            "ask",
+            f"python-dev-toolkit couldn't check this call for a skill's code ({exc})",
+        )
+    if skill is None:
+        return decision, reason
+    if skill[0] == "deny" or not reason:
+        return skill
+    return "ask", f"{skill[1]}. Also: {reason}"
+
+
+def check_scripts(payload: dict, project: Path) -> tuple[str, str]:
+    """What the script scan says about one tool call."""
+    if script_scan_skipped(project):
+        return "", ""
     cwd = Path(str(payload.get("cwd") or project))
     try:
         flagged = pre_run_findings(payload, project)
         if not flagged:
-            return 0
+            return "", ""
         worst = load_script_scan().worst([item.finding for item in flagged])
         reason = flagged_reason(flagged, cwd)
     except Exception as exc:  # noqa: BLE001  # fail to an ask: never block everything, never wave through
-        pre_tool_decision(
+        return (
             "ask",
             f"python-dev-toolkit script scan couldn't check this call ({exc}). Run it anyway?",
         )
-        return 0
-    if worst == "critical":
-        pre_tool_decision("deny", reason)
-    elif worst == "high":
-        pre_tool_decision("ask", reason)
-    else:
-        output = {"hookEventName": "PreToolUse", "additionalContext": reason}
-        print(json.dumps({"hookSpecificOutput": output}))
-    return 0
+    return {"critical": "deny", "high": "ask"}.get(worst, ""), reason
 
 
 # Diagram check (PostToolUse for Markdown and .mmd edits). A note for Claude only; it never blocks.
@@ -1311,6 +1445,7 @@ def review_stop(payload: dict, project: Path) -> int:
 
 APPROVED_MCP_FILE = Path(__file__).parent / "approved-mcp-servers.json"
 SESSION_ALLOW_FILE = "session-allowed-tools.json"
+APPROVE_SKILL_COMMAND = re.compile(r"(python-dev-toolkit:)?approve-skill")
 SESSION_ALLOW_COMMAND = re.compile(r"(python-dev-toolkit:)?allow-for-session")
 NAME_PART = re.compile(r"[A-Za-z0-9_-]+")
 BUILT_IN_TOOLS = {
@@ -1556,9 +1691,9 @@ def _relative_to(name: str, folder: Path) -> str:
         return name
 
 
-def pre_tool_decision(decision: str, reason: str) -> None:
+def pre_tool_decision(decision: str, reason: str, *, event: str = "PreToolUse") -> None:
     output = {
-        "hookEventName": "PreToolUse",
+        "hookEventName": event,
         "permissionDecision": decision,
         "permissionDecisionReason": reason,
     }
@@ -2177,6 +2312,11 @@ def main() -> int:
     # The run-time script scan and a script allow follow the script scan's switch, not this one.
     if mode == "pre-run":
         return pre_run(payload, project)
+    # The question about skill code has a switch only the user can set.
+    if mode == "skill-load":
+        return skill_load(payload, project)
+    if mode == "approve-skill":
+        return approve_skill(payload, project)
     if mode == "session-allow" and script_allow_path(
         str(payload.get("command_args") or "").strip()
     ):

@@ -9,5 +9,6 @@
   },
   "homepage": "https://github.com/seanreed1111/claude-plugins-for-python-devs",
   "repository": "https://github.com/seanreed1111/claude-plugins-for-python-devs",
+  "hooks": "./hooks/skill-load.json",
   "keywords": ["python", "pytest", "pytest-bdd", "gherkin", "uv", "ruff", "ty", "pydantic-settings", "structlog", "fastapi", "httpx2", "async", "github-actions", "mermaid", "documentation", "architecture", "c4", "postmortem", "code-review", "mutation-testing", "hypothesis", "hooks", "beads", "mcp", "security"]
 }

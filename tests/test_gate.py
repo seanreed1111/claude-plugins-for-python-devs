@@ -1687,7 +1687,11 @@ class McpApprovals(unittest.TestCase):
             self.assertTrue(re.search(pre[0]["matcher"], name), name)
         for name in ("Bash", "Edit", "ArtifactComments"):
             self.assertFalse(re.search(pre[0]["matcher"], name), name)
-        expand = hooks["UserPromptExpansion"]
+        expand = [
+            e
+            for e in hooks["UserPromptExpansion"]
+            if any("session-allow" in h["args"] for h in e["hooks"])
+        ]
         self.assertEqual(len(expand), 1)
         matcher = expand[0]["matcher"]
         self.assertTrue(re.search(matcher, "python-dev-toolkit:allow-for-session"))

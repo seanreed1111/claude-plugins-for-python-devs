@@ -118,7 +118,7 @@ The description sits in context from the start; the body loads only on a match; 
 
 Rules:
 
-1. **Say what it does and when to use it.** This repo leads with “Use when...” ([`docs/ARCHITECTURE.src.md::206`](ARCHITECTURE.src.md#L206)). Anthropic’s guidance asks for third person, never “I can help you” ([best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)).
+1. **Say what it does and when to use it.** This repo leads with “Use when...” ([`docs/ARCHITECTURE.src.md::210`](ARCHITECTURE.src.md#L210)). Anthropic’s guidance asks for third person, never “I can help you” ([best practices](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)).
 2. **Put the main trigger in the first sentence.** The limit is 1,024 characters, and Claude Code’s listing cuts `description` plus `when_to_use` at 1,536 ([Claude Code skills docs](https://code.claude.com/docs/en/skills)). This repo’s longest is 802 (`features-with-pytest-bdd`).
 3. **Use the words a user types and the errors an agent sees.** `beads-setup` names “`bd` is ‘command not found’” ([`skills/beads-setup/SKILL.md::3`](../skills/beads-setup/SKILL.md#L3)), so the failure itself triggers the fix.
 4. **Name the boundary.** Say what the skill hands off, so two skills don’t both load. `beads-setup` ends by saying it hands off to the standing rule, which asks before `bd init`.
@@ -140,7 +140,7 @@ Put the whole procedure on the first screen as a Quick path of four to eight ste
 
 **Count instructions, not lines.** Anthropic’s limit is 500 lines of body. For a weak agent the tighter limit is the number of things it must do on the path it follows. A working rule drawn from the two studies above: keep the Quick path and the steps it points to under about 20 imperative instructions. Background, history and options don’t count against it, but they do push the steps down, so keep them short or move them out.
 
-**The shape this repo’s skills share** ([`docs/ARCHITECTURE.src.md::208`](ARCHITECTURE.src.md#L208)), in reading order:
+**The shape this repo’s skills share** ([`docs/ARCHITECTURE.src.md::212`](ARCHITECTURE.src.md#L212)), in reading order:
 
 | Part | What it holds | Why it helps a weak agent |
 | --- | --- | --- |
@@ -284,7 +284,7 @@ Each rung down costs flexibility and buys certainty. Put a rule on the highest r
 | Several answers are right; needs judgment | Prose rule | “Choose needles that survive edits” ([`skills/architecture-reference/SKILL.md::145`](../skills/architecture-reference/SKILL.md#L145)) |
 | Must be done the same way each time, and the output tells success from failure | Exact command with a check | `bd --version` ([`skills/beads-setup/SKILL.md::38`](../skills/beads-setup/SKILL.md#L38)) |
 | Several commands, parsing, or a fixed report the agent must read | Script | `gate.py validate` runs diff, tests, ruff, ty and a PyPI lookup in parallel and prints one report, `gate validate report v1` ([`agents/ai-code-validator.md::21`](../agents/ai-code-validator.md#L21)) |
-| Must happen after every edit or before every stop, whatever the agent does | Hook | PostToolUse on Edit or Write runs ruff, ty and the module’s tests ([`hooks/gate.py::449`](../hooks/gate.py#L449)); Stop blocks once until the validator has reviewed changed Python ([`hooks/gate.py::1129`](../hooks/gate.py#L1129)) |
+| Must happen after every edit or before every stop, whatever the agent does | Hook | PostToolUse on Edit or Write runs ruff, ty and the module’s tests ([`hooks/gate.py::463`](../hooks/gate.py#L463)); Stop blocks once until the validator has reviewed changed Python ([`hooks/gate.py::1263`](../hooks/gate.py#L1263)) |
 | Needs a judgment the author’s context would bias | Subagent | `ai-code-validator`: fresh context, read-only (`disallowedTools: Edit, Write, NotebookEdit`) ([`agents/ai-code-validator.md::1`](../agents/ai-code-validator.md#L1)) |
 
 **Write scripts a weak agent can’t misuse:**
@@ -296,11 +296,11 @@ Each rung down costs flexibility and buys certainty. Put a rule on the highest r
 
 **Write hooks that can’t trap the agent:**
 
-1. **Block with a reason that names the next action.** `gate.py stop` says which files, which subagent to run, and the exact command to give it ([`hooks/gate.py::1179`](../hooks/gate.py#L1179)).
-2. **Block once.** It reads `stop_hook_active` and lets the stop through when Claude is already continuing because of the hook ([`hooks/gate.py::1143`](../hooks/gate.py#L1143)). Claude Code overrides a Stop hook after eight blocks in a row with no tool call between ([hooks guide](https://code.claude.com/docs/en/hooks-guide)).
+1. **Block with a reason that names the next action.** `gate.py stop` says which files, which subagent to run, and the exact command to give it ([`hooks/gate.py::1313`](../hooks/gate.py#L1313)).
+2. **Block once.** It reads `stop_hook_active` and lets the stop through when Claude is already continuing because of the hook ([`hooks/gate.py::1277`](../hooks/gate.py#L1277)). Claude Code overrides a Stop hook after eight blocks in a row with no tool call between ([hooks guide](https://code.claude.com/docs/en/hooks-guide)).
 3. **Give every hook an off switch** that reads true when true, such as `DEV_BLOG_SKIPS_HOOKS=true` (`plugins/dev-blog/hooks/hooks.json`).
 
-**Text a hook injects is a budget, not a dumping ground.** `hooks/standing-rules.md` goes into every session and subagent ([`hooks/gate.py::159`](../hooks/gate.py#L159)) and is about 8,130 of the 10,000 characters Claude Code allows for added context ([`docs/ARCHITECTURE.src.md::599`](ARCHITECTURE.src.md#L599)). A rule that only one skill needs belongs in that skill, where it loads only when used.
+**Text a hook injects is a budget, not a dumping ground.** `hooks/standing-rules.md` goes into every session and subagent ([`hooks/gate.py::173`](../hooks/gate.py#L173)) and is about 8,130 of the 10,000 characters Claude Code allows for added context ([`docs/ARCHITECTURE.src.md::606`](ARCHITECTURE.src.md#L606)). A rule that only one skill needs belongs in that skill, where it loads only when used.
 
 ## Step 7: failure handling and what is never left to judgment
 
@@ -333,7 +333,7 @@ A weak agent that hits a failure improvises, and one that meets an open question
 
 ## Skill template
 
-Copy this for a new skill in this repo. It follows the shared shape ([`docs/ARCHITECTURE.src.md::208`](ARCHITECTURE.src.md#L208)) and every rule above; replace each `<...>` and delete any section that doesn’t apply.
+Copy this for a new skill in this repo. It follows the shared shape ([`docs/ARCHITECTURE.src.md::212`](ARCHITECTURE.src.md#L212)) and every rule above; replace each `<...>` and delete any section that doesn’t apply.
 
 ````markdown
 ---
@@ -497,7 +497,7 @@ Four choices turn these guidelines from advice into practice here. The first thr
 | Option | What it is | Fit |
 | --- | --- | --- |
 | **A. A stdlib test in `tests/`** (taken) | [`tests/test_skill_shape.py`](../tests/test_skill_shape.py), run by the existing `python3 -m unittest discover -s tests` job: every `SKILL.md` has a `name` that matches its folder and a description under 1,024 characters that starts “Use when” or “Use before”; any skill over 135 lines has `## Quick path` in its first 40 lines and a `**Done when:**` line; bodies stay under 500 lines; every `references/` and `templates/` path a skill names exists | Same pattern as `tests/test_dev_blog_check_post.py` and `tests/test_architecture_builder.py`; no new dependency |
-| B. Keep it a convention | The shape stays in [`docs/ARCHITECTURE.src.md::208`](ARCHITECTURE.src.md#L208) and this checklist | Works until someone forgets |
+| B. Keep it a convention | The shape stays in [`docs/ARCHITECTURE.src.md::212`](ARCHITECTURE.src.md#L212) and this checklist | Works until someone forgets |
 | C. A Claude Code hook on skill edits | A PostToolUse check when an agent edits a `SKILL.md` | Catches agent edits only, not human ones, and adds to `gate.py`, already over 1,600 lines |
 
 **Done in PR #25.** It is the guidelines’ own Step 6 applied to the repo: a rule that must hold every time moves out of prose into a check. It keeps to mechanical facts (presence, length, paths); judgment items stay on the pre-ship checklist. The 135-line threshold comes from the weak-agent review, which found that skills over 135 lines put their first step 30 to 75 lines down. On `main` before that PR the test failed five skills: `unslop` and `features-with-plain-pytest` didn’t start with “Use when”, and `features-with-plain-pytest`, `features-with-pytest-bdd`, `gherkin-feature-files` and `protocol-adapter` were over 135 lines with no Quick path. The same PR brought all five into shape. `postmortem-writing`, also over 135 lines, keeps its own shape by design, so the test names it as the one exemption ([`tests/test_skill_shape.py::37`](../tests/test_skill_shape.py#L37)).
@@ -517,7 +517,7 @@ Four choices turn these guidelines from advice into practice here. The first thr
 | Option | What it is | Fit |
 | --- | --- | --- |
 | A. The Claude Doc only | Shared by link | Agents working in the repo never see it |
-| **B. Also a file in the repo** (taken) | This file, linked from “Add a skill” in [`docs/ARCHITECTURE.src.md::854`](ARCHITECTURE.src.md#L854) and from the README | Agents adding a skill already read that paragraph; code references stay checkable against the repo |
+| **B. Also a file in the repo** (taken) | This file, linked from “Add a skill” in [`docs/ARCHITECTURE.src.md::892`](ARCHITECTURE.src.md#L892) and from the README | Agents adding a skill already read that paragraph; code references stay checkable against the repo |
 | C. A new skill, `writing-skills` | Loads when an agent writes a skill | Overlaps Anthropic’s own `skill-creator` skill, and adds another skill to keep current |
 
 **Done in PR #27.** Its code references follow the repo’s `{{path|needle}}` convention, so they stay right as lines move. To build a second document, `docs/build_architecture.py` was replaced with a copy of the `architecture-reference` skill’s template, which builds every `docs/*.src.md` and also checks each document’s table of contents.
