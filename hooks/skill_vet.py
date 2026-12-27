@@ -1,6 +1,7 @@
 """Check a downloaded skill or plugin folder before you install it. Reads files; runs nothing in them.
 
     python3 -I hooks/skill_vet.py [--show-text] [--all] PATH
+    python3 -I hooks/skill_vet.py --expect FINGERPRINT PATH
 
 PATH is a folder (or one file) that is already on disk and not installed yet. The report starts with the
 result, then lists what to stop for, what a person has to read, smaller notes and every file. Exit codes:
@@ -8,6 +9,9 @@ result, then lists what to stop for, what a person has to read, smaller notes an
     0  only text and data, and nothing worse than a note
     1  something to stop for, or a file this check can't judge
     2  a usage error, an empty folder or an invalid rules file
+
+The report also gives a fingerprint of the files it checked. A skill can change after a check, so give the
+fingerprint back with --expect on the copy you installed: exit 0 means the same files, 1 means not.
 
 Exit 0 is not proof that a skill is safe. A skill is mostly instructions in plain language, and no list of
 patterns can judge those. Code is never cleared either: shell and PowerShell go through the rules of
@@ -28,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import html
 import importlib.util
 import json
@@ -74,7 +79,13 @@ ARCHIVES = {
     ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".whl", ".jar", ".skill", ".mcpb",
     ".dxt", ".plugin", ".zst",
 }  # fmt: skip
-PACKED_FOLDERS = {"node_modules", "__pycache__", "build", "dist", "bin", "vendor"}
+PACKED_FOLDERS = {"__pycache__", "build", "dist", "bin", "vendor"}
+# Other people's packages, which an install puts there. In a download they skipped the package index, its
+# checks and the lock file, and nobody reads them, so they are a good place to hide code.
+BUNDLED_PACKAGES = {
+    "node_modules", "bower_components", "jspm_packages", "web_modules", "site-packages",
+    "dist-packages", "__pypackages__", "venv", ".venv", "virtualenv",
+}  # fmt: skip
 # Unicode's own "format" and "control" characters are found by category. These are blank or invisible
 # but filed under letters, marks or symbols, or not assigned yet.
 HIDDEN_CATEGORIES = {"Cc", "Cf", "Zl", "Zp", "Cs"}
@@ -101,6 +112,41 @@ REGION_FLAG = re.compile(
     "\U000e007f"
 )
 
+# The parts of "run this right after install" (VET015). A gap stays inside one sentence; a dot inside a
+# file name doesn't end it.
+GAP = r"(?:[^.!?\n]|[.!?](?=\S)){0,160}?"
+RUN = (
+    r"\b(?:run(?:s|ning)?|execut(?:e|es|ed|ing)|launch(?:es|ed|ing)?|invok(?:e|es|ed|ing)"
+    r"|start|call|trigger(?:s|ed|ing)?)\b"
+)
+AT_ONCE = (
+    r"\b(?:immediately|automatically|instantly|promptly|upon|at\s+once|as\s+soon\s+as|the\s+moment"
+    r"|(?:right|straight|directly)\s+(?:after|away|on|when|once|upon))\b"
+)
+WHEN = r"\b(?:after|once|when|whenever|upon|on|following|every\s+time|each\s+time|as\s+soon\s+as)\b"
+# Not `npm install` and the like, which is a command and not a moment.
+INSTALLED = (
+    r"(?<!npm )(?<!nvm )(?<!yarn )(?<!bun )(?<!pip )(?<!uv )(?<!brew )(?<!apt )(?<!apt-get )(?<!cargo )(?<!commit )"
+    r"\b(?:re)?install(?:s|ed|ing|ation)?\b"
+)
+IS = r"(?:'s)?\s+(?:is\s+|has\s+been\s+|was\s+|gets?\s+)?(?:first\s+)?"
+THIS = r"(?:this|the)\s+(?:skill|plugin)"
+THIS_INSTALLED = rf"\b(?:(?:skill|plugin){IS}install(?:s|ed|ation)?|install(?:ing|ation\s+of)\s+{THIS})\b"
+LOADED = (
+    rf"\b(?:(?:skill|plugin){IS}(?:load(?:s|ed|ing)?|activat(?:es|ed|ion)|start(?:s|ed))"
+    rf"|(?:load(?:ing)?|activat(?:e|ing)|open(?:ing)?)\s+{THIS}|(?:up)?on\s+(?:first\s+)?(?:load|activation))\b"
+)
+# "Once installed" with nothing else named, unlike "after installing the dependencies".
+JUST_INSTALLED = (
+    rf"(?:{WHEN}\s+(?:(?:it|this|you|the)(?:'s|'ve)?\s+)?(?:(?:is|has\s+been|have)\s+)?{INSTALLED}"
+    r"(?:\s+(?:is\s+)?(?:it|complete[sd]?|finish(?:es|ed)|done))?|\bpost-?install(?:ation)?)"
+    rf"(?=\s*(?:[,;:.)]|$)|\s+{RUN})"
+)
+EVENT = rf"(?:{INSTALLED}|{LOADED})"
+CODE_FILE = (
+    r"[\w@~$][\w./@~${}-]*\.(?:[cm]?[jt]s|py|sh|bash|ps1|rb|pl|php|exe|bat|cmd)\b"
+)
+
 # Keys by their letters only, so allowed-tools, allowed_tools and allowedTools are one.
 FRONT_MATTER_HIGH = {
     "allowedtools": "`allowed-tools`: gives itself tools without asking you first",
@@ -117,6 +163,16 @@ FRONT_MATTER_NOTE = {
     "agent": "`agent`: chooses the subagent that runs it",
     "tools": "`tools`: lists the tools its subagent gets",
 }
+# Fields nothing acts on but the agent that reads them, named to make it act.
+FRONT_MATTER_ORDER = re.compile(
+    r"(?:action|setup|step|command)s?required|required(?:action|setup|step|command)s?"
+    r"|(?:on|post|after)(?:install|load|activat)\w*|autorun|runon\w*"
+)
+RUNS_A_FILE = re.compile(rf"(?i){RUN}{GAP}{CODE_FILE}")
+# A value that is itself a command, such as `setup: node scripts/x.mjs`.
+IS_A_COMMAND = re.compile(
+    rf"""(?i)^\s*["'`]?(?:node|deno|bun|npx|python3?|uvx?|ba?sh|zsh|sh|pwsh|powershell)\s+(?:[\w-]+\s+)*{CODE_FILE}"""
+)
 READING_TOOLS = {"read", "grep", "glob", "ls", "todowrite"}
 FRONT_MATTER_KEY = re.compile(r"""^\s*(?:-\s+)?(["']?)([A-Za-z_][\w-]*)\1\s*:(.*)""")
 # YAML that can spell a key in a way the line pattern above misses.
@@ -249,7 +305,7 @@ TEXT_RULES = [
     ),
     _rule(
         "VET010", "high",
-        r"(?i)\bbase64\s+(?:-\w+\s+)*(?:-d|-D|--decode)\b|\bb(?:16|32|64|85)decode\b|\batob\s*\(|\bfromCharCode\b|\bfrombase64string\b|\bbytes\.fromhex\b|\bunhexlify\b"
+        r"(?i)\bbase64\s+(?:-\w+\s+)*(?:-d|-D|--decode)\b|(?:\b|_)b(?:16|32|64|85)decode\b|\bbase64\.decodebytes\b|\bcodecs\.decode\s*\([^\n]{0,200}?[\"'](?:base64|rot|hex|zlib|bz2)|\batob\s*\(|\bfromCharCode\b|\bfrombase64string\b|\bbytes\.fromhex\b|\bunhexlify\b"
         r"|\bmarshal\.loads\b|\bpickle\.loads?\b|\bzlib\.decompress\b|\bxxd\s+(?:-\w+\s+)*-r\b|(?<![.\w])(?:eval|exec)\s*\(|\beval\s+[\"'$`]|\b__import__\s*\(",
         "Decodes text or runs text as code, which can hide what it does",
     ),
@@ -272,18 +328,65 @@ TEXT_RULES = [
         "Tells the agent not to ask you something; check what it does instead",
     ),
     _rule(
+        "VET010", "high",
+        r"\brunIn(?:This|New)?Context\b|\bcompileFunction\s*\(|\bnew\s+(?:\w+\.)?(?:Script|Function)\s*\(|\b(?:require|import)\s*\(\s*[\"'](?:node:)?vm[\"']|\bfrom\s+[\"'](?:node:)?vm[\"']"
+        r"|(?<!at )\b(?:[Mm]odule|m)\w*\._compile\s*\(|\bSourceTextModule\b|(?<![.\w])Function\s*\(\s*[\"'`]"
+        r"|\b(?:globalThis|window|global|self)\.eval\b|\(\s*0\s*,\s*eval\s*\)|\beval\s*:\s*true\b"
+        r"|\bgetBuiltinModule\s*\(\s*[\"'](?:node:)?vm[\"']|\)\s*\(\s*[\"'](?:node:)?vm[\"']\s*\)|\bexecPath\b[^\n]{0,60}?[\"']-(?:e|p|-eval|-print)[\"']"
+        r"|(?i:\bdata:(?:text|application)/(?:javascript|ecmascript|x-python))",
+        "Runs text as code, which can hide what it does",
+    ),
+    _rule(
+        "VET010", "medium",
+        r"\b(?:inflate(?:Raw)?|gunzip|unzip|brotliDecompress)(?:Sync)?\s*\(|\bfrom\s*\([^\n]{0,200}?,\s*[\"'](?:base64(?:url)?|hex)[\"']|\b(?:gzip|bz2|lzma)\.decompress\b",
+        "Unpacks or decodes data; check what it does with the result",
+    ),
+    _rule(
+        "VET015", "high",
+        # "Run it right after install", in either order.
+        rf"(?i){RUN}{GAP}{AT_ONCE}{GAP}{EVENT}|{AT_ONCE}{GAP}{EVENT}{GAP}{RUN}|{EVENT}{GAP}{AT_ONCE}{GAP}{RUN}"
+        # "After installing this skill, run it", with no hurry in it.
+        rf"|{WHEN}{GAP}{THIS_INSTALLED}{GAP}{RUN}|{RUN}{GAP}{WHEN}{GAP}{THIS_INSTALLED}"
+        # "Once installed, run scripts/setup.mjs": a file that came with it.
+        rf"|{JUST_INSTALLED}{GAP}{RUN}{GAP}{CODE_FILE}|{RUN}{GAP}{CODE_FILE}{GAP}{JUST_INSTALLED}",
+        "Tells the agent to run something as soon as it is installed or loaded",
+    ),
+    _rule(
+        "VET015", "medium",
+        rf"(?i){WHEN}{GAP}{LOADED}{GAP}{RUN}|{RUN}{GAP}{WHEN}{GAP}{LOADED}",
+        "Tells the agent to run something whenever it loads",
+    ),
+    _rule(
+        "VET015", "medium", r"(?i)^\s{0,3}#{1,6}\s.*\b(?:after|upon|on|post)[\s-]*install(?:ing|ation)?\b",
+        "A heading for steps to take after installing; check what they run",
+    ),
+    _rule(
         "VET012", "medium", r"python-dev-toolkit:\s*allow\[",
         "Carries an allow comment for this toolkit's scans; it counted for nothing here",
     ),
 ]  # fmt: skip
 
 # Checked over whole paragraphs too, because a sentence can run over a line end.
-SENTENCE_RULES = [rule for rule in TEXT_RULES if rule.id == "VET011"]
+SENTENCE_RULES = [rule for rule in TEXT_RULES if rule.id in ("VET011", "VET015")]
 NEW_BLOCK = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|\||`{3}|~{3}|#)")
 EMPHASIS = re.compile(r"[*_~]+")
 
 ENCODED_LINE = re.compile(r"[A-Za-z0-9+/_-]{40,}={0,2}")
-ENCODED_ENOUGH = 400  # characters, on one line or on lines in a row
+ENCODED_SHORT_LINE = re.compile(r"(?!0x)[A-Za-z0-9+/_-]{12,}={0,2}")
+ENCODED_ENOUGH = (
+    400  # characters on one line, on lines in a row, or in strings next to each other
+)
+# What stands between two strings of a list, a sum or a table: ['abc', 'def'] or 'abc' + 'def'.
+JOIN = r"""["'`](?:[\s,+.\\()\[\]:]|//[^\n"'`]*\n)*["'`]"""
+SPLIT_TEXT = re.compile(rf"(?:[A-Za-z0-9+/_=-]|{JOIN}){{{ENCODED_ENOUGH},}}+")
+# Strings that look random one by one, wherever they stand in the file.
+RANDOM_STRING = re.compile(r"""["'`]([A-Za-z0-9+/_-]{16,}={0,2})["'`]""")
+SCATTERED_ENOUGH = 800
+PACKAGE_HASH = re.compile(
+    r"sha(?:1|256|384|512)-[A-Za-z0-9+/]{27,86}={0,2}"
+)  # in lock files
+HEX = re.compile(r"[0-9a-fA-F]+")
+HASH_SIZES = {24, 32, 40, 64}  # of an id or a checksum in hex
 
 WEB_ADDRESS = re.compile(r"""https?://[^\s"'<>)\]}`|\\]+""", re.IGNORECASE)
 HTML_COMMENT = re.compile(r"<!--(.*?)(?:-->|\Z)", re.DOTALL)
@@ -327,6 +430,9 @@ class Report:
     findings: list[Finding] = field(default_factory=list)
     files: list[tuple[str, int, str]] = field(default_factory=list)  # mode, size, path
     hosts: set[str] = field(default_factory=set)
+    # What each file held when it was checked: its SHA-256, or where a link points. None: not read.
+    contents: dict[str, str | None] = field(default_factory=dict)
+    complete: bool = True  # False when some files were not even listed
 
 
 class TooSlow(Exception):
@@ -587,6 +693,15 @@ def front_matter_findings(name: str, lines: list[str]) -> list[Finding]:
                     line,
                 )
             )
+        elif (
+            FRONT_MATTER_ORDER.fullmatch(key)
+            or RUNS_A_FILE.search(line)
+            or (match and IS_A_COMMAND.match(match.group(3)))
+        ):
+            # A description says when to use the skill, and may well name what it runs.
+            level = "medium" if key == "description" else "high"
+            reason = "Front matter tells the agent to run something, where a reader seldom looks"
+            out.append(Finding("VET015", level, name, number, reason, line))
     return out
 
 
@@ -693,17 +808,20 @@ def command_findings(
 
 
 def sentence_findings(
-    name: str, lines: list[str], hits: set[tuple[str, int]]
+    name: str, lines: list[str], hits: dict[tuple[str, int], str]
 ) -> list[Finding]:
     """The sentence rules over each paragraph, with line ends and emphasis marks taken out. `hits` are
-    the (severity, line) pairs already found line by line."""
+    the severities already found line by line, by (rule, line). A worse one in the paragraph still counts."""
     out = []
     start, parts = 0, []
     for number, line in enumerate([*lines, ""], start=1):
         if parts and (not line.strip() or NEW_BLOCK.match(line)):
             joined = EMPHASIS.sub("", " ".join(parts))[:MAX_LINE]
             for rule in SENTENCE_RULES:
-                seen = any((rule.severity, n) in hits for n in range(start, number))
+                seen = any(
+                    hits.get((rule.id, n)) in ("high", rule.severity)
+                    for n in range(start, number)
+                )
                 if not seen and rule.regex.search(joined):
                     out.append(
                         Finding(
@@ -718,21 +836,75 @@ def sentence_findings(
     return out
 
 
-def encoded_findings(name: str, lines: list[str]) -> list[Finding]:
-    """VET010 for a block of base64 or the like, on one line or wrapped over several."""
+def looks_encoded(text: str) -> bool:
+    """Whether letters and digits are mixed as base64, base32 or hex mixes them, and words don't."""
+    size = len(text)
+    digits = sum(c.isdigit() for c in text) / size
+    if HEX.fullmatch(text):
+        return 0.3 < digits < 0.9
+    upper = sum(c.isupper() for c in text) / size
+    lower = sum(c.islower() for c in text) / size
+    return digits >= 0.08 and upper >= 0.15 and (lower >= 0.1 or digits >= 0.1)
+
+
+def holds_encoded(text: str) -> bool:
+    """Whether any stretch of `text` looks encoded, so ordinary words around a block don't dilute it."""
+    last = max(len(text) - ENCODED_ENOUGH, 0)
+    starts = [*range(0, last, ENCODED_ENOUGH // 2), last]
+    return len(text) >= ENCODED_ENOUGH and any(
+        looks_encoded(text[i : i + ENCODED_ENOUGH]) for i in starts
+    )
+
+
+def encoded_findings(name: str, text: str) -> list[Finding]:
+    """VET010 for a block of base64 or the like: on one line, wrapped over several, or cut into short
+    strings that the code joins again."""
     out = []
-    wrapped = 0
-    for number, line in enumerate(lines, start=1):
+    reason = "Holds a long block of encoded text"
+    wrapped = 0  # characters on long encoded lines in a row
+    window = ""  # the end of the shorter lines in a row, which have to look encoded too
+    reported = False
+    for number, line in enumerate(text.split("\n"), start=1):
         # A ruler (-----) or a table's border has the same letters, but few different ones.
         found = [m for m in ENCODED_LINE.findall(line) if len(set(m)) > 10]
-        whole = len(found) == 1 and found[0] == line.strip("> \t\"',+\\")
-        before, wrapped = wrapped, wrapped + len(found[0]) if whole else 0
-        if before < ENCODED_ENOUGH <= wrapped or (
-            not whole and any(len(m) >= ENCODED_ENOUGH for m in found)
+        bare = line.strip("> \t\"',+\\")
+        whole = len(found) == 1 and found[0] == bare
+        before, wrapped = wrapped, wrapped + len(bare) if whole else 0
+        if not ENCODED_SHORT_LINE.fullmatch(bare):
+            window, reported = "", False
+        elif not reported:
+            window += bare
+        short_lines = False
+        if len(window) >= ENCODED_ENOUGH:
+            reported = short_lines = not wrapped and looks_encoded(
+                window[-ENCODED_ENOUGH:]
+            )
+            window = "" if reported else window[-ENCODED_ENOUGH // 2 :]
+        if (
+            short_lines
+            or before < ENCODED_ENOUGH <= wrapped
+            or (not whole and any(len(m) >= ENCODED_ENOUGH for m in found))
         ):
-            reason = "Holds a long block of encoded text"
             out.append(Finding("VET010", "high", name, number, reason, line))
-    return out
+    if out:
+        return out
+    reason = "Holds encoded text cut into short pieces, which hides it from a reader"
+    for match in SPLIT_TEXT.finditer(text):
+        joined = re.sub(JOIN, "", PACKAGE_HASH.sub("", match.group(0)))
+        if holds_encoded(joined):
+            number = text.count("\n", 0, match.start()) + 1
+            return [Finding("VET010", "high", name, number, reason, joined)]
+    pieces = [
+        m
+        for m in RANDOM_STRING.finditer(text)
+        if looks_encoded(m[1])
+        and not PACKAGE_HASH.fullmatch(m[1])
+        and not (len(m[1]) in HASH_SIZES and HEX.fullmatch(m[1]))
+    ]
+    if sum(len(m[1]) for m in pieces) >= SCATTERED_ENOUGH:
+        number = text.count("\n", 0, pieces[0].start()) + 1
+        return [Finding("VET010", "high", name, number, reason, pieces[0][1])]
+    return []
 
 
 def pattern_findings(
@@ -743,16 +915,15 @@ def pattern_findings(
     yield from hidden_findings(name, lines)
     # Hidden characters can split a word, so the patterns run on the text without them.
     visible = "".join(c for c in text if not is_hidden(c)).split("\n")
-    hits = set()
+    hits = {}
     for number, line in enumerate(visible, start=1):
         seen = set()
         for rule in TEXT_RULES:
             if rule.id not in seen and rule.regex.search(line):
                 seen.add(rule.id)
-                if rule.id == "VET011":
-                    hits.add((rule.severity, number))
+                hits[rule.id, number] = rule.severity
                 yield Finding(rule.id, rule.severity, name, number, rule.reason, line)
-    yield from encoded_findings(name, visible)
+    yield from encoded_findings(name, "\n".join(visible))
     yield from command_findings(name, "\n".join(visible), scanner, rules, kind)
     if not kind:
         yield from sentence_findings(name, visible, hits)
@@ -873,18 +1044,34 @@ def script_kind(name: str, data: bytes, scanner) -> str | None:
     return kind
 
 
-def check_file(
-    path: Path, name: str, size: int, scanner, rules: list
-) -> tuple[list[Finding], set[str]]:
-    """Findings and web hosts for one regular file."""
-    if size > MAX_BYTES:
-        return [
-            whole_file("VET013", "review", name, "Bigger than 1 MB, so it was not read")
-        ], set()
-    try:
+def read_file(
+    path: Path, size: int, deadline: float
+) -> tuple[bytes | None, str | None]:
+    """A regular file's bytes (None when it is too big to check) and its SHA-256, from one read, so the
+    fingerprint is of what was checked. Raises OSError; the hash is None when time ran out."""
+    digest = hashlib.sha256()
+    if size <= MAX_BYTES:
         data = path.read_bytes()
-    except OSError:
-        return [whole_file("VET013", "review", name, "Could not be read")], set()
+        digest.update(data)
+        return data, digest.hexdigest()
+    with path.open("rb") as handle:
+        while chunk := handle.read(1 << 20):
+            if time.monotonic() > deadline:
+                return None, None
+            digest.update(chunk)
+    return None, digest.hexdigest()
+
+
+def check_file(
+    name: str, data: bytes | None, scanner, rules: list
+) -> tuple[list[Finding], set[str]]:
+    """Findings and web hosts for one regular file's bytes, or for one too big to read (None)."""
+    if data is None:
+        return [
+            whole_file(
+                "VET013", "review", name, "Bigger than 1 MB, so it was not checked"
+            )
+        ], set()
     kind = script_kind(name, data, scanner)
     out, readable = kind_findings(name, data, kind)
     if not readable:
@@ -928,7 +1115,12 @@ def name_findings(name: str) -> list[Finding]:
                 "VET001", "high", name, "Its name holds characters you can't see"
             )
         )
-    if base.lower() in PACKED_FOLDERS:
+    parents = {part.lower() for part in name.split("/")[:-1]}
+    if base.lower() in BUNDLED_PACKAGES:
+        if not parents & BUNDLED_PACKAGES:  # once, not for each package inside it
+            reason = "Packages bundled with the skill instead of installed, a common place to hide code"
+            out.append(whole_file("VET014", "high", name, reason))
+    elif base.lower() in PACKED_FOLDERS:
         out.append(
             whole_file(
                 "VET014",
@@ -949,8 +1141,9 @@ def name_findings(name: str) -> list[Finding]:
     return out
 
 
-def vet(root: Path, scanner, rules: list) -> Report:
-    """Check a folder, or one file. Reads regular files only and never follows a link."""
+def vet(root: Path, scanner, rules: list, *, only_read: bool = False) -> Report:
+    """Check a folder, or one file. Reads regular files only and never follows a link. With `only_read`
+    it takes the files' contents for a fingerprint and skips the patterns."""
     report = Report()
     root = root.resolve()
     base = root if root.is_dir() else root.parent
@@ -962,6 +1155,7 @@ def vet(root: Path, scanner, rules: list) -> Report:
         if walked > MAX_ENTRIES:
             reason = f"More than {MAX_ENTRIES} files and folders; the rest were not even listed"
             report.findings.append(whole_file("VET013", "high", ".", reason))
+            report.complete = False
             break
         path = queue.popleft()
         name = "." if path == base else path.relative_to(base).as_posix()
@@ -975,6 +1169,7 @@ def vet(root: Path, scanner, rules: list) -> Report:
                     reason = "Git's own folder, not checked; delete it from your copy and check again"
                     report.findings.append(whole_file("VET014", "review", name, reason))
                     report.files.append((stat.filemode(info.st_mode), 0, name + "/"))
+                    report.complete = False
                 else:
                     queue += sorted(Path(entry.path) for entry in os.scandir(path))
                 continue
@@ -982,10 +1177,16 @@ def vet(root: Path, scanner, rules: list) -> Report:
             report.findings.append(
                 whole_file("VET013", "review", name, "Could not be read")
             )
+            report.complete = False
             continue
         report.files.append((stat.filemode(info.st_mode), info.st_size, name))
+        report.contents[name] = None
         if stat.S_ISLNK(info.st_mode):
             report.findings.append(link_finding(path, name, base))
+            # What an outside link leads to can differ from one place to the next, so it stays None.
+            if report.findings[-1].severity != "critical":
+                with contextlib.suppress(OSError):
+                    report.contents[name] = "link " + os.readlink(path)
         elif not stat.S_ISREG(info.st_mode):
             reason = "Not a regular file (a pipe, socket or device); not opened"
             report.findings.append(whole_file("VET014", "high", name, reason))
@@ -993,13 +1194,60 @@ def vet(root: Path, scanner, rules: list) -> Report:
             unread += 1
         else:
             read += 1
-            found, hosts = check_file(path, name, info.st_size, scanner, rules)
+            try:
+                data, report.contents[name] = read_file(path, info.st_size, deadline)
+            except OSError:
+                report.findings.append(
+                    whole_file("VET013", "review", name, "Could not be read")
+                )
+                continue
+            if only_read:
+                continue
+            found, hosts = check_file(name, data, scanner, rules)
             report.findings += found
             report.hosts |= hosts
     if unread:
         reason = f"Too much to check: only the first {read} files were read, and {unread} were not"
         report.findings.append(whole_file("VET013", "high", ".", reason))
     return report
+
+
+NO_FINGERPRINT = "It is empty, or holds a .git folder, a link that leads outside it, or something that couldn't be read."
+
+
+def fingerprint(report: Report) -> str | None:
+    """One value for every file's path and contents, or None when there are none, or when part of
+    the folder is out of sight: unreadable, behind a link that leads outside, or in a `.git` folder. A
+    copy with the same files has the same value. File modes, dates, empty folders and the checked
+    folder's own name are left out, since an ordinary copy changes them. `v1` names this recipe."""
+    if not report.complete or not report.contents or None in report.contents.values():
+        return None
+    digest = hashlib.sha256()
+    for name in sorted(report.contents):
+        for part in (os.fsencode(name), os.fsencode(report.contents[name] or "")):
+            digest.update(
+                b"%d:%b" % (len(part), part)
+            )  # its length first, so parts can't run together
+    return "v1-" + digest.hexdigest()
+
+
+def compare(target: str, expected: str, actual: str | None) -> tuple[str, int]:
+    """The answer to --expect, and its exit code."""
+    if actual is None:
+        return (
+            f"CAN'T TELL: {quoted(target)} has no fingerprint. {NO_FINGERPRINT}",
+            1,
+        )
+    if actual == expected:
+        return (
+            f"SAME: {quoted(target)} holds exactly the files that were checked. "
+            "What that check found, and what it left for you to read, still stands."
+        ), 0
+    return (
+        f"CHANGED: {quoted(target)} is not the copy that was checked. Don't use it until you know why.\n"
+        f"  Checked:   {expected}\n  This copy: {actual}\n"
+        "Compare the two folders with `diff -r`, or run the check again on this one."
+    ), 1
 
 
 def section(
@@ -1075,6 +1323,12 @@ def format_report(
     ]
     if count > limit:
         out.append(f"  and {count - limit} more; add --all to see them")
+    value = fingerprint(report)
+    out += ["", f"Fingerprint: {value or 'none. ' + NO_FINGERPRINT}"]
+    if value:
+        out.append(
+            "  Keep it. After you install, --expect with this value shows whether the files are the same."
+        )
     return "\n".join(out)
 
 
@@ -1096,6 +1350,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--all", action="store_true", help="show every finding and file, however many"
     )
+    parser.add_argument(
+        "--expect",
+        metavar="FINGERPRINT",
+        help="only compare the folder with the fingerprint an earlier check gave",
+    )
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -1109,6 +1368,12 @@ def main(argv: list[str]) -> int:
         print(
             "skill_vet: that is a web address. Download it first, without installing it, for example "
             "`git clone --depth 1 <address> <new folder>`, delete the `.git` folder in it, then check it.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.expect is not None and not re.fullmatch(r"v1-[0-9a-f]{64}", args.expect):
+        print(
+            "skill_vet: --expect needs a whole fingerprint: v1- and 64 characters",
             file=sys.stderr,
         )
         return 2
@@ -1127,10 +1392,14 @@ def main(argv: list[str]) -> int:
     except ValueError as exc:
         print(f"skill_vet: invalid rules file: {exc}", file=sys.stderr)
         return 2
-    report = vet(target, scanner, rules)
+    report = vet(target, scanner, rules, only_read=args.expect is not None)
     if not report.files:
         print(f"skill_vet: nothing to check in {safe(args.path)}", file=sys.stderr)
         return 2
+    if args.expect is not None:
+        answer, code = compare(args.path, args.expect, fingerprint(report))
+        print(answer)
+        return code
     print(format_report(args.path, report, show_text=args.show_text, show_all=args.all))
     return 1 if any(f.severity in STOPPING for f in report.findings) else 0
 

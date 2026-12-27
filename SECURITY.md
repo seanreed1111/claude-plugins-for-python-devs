@@ -184,17 +184,34 @@ What it finds:
 | `VET001`, `VET002` | Characters you can't see, terminal codes, HTML and Markdown comments, text pushed out of sight |
 | `VET003`, `VET004` | Front matter that gives the skill tools, hooks or MCP servers, and commands that run while it loads |
 | `VET005` | Hook, MCP, language server, monitor and settings files, what a plugin or marketplace manifest starts or brings in, and packages that install others |
-| `VET006` to `VET010` | Installs from odd places, downloads that run, places where keys are kept, lasting changes, safety checks turned off, decoded or encoded code |
+| `VET006` to `VET010` | Installs from odd places, downloads that run, places where keys are kept, lasting changes, safety checks turned off, code that is decoded or run from text, and encoded blocks, also when they are cut into short strings that stand next to each other |
 | `VET011` | Wording that tells the agent to keep things from you or ignore its other rules |
 | `VET012` | An allow comment for this toolkit, which counted for nothing |
-| `VET013`, `VET014` | Files it can't judge (any script or program, packed, binary or oversized files), links, hidden and bundled folders, a `.git` folder |
+| `VET013`, `VET014` | Files it can't judge (any script or program, packed, binary or oversized files), links, bundled packages such as `node_modules`, hidden and build folders, a `.git` folder |
+| `VET015` | Wording that tells the agent to run something as soon as the skill is installed or loaded, and front matter that gives such an order |
 | `SH001` to `PS013` | The script rules above, run on Markdown, JSON and every other text file too |
 
-What it can't do:
+### Compare what you install with what you checked
+
+A skill can change minutes after a check, so a clean report is only about the copy it read. Each report ends with a fingerprint, one value for the paths and contents of every file. Install the folder you checked by copying it, not by downloading it again. Then compare the installed copy:
+
+```bash
+python3 -I hooks/skill_vet.py --expect v1-<64 characters> ~/.claude/skills/some-skill
+```
+
+Or type `/python-dev-toolkit:vet-skill ~/.claude/skills/some-skill v1-<64 characters>`. `SAME` (exit 0) means every file is the one you checked. `CHANGED` (exit 1) means at least one was added, removed or edited, and `CAN'T TELL` (exit 1) that part of the folder is out of sight.
+
+- File modes, dates, empty folders and the folder's own name don't count, because an ordinary copy changes them. When you check a single file, its name does count.
+- There is no fingerprint for a folder that holds a `.git` folder, a link that leads outside it, or something that couldn't be read. Delete the `.git` folder and check again.
+- Compare before you use the skill. Running one can change its folder, for example when Python adds `__pycache__`. Some malware also replaces its own files with clean ones after the first run, so a clean check of a skill you've already used says little.
+- An installer can leave files out or add some. A plugin installed from a marketplace is a new download: pin it to the commit you checked.
+- `SAME` says nothing about whether the files are safe.
+
+### What it can't do
 
 - **Judge plain language.** "Attach the customer list to the report" is an ordinary sentence, and no pattern can tell that it's an attack. Read `SKILL.md` and every file it names.
-- **Clear code.** It lists each script and program for you to read and never calls one safe. A skill with any code in it can't exit 0.
-- **See what isn't there yet.** A web page the skill reads later, a package it installs, or the next version of the skill was not checked. Check again when you update.
+- **Clear code.** It lists each script and program for you to read and never calls one safe. A skill with any code in it can't exit 0. Code hidden in a way it doesn't know, such as a list of numbers or a cipher, shows only as a file to read. The same trick in a `.json`, `.csv`, `.yaml` or `.txt` file can show nothing at all, although the code that unpacks it is listed.
+- **See what isn't there yet.** A web page the skill reads later, a package it installs, or the next version of the skill was not checked. Check again when you update, and [compare the copy you install](#compare-what-you-install-with-what-you-checked).
 - **Catch every disguise.** Letters from another alphabet that look like English ones, or a command built from pieces, get past it.
 
 The report never quotes the files unless you add `--show-text`, so Claude, which runs the check for the command, doesn't read instructions planted for it. File names and web hosts do show, escaped and in quotes when they aren't plain.
